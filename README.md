@@ -42,7 +42,10 @@ Trò chơi bắn súng góc nhìn thứ nhất (FPS) trên nền WebGL sử dụ
 │       ├── bot_ai.js       # Bộ máy Đấu với Máy Offline (TDM & FFA, 3 độ khó, SWAT 6 tư thế, M416/Glock-17/AWM)
 │       ├── spawn_rules.js  # Luật Spawn Protection (3.0s TDM / 2.0s FFA), i-frames 400ms, nhấp nháy đa tần số & Smart Spawn
 │       ├── hitreg.js       # Hitbox đa vùng 3 tư thế & đạn đạo AWM dùng chung Server & Offline Bots
-│       ├── room.js         # Phòng chờ 2 cột TDM / FFA, bảng tổng kết LAN & Đấu với Máy
+│       ├── room.js         # Phòng chờ 3D Showcase (nhân vật 3D xoay 360° trên map đang chọn, TDM/FFA + TRỐNG) & tổng kết
+│       ├── room_utils.js   # Chia slot roster (+ TRỐNG), preset quy mô TDM/FFA & nhãn nhân vật
+│       ├── room_preview_math.js # Tính tọa độ camera & bệ đứng Showcase 3D cho Military / Harbor
+│       ├── character_catalog.js # Danh mục nhân vật dùng chung (VANGUARD swat & VALKYRIE female) + localStorage
 │       ├── settings.js     # Lưu cấu hình chuột, FOV, Hold/Toggle, chất lượng đồ họa, IFF (màu/viền địch) & phím BIND qua localStorage
 │       ├── iff_system.js   # Hệ thống IFF Gói A: GLSL đổi màu áo Ally/Enemy, Hero Visibility shader & marker đồng đội thông minh
 │       ├── graphics_quality.js # Preset Thấp/Vừa/Cao + detectHardwareTier() tự tối ưu cho máy yếu
@@ -64,7 +67,7 @@ Trò chơi bắn súng góc nhìn thứ nhất (FPS) trên nền WebGL sử dụ
     ├── weapons/            # Mô tả hình học & chuyển đổi PBR từng vũ khí (m416.py, pistol.py, awm.py)
     ├── characters/         # Chuyển đổi tay FPP (fps_arms.py -> pbrMetallicRoughness) & dựng chiến binh (soldier.py - TeamColor)
     ├── tests/              # Unit test AAA kiểm tra geometry, textures, chuyển đổi PBR & chuẩn binary .glb (25 test cases)
-    └── dist/               # Asset đã build (m416, pistol, awm, fps_arms, soldier ở dạng .glb và .bundle.js)
+    └── dist/               # Asset đã build (m416, pistol, awm, fps_arms, soldier, soldier_female ở dạng .glb và .bundle.js)
 ```
 
 ## Yêu cầu & Cấu hình môi trường
@@ -145,6 +148,9 @@ _(Có thể đổi phím, độ nhạy chuột, độ nhạy ADS, đảo trục 
 - **Màn hình Loading 4 bước & Khởi động không khựng (`public/js/loading_manager.js`, `map_loader.js`, `game.js`, `lobby.js`, `FPS.html`):**
   - Toàn bộ tác vụ nặng lúc mở trang (dựng bản đồ mặc định, nạp 5 model GLB, tiền tạo bộ đệm `AudioContext`/Convolver, upload VRAM theo lô `renderer.initTexture(tex)`, biên dịch shader tách pha cho world + 3 súng + tay `SkinnedMesh` + Drone + Soldier + chớp lửa và render nháp 1 frame ẩn) đều chạy sau `#loadingOverlay` xen kẽ `yieldToUI()` (`requestAnimationFrame` kèm fallback cho tab nền) giúp thanh tiến độ mượt và không treo trình duyệt.
   - Cache bản đồ theo ID (`currentActiveMapId` + `mapGuard`): bấm **Luyện tập Offline (Drone)** khi trùng map đang hiển thị vào trận ngay lập tức (gọi `requestPointerLock()` đồng bộ trong sự kiện click). Đổi dropdown `#soloMapSelect` (hoặc vào phòng LAN có map khác) sẽ tải, làm nóng GPU và cache ngay lúc chọn; lần đổi lại bản đồ đã cache đạt `0ms`.
+- **Hệ thống đa nhân vật (`VANGUARD` SWAT & `VALKYRIE` Nữ Đặc Nhiệm) & Phòng chờ 3D Showcase (`character_catalog.js`, `room_preview_math.js`, `room.js`, `scene_manager.js`, `FPS.html`):**
+  - Người chơi chọn ngoại hình `VANGUARD` (`swat`) hoặc `VALKYRIE` (`female`) ngay tại Sảnh chính hoặc ngay trong Phòng chờ (`MSG.ROOM_CHARACTER`), đồng bộ qua bit `5` (`32`) của gói snapshot 20Hz; các Bot Offline tự chia 50/50 giữa `swat` và `female` nhưng giữ nguyên hitbox chuẩn từ `spawn_rules.js`. Với `female`, shader `soldier_iff_pbr_v1` tự tắt recolor vải (`clothStrength = 0`, phương án **1A**) để bảo toàn tông da/tóc vàng/ngụy trang, vẫn giữ viền Fresnel phân biệt địch–ta và băng tay `TeamColor` đồng đội.
+  - Phòng chờ `#screenRoom` hiển thị model nhân vật 3D đang chọn đứng trên vòng sáng hologram ngay trên nền map 3D thực tế (hỗ trợ kéo xoay 360°), cạnh bảng Đấu Đội / Đấu Đơn có slot `+ TRỐNG`, thumbnail bản đồ, chat gọn và nút `Bắt đầu`.
 - **Phân biệt Địch – Ta Gói A (Competitive Valorant + CoD, `public/js/iff_system.js`, `asset_loader.js`, `remote_players.js`, `hud_ui.js`):**
   - **Quy ước màu tương đối (1A) & hỗ trợ Mù màu:** Đồng đội luôn Xanh (`#2F80FF` / `#42B8FF`) và luôn đứng bên trái thanh tỷ số `#pvpTop` trong TDM (kể cả khi bạn ở Đội B). Kẻ địch trong TDM và toàn bộ đối thủ trong FFA nhận màu thống nhất theo Cài đặt (**Đỏ `#FF3535`**, **Vàng mù màu `#FFE135`**, hoặc **Tím `#C84BFF`**), đồng bộ cả tâm ngắm `.targetEnemy`, Radar, Killfeed, Scoreboard và vệt đạn tracer.
   - **Đổi màu quân phục theo phe & Hero Visibility giữ 100% chi tiết PBR (`soldier_iff_pbr_v1`):** Ngoài viền Geometric-Normal Silhouette Fresnel siêu mảnh (`2B + 3B`, `28,000 tris`, `1024×1024`, `normalScale 1.28`, tắt 3 LED trên địch), shader dùng chung 1 WebGL program tích hợp thêm: (1) **GLSL Albedo Recolor** tại `#include <map_fragment>` nhuộm riêng phần vải nâu-olive sang **Hải Quân Lạnh (`#1F4E7E`)** cho Đồng đội TDM và **Xám Thép Đô Thị (`#4E5A68`)** cho Địch TDM/FFA (giữ nguyên giáp/đai/giày đen, tem `ŁOB` và cờ); (2) **Hero Fill Lift** chống bết tối ở góc râm/nhà kho + **Cool Contour** mảnh tách khối; (3) **Distance-Adaptive Rim** (`12–45m`) + **Character Fog Attenuation** giảm sương mù `FogExp2` trên nhân vật (`0` tăng size `soldier.glb`, đổi cấu hình `0ms`, `0` shader recompile). Cho phép chuyển **Viền mảnh chuẩn FPS / Siêu mảnh tự nhiên / Tắt viền** và tách riêng `protectedAlly` / `protectedEnemy` khi nhấp nháy Spawn Protection.
@@ -162,8 +168,8 @@ _(Có thể đổi phím, độ nhạy chuột, độ nhạy ADS, đảo trục 
 
 ## Kiểm thử
 
-- **Python Unit Tests (`python3 -m unittest discover -s model/tests -v`):** **30/30 PASS** (kiểm tra geometry, textures PBR, chuyển đổi PBR & chuẩn hóa `-Z`/mét cho `fps_arms.glb`, `awm.glb`, `pistol.glb`, 12 model bản đồ Khu Quân Sự Cũ và chuẩn nhị phân glTF 2.0 `.glb` + `.bundle.js`).
-- **Node.js Tests (`node --test server/tests/test_*.js server/tests/test_*.mjs`):** **101/101 PASS** (gồm hệ thống IFF, đổi màu áo Ally/Enemy & Hero Visibility `test_iff_system.mjs`, Spawn Protection nhấp nháy/i-frames/Smart Spawn/Bot AI `test_spawn_protection.mjs`, bảng sát thương & sweep 0–200m `damage_model`, hitbox đa vùng/AWM ballistics/lag compensation/chống cheat 5 lớp `server_hitreg_anticheat`, LAN server `lan_v2`, `arm_rig`, `soldier_anim`, `weapon_audio`, `military_map`, `graphics_quality`, `loading_manager`, `net_utils` và `build_static`).
+- **Python Unit Tests (`uv run --offline --with numpy --with pillow python -m unittest discover -s model/tests`):** **33/33 PASS** (gồm geometry, textures PBR, chuyển đổi PBR & chuẩn hóa `-Z`/mét cho `fps_arms.glb`, `awm.glb`, `pistol.glb`, 12 model bản đồ Khu Quân Sự Cũ, `soldier.glb` và `female_ready_for_rig.fbx` / `soldier_female.glb`).
+- **Node.js Tests (`node --test server/tests/test_*.mjs` & `test_lan_v2.js`):** **104/104 unit + 6/6 LAN PASS** (gồm đồng bộ nhân vật & UI phòng `test_character_sync.mjs`, `test_room_ui_state.mjs`, `test_room_3d_preview.mjs`, `test_iff_system.mjs`, `test_spawn_protection.mjs`, `damage_model`, `server_hitreg_anticheat`, `lan_v2`, `arm_rig`, `soldier_anim`, `weapon_audio`, `military_map`, `graphics_quality`, `loading_manager`, `net_utils`, `defeat_screen` và `build_static`).
 - **Trình duyệt Headless (Chrome/Playwright):**
   - `verify_practice_bots_protection_e2e.py` (**PASS**): Điều hướng Lobby `home → practice → survival/bot` (TDM & FFA `8v8` với `15` Bot SWAT `soldier.glb`, AWM double-zoom `10.47 ms/frame` ~`95.5 FPS`), nhấp nháy Spawn Protection (`#spawnProtectBar` + `#shieldVignette`), bắn trúng khiên (`0` damage + `hmShield`), hủy khiên khi bắn, Death Cam / `#respawnBanner` và hồi sinh lại với `i-frames` + giáp mới (`0` console/pageerror/HTTP>=400).
   - `verify_lan_v2_e2e.py` (**PASS**): 3-tab Lobby → Phòng chờ → Mật khẩu → Chat → Kick → Host Cài đặt → `STARTING` → `PLAYING` → Headshot → `ENDING` → `"Về phòng ngay"` → Reconnect tab → Solo Drone (`0` console/pageerror).
@@ -183,6 +189,7 @@ _(Có thể đổi phím, độ nhạy chuột, độ nhạy ADS, đảo trục 
    "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python scripts/blender/build_fsb_anims.py -- --tex-size 1024
    ```
    *(Tắt Draco để tương thích trực tiếp `GLTFLoader` Three.js r128; tự chuyển weight sang lưới 28k từ `fsb_ready_for_rig.glb`.)*
+4. **Nhân vật nữ (`modern_tactical_female_character.glb` → `model/dist/soldier_female.glb`):** Dùng cùng pipeline với cờ `--mat-name Female_Operator_PBR --patch-placement armband --single-sided --bundle-key soldier_female` để xuất `soldier_female.glb` (`65` xương Mixamo, `10` clip đồng nhất `soldier.glb`, giữ băng tay mảnh và không chèn khối lên tóc).
 
 ## Ghi công (Attribution)
 

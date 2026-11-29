@@ -159,7 +159,14 @@ export function createLanServer(options = {}) {
     }
 
     if (msg.type === MSG.ROOM_JOIN) {
-      const res = roomManager.joinRoom(session, msg.roomId, msg.password, msg.team, msg.playerName);
+      const res = roomManager.joinRoom(
+        session,
+        msg.roomId,
+        msg.password,
+        msg.team,
+        msg.playerName,
+        msg.characterId,
+      );
       if (!res.ok) {
         sendError(state.ws, res.code, res.message);
         if (res.code === ERR.ROOM_NOT_FOUND) {
@@ -170,7 +177,7 @@ export function createLanServer(options = {}) {
     }
 
     if (msg.type === MSG.ROOM_QUICK) {
-      const res = roomManager.quickJoin(session, msg.playerName, msg.mode);
+      const res = roomManager.quickJoin(session, msg.playerName, msg.mode, msg.characterId);
       if (!res.ok) sendError(state.ws, res.code, res.message);
       return;
     }
@@ -196,6 +203,12 @@ export function createLanServer(options = {}) {
       case MSG.ROOM_READY: {
         const res = room.setReady(session.id, msg.ready);
         if (!res.ok) sendError(state.ws, res.code, res.message);
+        break;
+      }
+      case MSG.ROOM_CHARACTER: {
+        const res = room.setCharacter(session.id, msg.characterId);
+        if (!res.ok) sendError(state.ws, res.code, res.message);
+        else session.characterId = res.characterId;
         break;
       }
       case MSG.ROOM_SETTINGS: {

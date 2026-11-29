@@ -8,6 +8,8 @@
 import { MSG } from "/js/protocol.js";
 import { computeClockOffsetWithRtt, resolveWsUrl } from "./net_utils.js";
 
+import { loadPersistedCharacterId } from "./character_catalog.js";
+
 const SESSION_TOKEN_KEY = "fps_lan_token_v2";
 const CLOSED_TOKEN_KEY = "fps_lan_closed_token_v2";
 const CLOSED_GRACE_MS = 28000;
@@ -39,7 +41,7 @@ function takeRecoverableToken() {
   return null;
 }
 
-export function createNetClient(getNickFn) {
+export function createNetClient(getNickFn, getCharacterIdFn = loadPersistedCharacterId) {
   let ws = null;
   let connected = false;
   let playerId = null;
@@ -186,7 +188,8 @@ export function createNetClient(getNickFn) {
 
     ws.onopen = () => {
       const nick = typeof getNickFn === "function" ? getNickFn() : "ChiếnBinh";
-      ws.send(JSON.stringify({ type: MSG.HELLO, name: nick, token }));
+      const characterId = typeof getCharacterIdFn === "function" ? getCharacterIdFn() : loadPersistedCharacterId();
+      ws.send(JSON.stringify({ type: MSG.HELLO, name: nick, token, characterId }));
       ws.send(JSON.stringify({ type: MSG.PING, t: Date.now() }));
       pingTimer = setInterval(() => {
         if (ws && ws.readyState === WebSocket.OPEN) {

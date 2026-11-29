@@ -2,6 +2,8 @@
  * Scene Lifecycle, Graphics Quality Tiering, Multi-Map Cache, GPU Warmup & Weather.
  */
 
+import { computeRoomPreviewPlacement } from "/js/room_preview_math.js";
+
 export function createSceneManager({
   THREE,
   $,
@@ -101,6 +103,172 @@ export function createSceneManager({
   const lobbyCamCurrentTarget = new Vec(0, 1.8, -2);
   let lobbyCamCurrentFov = 66;
   let lobbyShadowLastAngle = -999;
+
+  const roomShowcaseState = {
+    active: false,
+    characterId: "swat",
+    mapId: initialDefaultMap,
+    yawOffset: 0,
+    facingYaw: 0,
+    group: null,
+    outerRing: null,
+    innerRing: null,
+    avatar: null,
+  };
+
+  function ensureRoomShowcaseGroup() {
+    if (roomShowcaseState.group) return roomShowcaseState.group;
+    const grp = new THREE.Group();
+    grp.name = "room_character_showcase";
+    grp.visible = false;
+
+    const baseGeo = new THREE.CylinderGeometry(0.74, 0.86, 0.045, 40);
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: 0x101924,
+      roughness: 0.42,
+      metalness: 0.72,
+    });
+    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+    baseMesh.position.y = 0.022;
+    baseMesh.receiveShadow = true;
+
+    const outerGeo = new THREE.RingGeometry(0.66, 0.74, 48);
+    outerGeo.rotateX(-Math.PI * 0.5);
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: 0x38b6ff,
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const outerRing = new THREE.Mesh(outerGeo, outerMat);
+    outerRing.position.y = 0.048;
+
+    const innerGeo = new THREE.RingGeometry(0.46, 0.50, 40, 1, 0, Math.PI * 1.45);
+    innerGeo.rotateX(-Math.PI * 0.5);
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0xf0b429,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const innerRing = new THREE.Mesh(innerGeo, innerMat);
+    innerRing.position.y = 0.052;
+
+    grp.add(baseMesh, outerRing, innerRing);
+    S.add(grp);
+    roomShowcaseState.group = grp;
+    roomShowcaseState.outerRing = outerRing;
+    roomShowcaseState.innerRing = innerRing;
+    return grp;
+  }
+
+  function clearRoomShowcaseAvatar() {
+    if (roomShowcaseState.avatar && roomShowcaseState.group) {
+      roomShowcaseState.group.remove(roomShowcaseState.avatar.container);
+    }
+    roomShowcaseState.avatar = null;
+  }
+
+  function setRoomPreviewState({
+    active,
+    characterId = roomShowcaseState.characterId,
+    mapId = activeMapId,
+    yawOffset,
+  } = {}) {
+    const nextActive = Boolean(active);
+    const nextChar = characterId === "female" ? "female" : "swat";
+    const nextMap = normalizeMapId(mapId || activeMapId);
+    if (typeof yawOffset === "number" && Number.isFinite(yawOffset)) {
+      roomShowcaseState.yawOffset = yawOffset;
+    }
+
+    if (!nextActive) {
+      const wasActive = roomShowcaseState.active;
+      roomShowcaseState.active = false;
+      if (roomShowcaseState.group) roomShowcaseState.group.visible = false;
+      clearRoomShowcaseAvatar();
+      if (wasActive && getGameState().engineMode === "idle") {
+        lobbyOrbitManualLock = false;
+        applyLobbyCameraImmediate(activeMapId);
+      }
+      return getRoomPreviewState();
+    }
+
+    const grp = ensureRoomShowcaseGroup();
+    const placement = computeRoomPreviewPlacement({ mapId: nextMap });
+    roomShowcaseState.active = true;
+    roomShowcaseState.mapId = placement.mapId;
+    roomShowcaseState.facingYaw = placement.facingYaw;
+
+    lobbyOrbitManualLock = true;
+    cam.position.set(placement.camPos.x, placement.camPos.y, placement.camPos.z);
+    cam.lookAt(placement.lookAt.x, placement.lookAt.y, placement.lookAt.z);
+    if (Math.abs(cam.fov - placement.fovDeg) > 0.05) {
+      cam.fov = placement.fovDeg;
+      cam.updateProjectionMatrix();
+    }
+    cam.updateMatrixWorld(true);
+    vmCam.position.copy(cam.position);
+    vmCam.quaternion.copy(cam.quaternion);
+    vmCam.updateMatrixWorld(true);
+
+    grp.position.set(placement.podiumPos.x, placement.podiumPos.y, placement.podiumPos.z);
+    grp.visible = true;
+
+    const charChanged =
+      !roomShowcaseState.avatar || roomShowcaseState.characterId !== nextChar;
+    roomShowcaseState.characterId = nextChar;
+    if (charChanged && typeof remoteMgr.createShowcaseAvatar === "function") {
+      clearRoomShowcaseAvatar();
+      roomShowcaseState.avatar = remoteMgr.createShowcaseAvatar(grp, {
+        characterId: nextChar,
+        weaponId: "m416",
+      });
+    }
+    if (roomShowcaseState.avatar) {
+      roomShowcaseState.avatar.container.position.set(0, 0.042, 0);
+      roomShowcaseState.avatar.container.rotation.y =
+        roomShowcaseState.facingYaw + roomShowcaseState.yawOffset;
+      if (typeof remoteMgr.stepShowcaseAvatar === "function") {
+        remoteMgr.stepShowcaseAvatar(roomShowcaseState.avatar, 0.016);
+      }
+    }
+    shadowDirty = true;
+    return getRoomPreviewState();
+  }
+
+  function rotateRoomPreview(deltaRad = 0) {
+    if (!roomShowcaseState.active || !Number.isFinite(deltaRad)) return roomShowcaseState.yawOffset;
+    roomShowcaseState.yawOffset = (roomShowcaseState.yawOffset + deltaRad) % (Math.PI * 2);
+    if (roomShowcaseState.avatar) {
+      roomShowcaseState.avatar.container.rotation.y =
+        roomShowcaseState.facingYaw + roomShowcaseState.yawOffset;
+    }
+    return roomShowcaseState.yawOffset;
+  }
+
+  function updateRoomPreview(dt = 0.016) {
+    if (!roomShowcaseState.active || !roomShowcaseState.group || !roomShowcaseState.group.visible) return;
+    if (roomShowcaseState.innerRing) roomShowcaseState.innerRing.rotation.y += dt * 0.55;
+    if (roomShowcaseState.outerRing) roomShowcaseState.outerRing.rotation.y -= dt * 0.22;
+    if (roomShowcaseState.avatar && typeof remoteMgr.stepShowcaseAvatar === "function") {
+      remoteMgr.stepShowcaseAvatar(roomShowcaseState.avatar, dt);
+    }
+  }
+
+  function getRoomPreviewState() {
+    return {
+      active: roomShowcaseState.active,
+      characterId: roomShowcaseState.characterId,
+      mapId: roomShowcaseState.mapId,
+      yawOffset: +roomShowcaseState.yawOffset.toFixed(3),
+      hasMesh: Boolean(roomShowcaseState.avatar),
+    };
+  }
 
   function emitQualityStatus(pending, resolved) {
     if (typeof onQualityStatusChange !== "function") return;
@@ -929,6 +1097,10 @@ export function createSceneManager({
     updateWeatherAndRain,
     applyLobbyCameraImmediate,
     updateLobbyCamera,
+    setRoomPreviewState,
+    rotateRoomPreview,
+    updateRoomPreview,
+    getRoomPreviewState,
     setLobbyOrbitLocked: (v) => { lobbyOrbitManualLock = Boolean(v); },
     setLobbyViewState: (viewName) => {
       if (

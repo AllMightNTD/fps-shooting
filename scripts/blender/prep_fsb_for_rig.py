@@ -38,7 +38,17 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--target-tris", type=int, default=28000)
     parser.add_argument("--tex-size", type=int, default=1024)
     parser.add_argument("--merge-dist", type=float, default=0.00015)
-    return parser.parse_args(argv)
+    parser.add_argument("--mesh-name", type=str, default="FSB_Soldier")
+    parser.add_argument("--mat-name", type=str, default="FSB_Operator_PBR")
+    parser.add_argument("--tex-prefix", type=str, default="fsb")
+    parser.add_argument("--single-sided", action="store_true")
+    args = parser.parse_args(argv)
+    args.input = args.input.resolve()
+    args.out_fbx = args.out_fbx.resolve()
+    if args.out_glb:
+        args.out_glb = args.out_glb.resolve()
+    args.tex_dir = args.tex_dir.resolve()
+    return args
 
 
 def _compute_world_bounds(mesh_objs: list[bpy.types.Object]) -> tuple[Vector, Vector]:
@@ -66,7 +76,7 @@ def _clear_parent_keep_transform(objs: list[bpy.types.Object]) -> None:
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
 
-def _join_meshes(mesh_objs: list[bpy.types.Object]) -> bpy.types.Object:
+def _join_meshes(mesh_objs: list[bpy.types.Object], mesh_name: str = "FSB_Soldier") -> bpy.types.Object:
     bpy.ops.object.select_all(action="DESELECT")
     for obj in mesh_objs:
         obj.select_set(True)
@@ -74,8 +84,8 @@ def _join_meshes(mesh_objs: list[bpy.types.Object]) -> bpy.types.Object:
     if len(mesh_objs) > 1:
         bpy.ops.object.join()
     joined = bpy.context.view_layer.objects.active
-    joined.name = "FSB_Soldier"
-    joined.data.name = "FSB_Soldier_Mesh"
+    joined.name = mesh_name
+    joined.data.name = f"{mesh_name}_Mesh"
     return joined
 
 
@@ -143,13 +153,20 @@ def _decimate_mesh(obj: bpy.types.Object, target_tris: int) -> tuple[int, int]:
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.modifier_apply(modifier=mod.name)
+    obj.data.validate(verbose=False)
+    obj.data.update()
 
     after_tris = sum(max(1, len(p.vertices) - 2) for p in obj.data.polygons)
     return before_tris, after_tris
 
 
 def _optimize_materials_and_textures(
-    obj: bpy.types.Object, tex_size: int, tex_dir: Path
+    obj: bpy.types.Object,
+    tex_size: int,
+    tex_dir: Path,
+    mat_name: str = "FSB_Operator_PBR",
+    tex_prefix: str = "fsb",
+    single_sided: bool = False,
 ) -> dict[str, str]:
     tex_dir.mkdir(parents=True, exist_ok=True)
     saved_paths: dict[str, str] = {}
@@ -158,7 +175,9 @@ def _optimize_materials_and_textures(
         return saved_paths
 
     mat = obj.data.materials[0]
-    mat.name = "FSB_Operator_PBR"
+    mat.name = mat_name
+    if single_sided:
+        mat.use_backface_culling = True
     if not mat.use_nodes or not mat.node_tree:
         return saved_paths
 
@@ -171,11 +190,12 @@ def _optimize_materials_and_textures(
             node.uv_map = "UVMap"
 
     role_filenames = {
-        "basecolor": "fsb_basecolor.png",
-        "mr": "fsb_mr.png",
-        "normal": "fsb_normal.png",
+        "basecolor": f"{tex_prefix}_basecolor.png",
+        "mr": f"{tex_prefix}_mr.png",
+        "normal": f"{tex_prefix}_normal.png",
     }
 
+    saved_textures_imgs: dict[str, bpy.types.Image] = {}
     for node in list(nt.nodes):
         if node.type != "TEX_IMAGE" or not node.image:
             continue
@@ -191,7 +211,7 @@ def _optimize_materials_and_textures(
         if img.size[0] != tex_size or img.size[1] != tex_size:
             img.scale(tex_size, tex_size)
 
-        out_path = tex_dir / role_filenames[role]
+        out_path = tex_dir.resolve() / role_filenames[role]
         prev_colorspace = img.colorspace_settings.name
         img.filepath_raw = str(out_path)
         img.file_format = "PNG"
@@ -199,13 +219,27 @@ def _optimize_materials_and_textures(
 
         # Replace packed 4K image datablock with freshly loaded resized PNG
         new_img = bpy.data.images.load(str(out_path), check_existing=False)
-        new_img.name = f"fsb_{role}"
+        new_img.name = f"{tex_prefix}_{role}"
         new_img.colorspace_settings.name = prev_colorspace
         new_img.pack()
         node.image = new_img
         if img != new_img and img.users == 0:
             bpy.data.images.remove(img)
         saved_paths[role] = str(out_path)
+        saved_textures_imgs[role] = new_img
+
+    # Convert unlit Sketchfab/Emission node graphs to clean Principled BSDF so FBX embeds textures
+    # and Three.js renders full directional/hemisphere PBR lighting instead of unlit flat shading.
+    if bsdf is None and "basecolor" in saved_textures_imgs:
+        nt.nodes.clear()
+        out_node = nt.nodes.new("ShaderNodeOutputMaterial")
+        bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        bsdf.inputs["Roughness"].default_value = 0.72
+        bsdf.inputs["Metallic"].default_value = 0.04
+        tex_bc = nt.nodes.new("ShaderNodeTexImage")
+        tex_bc.image = saved_textures_imgs["basecolor"]
+        nt.links.new(tex_bc.outputs["Color"], bsdf.inputs["Base Color"])
+        nt.links.new(bsdf.outputs["BSDF"], out_node.inputs["Surface"])
 
     if bsdf and "Specular IOR Level" in bsdf.inputs:
         bsdf.inputs["Specular IOR Level"].default_value = 0.5
@@ -226,14 +260,21 @@ def main() -> int:
         raise RuntimeError(f"No mesh objects imported from {args.input}")
 
     _clear_parent_keep_transform(mesh_objs)
-    obj = _join_meshes(mesh_objs)
+    obj = _join_meshes(mesh_objs, args.mesh_name)
     _remove_empty_ancestors(obj)
     _normalize_uv_layers(obj)
 
     scale_factor = _normalize_scale_and_origin(obj, TARGET_HEIGHT_M)
     v_before, v_after = _weld_seam_doubles(obj, args.merge_dist)
     tris_before, tris_after = _decimate_mesh(obj, args.target_tris)
-    saved_textures = _optimize_materials_and_textures(obj, args.tex_size, args.tex_dir)
+    saved_textures = _optimize_materials_and_textures(
+        obj,
+        args.tex_size,
+        args.tex_dir,
+        mat_name=args.mat_name,
+        tex_prefix=args.tex_prefix,
+        single_sided=args.single_sided,
+    )
 
     # Smooth shading for clean silhouette after decimation
     bpy.ops.object.select_all(action="DESELECT")

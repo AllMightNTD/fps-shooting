@@ -3,6 +3,7 @@
  */
 
 import { buildSocketPose, createSkinnedArmsController } from "/js/arm_rig.js";
+import { CHARACTER_IDS, CHARACTER_META, normalizeCharacterId } from "/js/character_catalog.js";
 import { updateTexturesAnisotropyInPlace } from "/js/graphics_quality.js";
 import {
   ALLY_IFF_META,
@@ -151,29 +152,6 @@ export function createAssetLoader({
     mapId: initialIff.mapId || "military",
   };
 
-  // Ally, Enemy, and Protected variants share the EXACT same shader cache key (1 WebGL program total)
-  const allyIffUniforms = createSoldierIffUniforms(THREE, {
-    relation: "ally",
-    enemyColor: currentIffConfig.enemyColor,
-    rimStrength: "off",
-    mapId: currentIffConfig.mapId,
-  });
-  const enemyIffUniforms = createSoldierIffUniforms(THREE, {
-    relation: "enemy",
-    ...currentIffConfig,
-  });
-  const protectedAllyUniforms = createSoldierIffUniforms(THREE, {
-    relation: "ally",
-    enemyColor: currentIffConfig.enemyColor,
-    rimStrength: "off",
-    mapId: currentIffConfig.mapId,
-  });
-  const protectedEnemyUniforms = createSoldierIffUniforms(THREE, {
-    relation: "enemy",
-    enemyColor: currentIffConfig.enemyColor,
-    rimStrength: "strong",
-    mapId: currentIffConfig.mapId,
-  });
   function applyProtectedBlinkRim(uniforms) {
     if (uniforms.uIffColor && uniforms.uIffColor.value) {
       uniforms.uIffColor.value.setRGB(0.28, 0.86, 1.0);
@@ -184,15 +162,52 @@ export function createAssetLoader({
       uniforms.uIffEdgeParams.value.set(0.72, 0.58, 0.94, 0.86);
     }
   }
-  applyProtectedBlinkRim(protectedAllyUniforms);
-  applyProtectedBlinkRim(protectedEnemyUniforms);
-  const soldierBodyMats = {
-    ally: null,
-    enemy: null,
-    protectedAlly: null,
-    protectedEnemy: null,
-    protected: null,
-  };
+
+  function makeCharacterUniformBank(characterId) {
+    const uAlly = createSoldierIffUniforms(THREE, {
+      relation: "ally",
+      enemyColor: currentIffConfig.enemyColor,
+      rimStrength: "off",
+      mapId: currentIffConfig.mapId,
+      characterId,
+    });
+    const uEnemy = createSoldierIffUniforms(THREE, {
+      relation: "enemy",
+      ...currentIffConfig,
+      characterId,
+    });
+    const uProtAlly = createSoldierIffUniforms(THREE, {
+      relation: "ally",
+      enemyColor: currentIffConfig.enemyColor,
+      rimStrength: "off",
+      mapId: currentIffConfig.mapId,
+      characterId,
+    });
+    const uProtEnemy = createSoldierIffUniforms(THREE, {
+      relation: "enemy",
+      enemyColor: currentIffConfig.enemyColor,
+      rimStrength: "strong",
+      mapId: currentIffConfig.mapId,
+      characterId,
+    });
+    applyProtectedBlinkRim(uProtAlly);
+    applyProtectedBlinkRim(uProtEnemy);
+    return {
+      uniforms: { ally: uAlly, enemy: uEnemy, protectedAlly: uProtAlly, protectedEnemy: uProtEnemy },
+      proto: null,
+      animations: [],
+      bodyMats: { ally: null, enemy: null, protectedAlly: null, protectedEnemy: null, protected: null },
+    };
+  }
+
+  // Ally, Enemy, and Protected variants across all characters share ONE shader cache key (1 WebGL program total)
+  const characterBanks = {};
+  for (const cid of CHARACTER_IDS) {
+    characterBanks[cid] = makeCharacterUniformBank(cid);
+  }
+  const allyIffUniforms = characterBanks.swat.uniforms.ally;
+  const enemyIffUniforms = characterBanks.swat.uniforms.enemy;
+  const soldierBodyMats = characterBanks.swat.bodyMats;
   const soldierTextures = new Set();
 
   const teamAccentMats = {};
@@ -225,39 +240,49 @@ export function createAssetLoader({
     if (patch.rimStrength !== undefined) currentIffConfig.rimStrength = patch.rimStrength;
     if (patch.mapId !== undefined) currentIffConfig.mapId = patch.mapId;
 
-    syncSoldierIffUniforms(allyIffUniforms, {
-      relation: "ally",
-      enemyColor: currentIffConfig.enemyColor,
-      rimStrength: "off",
-      mapId: currentIffConfig.mapId,
-    });
-    const vals = syncSoldierIffUniforms(enemyIffUniforms, {
-      relation: "enemy",
-      ...currentIffConfig,
-    });
-    syncSoldierIffUniforms(protectedAllyUniforms, {
-      relation: "ally",
-      enemyColor: currentIffConfig.enemyColor,
-      rimStrength: "off",
-      mapId: currentIffConfig.mapId,
-    });
-    applyProtectedBlinkRim(protectedAllyUniforms);
-    syncSoldierIffUniforms(protectedEnemyUniforms, {
-      relation: "enemy",
-      enemyColor: currentIffConfig.enemyColor,
-      rimStrength: "strong",
-      mapId: currentIffConfig.mapId,
-    });
-    applyProtectedBlinkRim(protectedEnemyUniforms);
-    if (vals && teamAccentMats.enemy) {
-      teamAccentMats.enemy.color.setHex(vals.colorPreset.colorNum);
-      teamAccentMats.enemy.emissive.setHex(vals.colorPreset.colorNum);
+    let swatVals = null;
+    for (const cid of CHARACTER_IDS) {
+      const bank = characterBanks[cid];
+      if (!bank) continue;
+      syncSoldierIffUniforms(bank.uniforms.ally, {
+        relation: "ally",
+        enemyColor: currentIffConfig.enemyColor,
+        rimStrength: "off",
+        mapId: currentIffConfig.mapId,
+        characterId: cid,
+      });
+      const vals = syncSoldierIffUniforms(bank.uniforms.enemy, {
+        relation: "enemy",
+        ...currentIffConfig,
+        characterId: cid,
+      });
+      if (cid === "swat") swatVals = vals;
+      syncSoldierIffUniforms(bank.uniforms.protectedAlly, {
+        relation: "ally",
+        enemyColor: currentIffConfig.enemyColor,
+        rimStrength: "off",
+        mapId: currentIffConfig.mapId,
+        characterId: cid,
+      });
+      applyProtectedBlinkRim(bank.uniforms.protectedAlly);
+      syncSoldierIffUniforms(bank.uniforms.protectedEnemy, {
+        relation: "enemy",
+        enemyColor: currentIffConfig.enemyColor,
+        rimStrength: "strong",
+        mapId: currentIffConfig.mapId,
+        characterId: cid,
+      });
+      applyProtectedBlinkRim(bank.uniforms.protectedEnemy);
     }
-    if (vals && typeof document !== "undefined" && document.documentElement) {
-      document.documentElement.style.setProperty("--enemy-color", vals.colorPreset.hex);
+    if (swatVals && teamAccentMats.enemy) {
+      teamAccentMats.enemy.color.setHex(swatVals.colorPreset.colorNum);
+      teamAccentMats.enemy.emissive.setHex(swatVals.colorPreset.colorNum);
+    }
+    if (swatVals && typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.style.setProperty("--enemy-color", swatVals.colorPreset.hex);
       document.documentElement.style.setProperty("--ally-color", ALLY_IFF_META.hex);
     }
-    return vals;
+    return swatVals;
   }
 
   function applySoldierTextureAnisotropy(renderer, targetAniso) {
@@ -267,13 +292,17 @@ export function createAssetLoader({
 
   function applySoldierEnvMap(targetEnv) {
     const seen = new Set();
-    for (const key of ["ally", "enemy", "protectedAlly", "protectedEnemy", "protected"]) {
-      const mat = soldierBodyMats[key];
-      if (mat && !seen.has(mat) && "envMap" in mat) {
-        seen.add(mat);
-        if (mat.envMap !== targetEnv) {
-          mat.envMap = targetEnv;
-          mat.needsUpdate = true;
+    for (const cid of CHARACTER_IDS) {
+      const bank = characterBanks[cid];
+      if (!bank) continue;
+      for (const key of ["ally", "enemy", "protectedAlly", "protectedEnemy", "protected"]) {
+        const mat = bank.bodyMats[key];
+        if (mat && !seen.has(mat) && "envMap" in mat) {
+          seen.add(mat);
+          if (mat.envMap !== targetEnv) {
+            mat.envMap = targetEnv;
+            mat.needsUpdate = true;
+          }
         }
       }
     }
@@ -508,12 +537,15 @@ export function createAssetLoader({
     window.__armsLoaded = true;
   }
 
-  function mountSoldierGltf(gltf) {
+  function mountCharacterGltf(characterId, gltf) {
+    const cid = normalizeCharacterId(characterId);
+    const bank = characterBanks[cid];
+    if (!bank || !gltf || !gltf.scene) return;
     const root = gltf.scene;
     const matCache = new Map();
     let teamTemplate = null;
     let primarySkinnedMat = null;
-    soldierTextures.clear();
+    if (cid === "swat") soldierTextures.clear();
     const initialAniso = Math.max(
       1,
       Math.min(8, typeof getInitialAnisotropy === "function" ? Number(getInitialAnisotropy()) || 4 : 4),
@@ -537,7 +569,6 @@ export function createAssetLoader({
           if (hydrated.normalScale && typeof hydrated.normalScale.set === "function") {
             hydrated.normalScale.set(1.28, 1.28);
           }
-          // Boost SWAT 1024px texture crispness at grazing/prone angles
           for (const texKey of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap"]) {
             const t = hydrated[texKey];
             if (t) {
@@ -562,31 +593,44 @@ export function createAssetLoader({
         applySoldierIffShader(pMat, uniforms);
         return pMat;
       };
-      applySoldierIffShader(primarySkinnedMat, allyIffUniforms);
+      const baseName = primarySkinnedMat.name || (cid === "female" ? "Female_Operator_PBR" : "FSB_Operator_PBR");
+      applySoldierIffShader(primarySkinnedMat, bank.uniforms.ally);
       const enemyMat = primarySkinnedMat.clone();
-      enemyMat.name = `${primarySkinnedMat.name || "FSB_Operator_PBR"}_Enemy`;
-      applySoldierIffShader(enemyMat, enemyIffUniforms);
-      const protectedAllyMat = makeProtectedClone(
-        `${primarySkinnedMat.name || "FSB_Operator_PBR"}_ProtectedAlly`,
-        protectedAllyUniforms,
-      );
-      const protectedEnemyMat = makeProtectedClone(
-        `${primarySkinnedMat.name || "FSB_Operator_PBR"}_ProtectedEnemy`,
-        protectedEnemyUniforms,
-      );
-      soldierBodyMats.ally = primarySkinnedMat;
-      soldierBodyMats.enemy = enemyMat;
-      soldierBodyMats.protectedAlly = protectedAllyMat;
-      soldierBodyMats.protectedEnemy = protectedEnemyMat;
-      soldierBodyMats.protected = protectedEnemyMat;
+      enemyMat.name = `${baseName}_Enemy`;
+      applySoldierIffShader(enemyMat, bank.uniforms.enemy);
+      const protectedAllyMat = makeProtectedClone(`${baseName}_ProtectedAlly`, bank.uniforms.protectedAlly);
+      const protectedEnemyMat = makeProtectedClone(`${baseName}_ProtectedEnemy`, bank.uniforms.protectedEnemy);
+      bank.bodyMats.ally = primarySkinnedMat;
+      bank.bodyMats.enemy = enemyMat;
+      bank.bodyMats.protectedAlly = protectedAllyMat;
+      bank.bodyMats.protectedEnemy = protectedEnemyMat;
+      bank.bodyMats.protected = protectedEnemyMat;
     }
 
-    if (teamTemplate) initTeamMaterials(hydratePbrMaterial(teamTemplate, "TeamColor", 1.1));
+    if (cid === "swat" && teamTemplate) {
+      initTeamMaterials(hydratePbrMaterial(teamTemplate, "TeamColor", 1.1));
+    }
+    bank.proto = root;
+    bank.animations = Array.isArray(gltf.animations) ? gltf.animations : [];
+    if (cid === "swat") {
+      soldierProto = root;
+      soldierAnimations = bank.animations;
+    }
     applyIffSettings(currentIffConfig);
-    soldierProto = root;
-    soldierAnimations = Array.isArray(gltf.animations) ? gltf.animations : [];
     if (onSoldiersUpgraded) onSoldiersUpgraded();
-    window.__soldierLoaded = true;
+    if (cid === "swat") window.__soldierLoaded = true;
+    else if (cid === "female") window.__femaleSoldierLoaded = true;
+  }
+
+  function mountSoldierGltf(gltf) {
+    mountCharacterGltf("swat", gltf);
+  }
+
+  function resolveCharacterBank(characterId) {
+    const cid = normalizeCharacterId(characterId);
+    const req = characterBanks[cid];
+    if (req && req.proto) return { cid, bank: req };
+    return { cid: "swat", bank: characterBanks.swat };
   }
 
   async function loadAllSharedModelsAsync(onProgress = null) {
@@ -596,8 +640,16 @@ export function createAssetLoader({
       { key: "pistol", path: "/model/dist/pistol.glb", label: "Glock-17", mount: mountPistolGltf },
       { key: "awm", path: "/model/dist/awm.glb", label: "AWM Sniper", mount: mountAwmGltf },
       { key: "fps_arms", path: "/model/dist/fps_arms.glb", label: "Tay nhân vật FPP", mount: mountFpsArmsGltf },
-      { key: "soldier", path: "/model/dist/soldier.glb?v=20261129", label: "Chiến binh LAN", mount: mountSoldierGltf },
+      { key: "soldier", path: CHARACTER_META.swat.glbPath, label: "Chiến binh Vanguard", mount: (g) => mountCharacterGltf("swat", g) },
     ];
+    if (CHARACTER_META.female.glbReady || (window.FPS_MODELS && window.FPS_MODELS.soldier_female)) {
+      specs.push({
+        key: "soldier_female",
+        path: CHARACTER_META.female.glbPath,
+        label: "Chiến binh Valkyrie",
+        mount: (g) => mountCharacterGltf("female", g),
+      });
+    }
     for (let i = 0; i < specs.length; i++) {
       const sp = specs[i];
       if (typeof onProgress === "function") {
@@ -628,7 +680,24 @@ export function createAssetLoader({
     viewGroups: { m416ViewGroup, pistolViewGroup, pistolPivot, sniperViewGroup },
     applyViewmodelWeapon,
     loadAllSharedModelsAsync,
-    getPrototypes: () => ({ m416WorldProto, pistolWorldProto, awmWorldProto, soldierProto, soldierAnimations }),
+    getSoldierBodyMats: (characterId = "swat") => {
+      const { bank } = resolveCharacterBank(characterId);
+      return bank ? bank.bodyMats : soldierBodyMats;
+    },
+    getPrototypes: (characterId = "swat") => {
+      const { cid, bank } = resolveCharacterBank(characterId);
+      const proto = bank && bank.proto ? bank.proto : soldierProto;
+      const anims = bank && bank.proto ? bank.animations : soldierAnimations;
+      return {
+        m416WorldProto,
+        pistolWorldProto,
+        awmWorldProto,
+        soldierProto: proto,
+        soldierAnimations: anims,
+        resolvedCharacterId: cid,
+      };
+    },
+    mountCharacterGltf,
     getArms: () => ({ armsCtrl, armsRoot }),
     getNodes: () => ({
       boltVis,

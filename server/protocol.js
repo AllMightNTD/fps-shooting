@@ -44,6 +44,7 @@ export const MSG = Object.freeze({
   ROOM_TEAM: "room.team",
   ROOM_READY: "room.ready",
   ROOM_SETTINGS: "room.settings",
+  ROOM_CHARACTER: "room.character",
   ROOM_KICK: "room.kick",
   ROOM_START: "room.start",
   ROOM_LEAVE: "room.leave",
@@ -113,6 +114,37 @@ export function sanitizeText(raw, fallback, maxLen = 16) {
   return cleaned || fallback;
 }
 
+export const CHARACTER_IDS = Object.freeze(["swat", "female"]);
+
+export const CHARACTER_META = Object.freeze({
+  swat: Object.freeze({
+    id: "swat",
+    code: 0,
+    callsign: "VANGUARD",
+    label: "SWAT Nam",
+    clothRecolor: true,
+    glbPath: "/model/dist/soldier.glb?v=20261129",
+  }),
+  female: Object.freeze({
+    id: "female",
+    code: 1,
+    callsign: "VALKYRIE",
+    label: "Nữ Đặc Nhiệm",
+    clothRecolor: false,
+    glbPath: "/model/dist/soldier_female.glb?v=20261129",
+  }),
+});
+
+export function normalizeCharacterId(raw) {
+  return typeof raw === "string" && Object.prototype.hasOwnProperty.call(CHARACTER_META, raw)
+    ? raw
+    : "swat";
+}
+
+export function getCharacterMeta(raw) {
+  return CHARACTER_META[normalizeCharacterId(raw)];
+}
+
 export const SNAPSHOT_WEAPONS = Object.freeze(["m416", "pistol", "sniper"]);
 export const SNAPSHOT_WEAPON_CODE = Object.freeze({ m416: 0, pistol: 1, sniper: 2 });
 
@@ -156,6 +188,7 @@ export function unpackSnapshot(snap, rosterNames = null) {
       invulnerable: Boolean(st & 2),
       iFrames: Boolean(st & 8),
       protectExpiring: Boolean(st & 16),
+      characterId: st & 32 ? "female" : "swat",
       respawnMs: row[13] || 0,
       kills: row[14] || 0,
       deaths: row[15] || 0,

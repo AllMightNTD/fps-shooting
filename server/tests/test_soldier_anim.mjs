@@ -765,3 +765,63 @@ test("Preprocessed fsb_ready_for_rig.glb meets WebGL budget (<=32k tris, 1.76m, 
     assert.ok(w <= 1024 && h <= 1024, `Texture must be resized <=1024px, got ${w}x${h}`);
   }
 });
+
+test("remote_players falls back cleanly when female proto is missing and rebuilds rig when characterId changes", () => {
+  const THREE = createMockThree();
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement() {
+      return {
+        width: 256,
+        height: 64,
+        getContext() {
+          return { clearRect() {}, fillRect() {}, strokeRect() {}, fillText() {} };
+        },
+      };
+    },
+  };
+  try {
+    const scene = new THREE.Group("scene");
+    const swatProto = buildMockSkinnedSoldierProto(THREE);
+    const femaleProto = buildMockSkinnedSoldierProto(THREE);
+    femaleProto.name = "female_root";
+    const clips = [{ name: "idle", duration: 3.5 }];
+    let hasFemaleProto = false;
+    const requestedCharIds = [];
+
+    const mgr = createRemotePlayersManager({
+      THREE,
+      scene,
+      net: { clockOffsetMs: 0 },
+      TEAM_META,
+      FLAG,
+      INTERP_DELAY_MS: 0,
+      remoteMuzFlashGeo: new THREE.Geometry(),
+      remoteMuzFlashMat: new THREE.MeshBasicMaterial(),
+      getPrototypes: (charId = "swat") => {
+        requestedCharIds.push(charId);
+        if (charId === "female" && hasFemaleProto) {
+          return { soldierProto: femaleProto, soldierAnimations: clips, resolvedCharacterId: "female" };
+        }
+        return { soldierProto: swatProto, soldierAnimations: clips, resolvedCharacterId: "swat" };
+      },
+      getTeamAccentMats: () => ({ A: { name: "TeamColor_A" }, B: { name: "TeamColor_B" }, FFA: { name: "TeamColor_FFA" } }),
+      getMatchMeta: () => ({ currentMode: "TDM", meTeam: "A" }),
+    });
+
+    // Missing female GLB must fall back safely to swat without error
+    const av = mgr.createRemoteAvatar({ id: "p-fem", name: "Val", team: "B", hp: 100, alive: true, characterId: "female" });
+    assert.equal(av.rig.characterId, "swat");
+    assert.ok(requestedCharIds.includes("female"));
+
+    // Once female GLB exists and pose switches to female, avatar swaps rig cleanly
+    hasFemaleProto = true;
+    const t0 = Date.now();
+    av.snapshots = [{ t: t0 - 10, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, mv: 0, flags: 0, hp: 100, alive: true, characterId: "female" }];
+    mgr.updateRemotePlayers(0.016);
+    assert.equal(av.characterId, "female");
+    assert.equal(av.rig.characterId, "female");
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

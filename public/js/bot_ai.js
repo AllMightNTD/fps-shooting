@@ -7,6 +7,7 @@
  * - Pure JS (Zero DOM/Three dependency) so both Browser GameEngine and Node tests run it directly.
  */
 
+import { normalizeCharacterId } from "./character_catalog.js";
 import { forwardFromYawPitch, getEyeHeight, resolveAuthoritativeShot } from "./hitreg.js";
 import {
   PLAYER_RADIUS,
@@ -146,7 +147,8 @@ export function normalizeBotConfig(raw = {}) {
   const killLimit = Number.isFinite(rawKillLimit) ? clamp(Math.round(rawKillLimit), 5, 100) : mode === "TDM" ? 30 : 20;
   const rawTime = Number(raw.timeLimitSec);
   const timeLimitSec = Number.isFinite(rawTime) ? clamp(Math.round(rawTime), 60, 1200) : 600;
-  return { mode, mapId, difficulty, botCount, killLimit, timeLimitSec };
+  const characterId = normalizeCharacterId(raw.characterId || raw.humanCharacterId);
+  return { mode, mapId, difficulty, botCount, killLimit, timeLimitSec, characterId };
 }
 
 export function buildArenaWaypoints(arena) {
@@ -221,6 +223,7 @@ export function createBotMatchController({
     name: humanName || "Bạn",
     isBot: false,
     team: cfg.mode === "TDM" ? "A" : "FFA",
+    characterId: cfg.characterId,
     alive: true,
     hp: 100,
     x: 0,
@@ -330,6 +333,7 @@ export function createBotMatchController({
       name: BOT_CALLSIGNS[i % BOT_CALLSIGNS.length],
       isBot: true,
       team,
+      characterId: i % 2 === 1 ? "female" : "swat",
       preferredWeaponId: roleW,
       activeWeaponId: roleW,
       weapons: createDefaultWeaponsState(),
@@ -576,8 +580,11 @@ export function createBotMatchController({
     };
   }
 
-  function syncHumanState({ pos, yaw, pitch, flags, activeWeaponId } = {}, tNow = nowFn()) {
+  function syncHumanState({ pos, yaw, pitch, flags, activeWeaponId, characterId } = {}, tNow = nowFn()) {
     now = tNow;
+    if (characterId !== undefined) {
+      human.characterId = normalizeCharacterId(characterId);
+    }
     if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) && Number.isFinite(pos.z)) {
       human.x = pos.x;
       human.y = pos.y;
@@ -1048,6 +1055,7 @@ export function createBotMatchController({
       entry.id = p.id;
       entry.name = p.name;
       entry.team = p.team;
+      entry.characterId = normalizeCharacterId(p.characterId);
       entry.isBot = p.isBot;
       entry.x = p.x;
       entry.y = p.y;

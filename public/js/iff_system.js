@@ -9,6 +9,8 @@
  * Pure helpers stay DOM/WebGL-free for deterministic Node.js AAA testing.
  */
 
+import { getCharacterMeta } from "./character_catalog.js";
+
 export const ALLY_IFF_META = Object.freeze({
   id: "ally",
   label: "Đồng đội",
@@ -162,11 +164,14 @@ export function computeIffUniformValues({
   enemyColor = DEFAULT_ENEMY_HIGHLIGHT_COLOR,
   rimStrength = DEFAULT_ENEMY_RIM_STRENGTH,
   mapId = "military",
+  characterId = "swat",
 } = {}) {
   const isAlly = relation === "ally";
   const colorPreset = getEnemyHighlightPreset(enemyColor);
   const rimPreset = getEnemyRimPreset(rimStrength);
   const clothPreset = isAlly ? UNIFORM_IFF_PRESETS.ally : UNIFORM_IFF_PRESETS.enemy;
+  const charMeta = getCharacterMeta(characterId);
+  const allowClothRecolor = Boolean(charMeta && charMeta.clothRecolor);
   const isHarbor = mapId === "harbor";
   const [sr, sg, sb] = colorPreset.rimRgbSrgb;
   const [cr, cg, cb] = clothPreset.clothRgbSrgb;
@@ -200,12 +205,12 @@ export function computeIffUniformValues({
     colorPreset,
     rimPreset,
     rgb,
-    clothRgb,
-    clothStrength: clothPreset.strength,
+    clothRgb: allowClothRecolor ? clothRgb : [0, 0, 0],
+    clothStrength: allowClothRecolor ? clothPreset.strength : 0,
     heroFillLift,
     fogAtten,
     coolRimStrength,
-    clothLumaGain,
+    clothLumaGain: allowClothRecolor ? clothLumaGain : 1.0,
     intensity,
     hdrBoost: rimPreset.hdrBoost * mapGain,
     edgeParams: [rimPreset.nearLo, rimPreset.farLo, rimPreset.nearHi, rimPreset.farHi],

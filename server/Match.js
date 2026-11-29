@@ -646,7 +646,8 @@ export class Match {
         (prot.active ? 2 : 0) |
         (p.laser ? 4 : 0) |
         (prot.iFrames ? 8 : 0) |
-        (prot.expiring ? 16 : 0);
+        (prot.expiring ? 16 : 0) |
+        (p.characterId === "female" ? 32 : 0);
       const teamCode = p.team === "A" ? 0 : p.team === "B" ? 1 : 2;
       const wCode = SNAPSHOT_WEAPON_CODE[p.activeWeaponId] ?? 0;
       players.push([

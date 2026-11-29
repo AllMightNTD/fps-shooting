@@ -165,6 +165,35 @@
         border-color: var(--amber);
         box-shadow: 0 0 0 2px rgba(240, 180, 41, 0.22);
       }
+      .lobbyCharSwitch {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding-left: 8px;
+        border-left: 1px solid rgba(148, 163, 184, 0.24);
+      }
+      .lobbyCharBtn {
+        padding: 4px 9px;
+        font-family: "Chakra Petch", sans-serif;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.7px;
+        background: rgba(16, 26, 38, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 2px;
+        color: #b8c7d4;
+        cursor: pointer;
+        transition: border-color 0.16s, background 0.16s, color 0.16s;
+      }
+      .lobbyCharBtn:hover {
+        border-color: rgba(240, 180, 41, 0.65);
+        color: #ffffff;
+      }
+      .lobbyCharBtn.active {
+        background: rgba(240, 180, 41, 0.2);
+        border-color: var(--amber);
+        color: var(--amber);
+      }
       .lobbyTopActions {
         display: flex;
         align-items: center;
@@ -1018,40 +1047,438 @@
         border-radius: 4px;
       }
 
-      /* Room Columns */
+      /* Room Columns & 3D Showcase Waiting Room */
+      #screenRoom {
+        display: none;
+        grid-template-rows: auto 1fr;
+        place-items: stretch;
+        padding: 0;
+        background: linear-gradient(
+          90deg,
+          rgba(5, 10, 16, 0.14) 0%,
+          rgba(5, 10, 16, 0.24) 36%,
+          rgba(6, 12, 18, 0.68) 100%
+        );
+      }
+      .roomTopBar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 10px 22px;
+        background: linear-gradient(180deg, rgba(7, 12, 18, 0.92), rgba(7, 12, 18, 0.72));
+        border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      }
+      .roomTopLeft {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        min-width: 0;
+      }
+      .roomTitleGroup {
+        min-width: 0;
+      }
+      .roomTitleGroup h2 {
+        margin: 0;
+        font-family: "Chakra Petch", "Be Vietnam Pro", sans-serif;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: #f8fafc;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .roomMetaLine {
+        display: block;
+        font-size: 12px;
+        color: var(--sub);
+        margin-top: 1px;
+      }
+      .roomLeaveBtn {
+        padding: 7px 13px !important;
+        font-family: "Chakra Petch", sans-serif;
+        font-size: 12px !important;
+        font-weight: 700;
+        letter-spacing: 0.9px;
+        text-transform: uppercase;
+        border: 1px solid rgba(240, 180, 41, 0.42);
+      }
+      .roomBodyGrid {
+        display: grid;
+        grid-template-columns: minmax(280px, 0.95fr) minmax(520px, 1.45fr);
+        align-items: stretch;
+        gap: 18px;
+        padding: 14px 22px 18px;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .roomCharStage {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 8px 6px 6px 4px;
+        user-select: none;
+        cursor: grab;
+      }
+      .roomCharStage:active {
+        cursor: grabbing;
+      }
+      .roomCharCallout {
+        padding: 6px 0 6px 12px;
+        border-left: 3px solid var(--amber);
+        text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+      }
+      .roomCharEyebrow {
+        font-family: "Chakra Petch", sans-serif;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1.6px;
+        color: #9cb2c3;
+        text-transform: uppercase;
+      }
+      .roomCharName {
+        margin: 2px 0;
+        font-family: "Chakra Petch", sans-serif;
+        font-size: 32px;
+        font-weight: 800;
+        letter-spacing: 1.8px;
+        color: #f8fafc;
+        line-height: 1.05;
+      }
+      .roomCharSub {
+        font-size: 12px;
+        color: var(--amber);
+        font-weight: 600;
+      }
+      .roomCharDock {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .roomCharCycleBtn {
+        width: 34px;
+        height: 54px;
+        padding: 0;
+        background: rgba(11, 18, 26, 0.86);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        color: #d7e2ec;
+        font-size: 20px;
+        font-weight: 700;
+        border-radius: 3px;
+        cursor: pointer;
+      }
+      .roomCharCycleBtn:hover {
+        border-color: var(--amber);
+        color: #fff;
+      }
+      .roomCharCard {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        min-width: 118px;
+        height: 54px;
+        padding: 6px 11px;
+        background: rgba(11, 18, 26, 0.88);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 3px;
+        color: #cbd5e1;
+        cursor: pointer;
+        transition: border-color 0.16s, background 0.16s, transform 0.16s;
+      }
+      .roomCharCard strong {
+        font-family: "Chakra Petch", sans-serif;
+        font-size: 12.5px;
+        letter-spacing: 0.9px;
+        color: #f8fafc;
+      }
+      .roomCharCard span {
+        font-size: 11px;
+        color: #93a7b6;
+      }
+      .roomCharCard.active {
+        background: rgba(240, 180, 41, 0.16);
+        border-color: var(--amber);
+        box-shadow: 0 0 18px rgba(240, 180, 41, 0.22);
+      }
+      .roomCharCard.active strong {
+        color: var(--amber);
+      }
+      .roomMainPanel {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-height: 0;
+        background: rgba(9, 16, 24, 0.86);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-top: 2px solid rgba(240, 180, 41, 0.5);
+        box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
+        backdrop-filter: blur(8px);
+        padding: 13px 15px;
+        border-radius: 3px;
+        overflow-y: auto;
+      }
+      .roomQuickBar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      }
+      .roomQuickGroup {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .roomQuickTab,
+      .roomSizeBtn {
+        padding: 6px 13px;
+        background: rgba(18, 30, 42, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.26);
+        border-radius: 2px;
+        color: #c2d0db;
+        font-family: "Chakra Petch", sans-serif;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.8px;
+        cursor: pointer;
+      }
+      .roomQuickTab.active {
+        background: rgba(240, 180, 41, 0.18);
+        border-color: var(--amber);
+        color: var(--amber);
+      }
+      .roomSizeBtn.active {
+        background: rgba(47, 128, 255, 0.22);
+        border-color: #3b96ff;
+        color: #e6f2ff;
+      }
+      .roomQuickTab:disabled,
+      .roomSizeBtn:disabled {
+        opacity: 0.62;
+        cursor: default;
+      }
+      .roomSettingsPopover {
+        display: none;
+        grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+        gap: 8px;
+        padding: 10px;
+        background: rgba(15, 25, 36, 0.96);
+        border: 1px solid rgba(240, 180, 41, 0.34);
+        border-radius: 3px;
+      }
+      .roomSettingsPopover.open {
+        display: grid;
+      }
+      .roomSettingsPopover select,
+      .roomSettingsPopover input {
+        width: 100%;
+      }
       .teamCols {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 12px;
-        margin: 10px 0;
+        gap: 10px;
+        margin: 0;
       }
       .teamBox {
-        background: rgba(128, 150, 168, 0.08);
-        border: 1px solid rgba(130, 155, 175, 0.25);
-        padding: 10px;
-        border-radius: 4px;
-        min-height: 150px;
-        max-height: 320px;
+        background: rgba(10, 18, 28, 0.72);
+        border: 1px solid rgba(130, 155, 175, 0.22);
+        padding: 8px 9px;
+        border-radius: 3px;
+        min-height: 215px;
+        max-height: 245px;
         overflow-y: auto;
       }
+      .teamBox.teamBlueBox {
+        border-top: 3px solid #2f80ff;
+      }
+      .teamBox.teamRedBox {
+        border-top: 3px solid #ff4d2e;
+      }
+      .teamBox.teamFfaBox {
+        border-top: 3px solid var(--amber);
+      }
       .teamBox h3 {
-        margin: 0 0 8px;
-        font-size: 14px;
+        margin: 0 0 7px;
+        font-family: "Chakra Petch", sans-serif;
+        font-size: 13px;
+        letter-spacing: 0.7px;
+        text-transform: uppercase;
       }
       .rosterRow {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 6px 8px;
+        gap: 8px;
+        padding: 6px 9px;
         margin-bottom: 5px;
-        background: rgba(128, 150, 168, 0.12);
-        border-radius: 3px;
-        font-size: 13px;
+        background: rgba(20, 33, 46, 0.88);
+        border: 1px solid rgba(148, 163, 184, 0.14);
+        border-radius: 2px;
+        font-size: 12.5px;
+        min-height: 36px;
+      }
+      .rosterRow.teamA {
+        border-left: 3px solid #2f80ff;
+      }
+      .rosterRow.teamB {
+        border-left: 3px solid #ff4d2e;
+      }
+      .rosterRow.isMe {
+        background: rgba(240, 180, 41, 0.12);
+        border-color: rgba(240, 180, 41, 0.36);
+      }
+      .rosterRow.isEmpty {
+        background: rgba(10, 16, 24, 0.38);
+        border: 1px dashed rgba(148, 163, 184, 0.18);
+        justify-content: flex-start;
+      }
+      .rosterEmptyLabel {
+        font-family: "Chakra Petch", sans-serif;
+        font-size: 11.5px;
+        letter-spacing: 0.9px;
+        color: #6b7f92;
+      }
+      .rosterNameCol {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1;
+      }
+      .rosterPlayerName {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 600;
+      }
+      .rosterCharTag {
+        flex-shrink: 0;
+        font-family: "Chakra Petch", sans-serif;
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.6px;
+        padding: 1px 5px;
+        border-radius: 2px;
+        background: rgba(59, 130, 246, 0.16);
+        border: 1px solid rgba(59, 130, 246, 0.38);
+        color: #93c5fd;
+      }
+      .rosterCharTag.char-female {
+        background: rgba(240, 180, 41, 0.16);
+        border-color: rgba(240, 180, 41, 0.45);
+        color: #fcd34d;
       }
       .rosterActions {
         display: flex;
         gap: 6px;
         align-items: center;
+        flex-shrink: 0;
+      }
+      .roomSwitchRow {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .roomFooterBar {
+        display: grid;
+        grid-template-columns: minmax(190px, 1.15fr) minmax(175px, 0.85fr) auto;
+        align-items: stretch;
+        gap: 10px;
+        margin-top: auto;
+        padding-top: 8px;
+        border-top: 1px solid rgba(130, 155, 175, 0.2);
+      }
+      .roomChatPanel {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 5px;
+        background: rgba(7, 13, 20, 0.72);
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        border-radius: 3px;
+        padding: 6px 8px;
+      }
+      .roomMapCard {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 7px 9px;
+        background: rgba(14, 23, 34, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.26);
+        border-radius: 3px;
+      }
+      .roomMapThumbImg {
+        width: 66px;
+        height: 48px;
+        object-fit: cover;
+        border-radius: 2px;
+        border: 1px solid rgba(240, 180, 41, 0.4);
+        flex-shrink: 0;
+      }
+      .roomMapInfo {
+        min-width: 0;
+      }
+      .roomMapTitle {
+        font-family: "Chakra Petch", sans-serif;
+        font-size: 11.5px;
+        font-weight: 700;
+        color: #f8fafc;
+        letter-spacing: 0.6px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .roomMapSub {
+        font-size: 10.5px;
+        color: var(--amber);
+        margin-top: 2px;
+      }
+      .roomStartCol {
+        display: flex;
+        align-items: stretch;
+      }
+      .roomPrimaryBtn {
+        min-width: 146px;
+        min-height: 64px;
+        align-items: center;
+        justify-content: center;
+        font-family: "Chakra Petch", "Be Vietnam Pro", sans-serif;
+        font-size: 16px;
+        font-weight: 800;
+        letter-spacing: 1.2px;
+        text-transform: uppercase;
+        background: linear-gradient(180deg, #f39a1f, #d97208);
+        color: #140c02;
+        border: 1px solid #ffd06b;
+        box-shadow: 0 8px 24px rgba(240, 150, 30, 0.35);
+      }
+      .roomPrimaryBtn.sec {
+        background: rgba(34, 52, 70, 0.9);
+        color: #e2e8f0;
+        border-color: rgba(148, 163, 184, 0.4);
+        box-shadow: none;
+      }
+      @media (max-width: 980px) {
+        #screenRoom {
+          overflow-y: auto;
+        }
+        .roomBodyGrid {
+          grid-template-columns: 1fr;
+          overflow: visible;
+        }
+        .roomCharStage {
+          min-height: 150px;
+        }
+        .roomFooterBar {
+          grid-template-columns: 1fr;
+        }
       }
       .badgeHost {
         font-size: 11px;
@@ -1093,13 +1520,12 @@
         padding-top: 8px;
       }
       #roomChatLog {
-        height: 92px;
+        height: 62px;
         overflow-y: auto;
-        padding: 6px;
-        background: rgba(0, 0, 0, 0.16);
-        border-radius: 3px;
-        font-size: 12.5px;
-        margin-bottom: 6px;
+        padding: 3px 4px;
+        background: rgba(0, 0, 0, 0.18);
+        border-radius: 2px;
+        font-size: 11.5px;
       }
       .chatLine {
         margin-bottom: 3px;
@@ -2548,6 +2974,11 @@
               maxlength="16"
               placeholder="Tên chiến binh"
             />
+            <div id="lobbyCharPicker" class="lobbyCharSwitch" role="group" aria-label="Chọn nhân vật">
+              <button type="button" class="lobbyCharBtn active" data-char-select="swat">VANGUARD</button>
+              <button type="button" class="lobbyCharBtn" data-char-select="female">VALKYRIE</button>
+              <span id="lobbySelectedCharTag" style="display: none">VANGUARD</span>
+            </div>
             <span id="netStatusBadge" class="statusPill warn"
               >Đang kết nối máy chủ...</span
             >
@@ -3185,127 +3616,245 @@
       </footer>
     </div>
 
-    <!-- Màn 2: PHÒNG CHỜ & CÀI ĐẶT -->
+    <!-- Màn 2: PHÒNG CHỜ 3D SHOWCASE & CÀI ĐẶT -->
     <div id="screenRoom" class="screenLayer">
-      <div class="card">
-        <div class="topBar">
-          <div>
-            <h2 id="roomTitle" style="margin: 0; font-size: 22px">Phòng chờ</h2>
-            <span
-              id="roomMeta"
-              style="font-size: 13px; color: var(--sub)"
-            ></span>
+      <header class="roomTopBar">
+        <div class="roomTopLeft">
+          <button id="btnRoomLeave" type="button" class="sec roomLeaveBtn">
+            « Rời phòng
+          </button>
+          <div class="roomTitleGroup">
+            <h2 id="roomTitle">PHÒNG CHỜ</h2>
+            <span id="roomMeta" class="roomMetaLine"></span>
           </div>
-          <button id="btnRoomLeave" type="button" class="sec">Rời phòng</button>
         </div>
-
-        <div id="roomError" class="errBox"></div>
-        <div id="roomCountdown" class="countdownBanner"></div>
-
-        <div
-          class="row"
-          style="
-            padding: 8px;
-            background: rgba(128, 150, 168, 0.1);
-            border-radius: 4px;
-            margin-bottom: 8px;
-          "
-        >
-          <select id="roomSetMap">
-            <option value="military">Khu Quân Sự Cũ</option>
-            <option value="harbor">Bến Cảng Mưa</option>
-          </select>
-          <select id="roomSetMode">
-            <option value="TDM">Đấu Đội (TDM)</option>
-            <option value="FFA">Đấu Đơn (FFA)</option>
-          </select>
-          <select id="roomSetKills">
-            <option value="1">1 Mạng</option>
-            <option value="10">10 Mạng</option>
-            <option value="20">20 Mạng</option>
-            <option value="30">30 Mạng</option>
-            <option value="50">50 Mạng</option>
-          </select>
-          <select id="roomSetTime">
-            <option value="300">5 Phút</option>
-            <option value="600">10 Phút</option>
-          </select>
-          <select id="roomSetMax">
-            <option value="2">2 Người</option>
-            <option value="4">4 Người</option>
-            <option value="6">6 Người</option>
-            <option value="10">10 Người</option>
-            <option value="12">12 Người</option>
-            <option value="16">16 Người</option>
-            <option value="18">18 Người</option>
-          </select>
-          <input
-            id="roomSetPassword"
-            maxlength="24"
-            placeholder="Đổi mật khẩu (trống = bỏ)"
-            style="width: 155px"
-          />
-          <label
-            style="
-              font-size: 12px;
-              display: flex;
-              align-items: center;
-              gap: 4px;
-            "
+        <div class="lobbyTopActions">
+          <button
+            id="btnRoomMusicToggle"
+            type="button"
+            class="btnLobbyHud"
+            title="Bật/tắt nhạc nền"
           >
-            <input id="roomSetSolo" type="checkbox" /> Test 1 người
-          </label>
-          <button id="btnSaveRoomSettings" type="button" class="sec btnSm">
-            Lưu cài đặt
+            ♪ Nhạc: Bật
+          </button>
+          <button id="btnOpenSettingsRoom" type="button" class="btnLobbyHud">
+            ⚙ Cài đặt
           </button>
         </div>
+      </header>
 
-        <div id="roomTeamCols" class="teamCols">
-          <div class="teamBox">
-            <h3 style="color: #2f80ff">▲ Phe Đặc Nhiệm (Đội A)</h3>
-            <div id="teamAList"></div>
+      <div class="roomBodyGrid">
+        <!-- Cột trái: Showcase 3D nhân vật trên bản đồ đang chọn -->
+        <aside id="roomCharStage" class="roomCharStage">
+          <div class="roomCharCallout">
+            <div class="roomCharEyebrow">NHÂN VẬT ĐÃ CHỌN</div>
+            <div id="roomSelectedCharName" class="roomCharName">VANGUARD</div>
+            <div id="roomSelectedCharSub" class="roomCharSub">
+              SWAT Nam • Kéo để xoay 360°
+            </div>
           </div>
-          <div class="teamBox">
-            <h3 style="color: #ff4d2e">● Phe Nổi Loạn (Đội B)</h3>
-            <div id="teamBList"></div>
-          </div>
-        </div>
-        <div
-          id="roomFfaCol"
-          class="teamBox"
-          style="display: none; margin: 10px 0"
-        >
-          <h3 style="color: var(--amber)">Danh sách Đấu Đơn (FFA)</h3>
-          <div id="ffaList"></div>
-        </div>
 
-        <div
-          class="row"
-          style="justify-content: space-between; margin-top: 10px"
-        >
-          <button id="btnRoomSwitchTeam" type="button" class="sec">
-            Đổi phe
-          </button>
-          <div class="row">
-            <button id="btnRoomReady" type="button">Sẵn sàng</button>
-            <button id="btnRoomStart" type="button">Bắt đầu trận</button>
-          </div>
-        </div>
-
-        <div class="chatBox">
-          <div id="roomChatLog"></div>
-          <div class="row">
-            <input
-              id="roomChatInput"
-              maxlength="120"
-              placeholder="Chat với phòng..."
-              style="flex: 1"
-            />
-            <button id="btnRoomChatSend" type="button" class="sec btnSm">
-              Gửi
+          <div class="roomCharDock" role="group" aria-label="Đổi nhân vật">
+            <button
+              id="roomCharPrev"
+              type="button"
+              class="roomCharCycleBtn"
+              title="Nhân vật trước"
+            >
+              ‹
+            </button>
+            <button type="button" class="roomCharCard active" data-room-char="swat">
+              <strong>VANGUARD</strong>
+              <span>SWAT Nam</span>
+            </button>
+            <button type="button" class="roomCharCard" data-room-char="female">
+              <strong>VALKYRIE</strong>
+              <span>Nữ Đặc Nhiệm</span>
+            </button>
+            <button
+              id="roomCharNext"
+              type="button"
+              class="roomCharCycleBtn"
+              title="Nhân vật tiếp"
+            >
+              ›
             </button>
           </div>
-        </div>
+        </aside>
+
+        <!-- Cột phải: Bảng tổ đội / Đấu đơn + Tùy chỉnh Host + Chat + Bản đồ + Bắt đầu -->
+        <section class="roomMainPanel">
+          <div id="roomError" class="errBox" style="margin: 0"></div>
+          <div id="roomCountdown" class="countdownBanner" style="margin: 0"></div>
+
+          <div class="roomQuickBar">
+            <div class="roomQuickGroup" role="group" aria-label="Chế độ phòng">
+              <button
+                type="button"
+                class="roomQuickTab active"
+                data-room-quick-mode="TDM"
+              >
+                ĐẤU ĐỘI
+              </button>
+              <button
+                type="button"
+                class="roomQuickTab"
+                data-room-quick-mode="FFA"
+              >
+                ĐẤU ĐƠN
+              </button>
+            </div>
+            <div class="roomQuickGroup">
+              <div id="roomQuickSizes" class="roomQuickGroup"></div>
+              <button
+                id="btnRoomSettingsToggle"
+                type="button"
+                class="sec btnSm"
+                aria-expanded="false"
+                aria-controls="roomSettingsPopover"
+              >
+                ⚙ Tùy chỉnh
+              </button>
+            </div>
+          </div>
+
+          <div id="roomSettingsPopover" class="roomSettingsPopover">
+            <select id="roomSetMap" aria-label="Bản đồ">
+              <option value="military">Khu Quân Sự Cũ</option>
+              <option value="harbor">Bến Cảng Mưa</option>
+            </select>
+            <select id="roomSetMode" aria-label="Chế độ">
+              <option value="TDM">Đấu Đội (TDM)</option>
+              <option value="FFA">Đấu Đơn (FFA)</option>
+            </select>
+            <select id="roomSetKills" aria-label="Mục tiêu mạng">
+              <option value="1">1 Mạng</option>
+              <option value="10">10 Mạng</option>
+              <option value="20">20 Mạng</option>
+              <option value="30">30 Mạng</option>
+              <option value="50">50 Mạng</option>
+            </select>
+            <select id="roomSetTime" aria-label="Thời gian">
+              <option value="300">5 Phút</option>
+              <option value="600">10 Phút</option>
+            </select>
+            <select id="roomSetMax" aria-label="Số người tối đa">
+              <option value="2">2 Người</option>
+              <option value="4">4 Người</option>
+              <option value="6">6 Người</option>
+              <option value="10">10 Người</option>
+              <option value="12">12 Người</option>
+              <option value="16">16 Người</option>
+              <option value="18">18 Người</option>
+              <option value="20">20 Người</option>
+            </select>
+            <input
+              id="roomSetPassword"
+              maxlength="24"
+              placeholder="Đổi mật khẩu (trống = bỏ)"
+            />
+            <label
+              style="
+                font-size: 12px;
+                display: flex;
+                align-items: center;
+                gap: 5px;
+                color: var(--ink);
+              "
+            >
+              <input id="roomSetSolo" type="checkbox" /> Test 1 người
+            </label>
+            <button id="btnSaveRoomSettings" type="button" class="btnSm">
+              Lưu cài đặt
+            </button>
+          </div>
+
+          <div id="roomTeamCols" class="teamCols">
+            <div class="teamBox teamBlueBox">
+              <h3 id="roomTeamAHeader" style="color: #4ea1ff">
+                ▲ PHE ĐẶC NHIỆM (0/5)
+              </h3>
+              <div id="teamAList"></div>
+            </div>
+            <div class="teamBox teamRedBox">
+              <h3 id="roomTeamBHeader" style="color: #ff664d">
+                ● PHE NỔI LOẠN (0/5)
+              </h3>
+              <div id="teamBList"></div>
+            </div>
+          </div>
+
+          <div
+            id="roomFfaCol"
+            class="teamBox teamFfaBox"
+            style="display: none"
+          >
+            <h3 id="roomFfaHeader" style="color: var(--amber)">
+              DANH SÁCH ĐẤU ĐƠN (0/10)
+            </h3>
+            <div id="ffaList"></div>
+          </div>
+
+          <div class="roomSwitchRow">
+            <button id="btnRoomSwitchTeam" type="button" class="sec btnSm">
+              ⇄ Đổi phe
+            </button>
+            <span style="font-size: 11.5px; color: var(--sub)">
+              Kéo khung nhân vật bên trái để xoay 3D
+            </span>
+          </div>
+
+          <div class="roomFooterBar">
+            <div class="roomChatPanel">
+              <div id="roomChatLog"></div>
+              <div class="row" style="gap: 5px; flex-wrap: nowrap">
+                <input
+                  id="roomChatInput"
+                  maxlength="120"
+                  placeholder="Chat với phòng..."
+                  style="flex: 1; padding: 5px 8px; font-size: 12px"
+                />
+                <button id="btnRoomChatSend" type="button" class="sec btnSm">
+                  Gửi
+                </button>
+              </div>
+            </div>
+
+            <div class="roomMapCard">
+              <img
+                id="roomMapThumbImg"
+                class="roomMapThumbImg"
+                src="/assets/map_military_thumb.webp"
+                alt="Bản đồ đã chọn"
+              />
+              <div class="roomMapInfo">
+                <div id="roomMapNameLabel" class="roomMapTitle">
+                  BẢN ĐỒ: CĂN CỨ QUÂN SỰ
+                </div>
+                <div id="roomMapModeNote" class="roomMapSub">
+                  ĐẤU ĐỘI • 30 MẠNG
+                </div>
+              </div>
+            </div>
+
+            <div class="roomStartCol">
+              <button
+                id="btnRoomReady"
+                type="button"
+                class="roomPrimaryBtn"
+              >
+                Sẵn sàng
+              </button>
+              <button
+                id="btnRoomStart"
+                type="button"
+                class="roomPrimaryBtn"
+              >
+                Bắt đầu
+              </button>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
 
@@ -3599,6 +4148,11 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
     <script type="module">
       import { MSG, ROOM_STATE, sanitizeText } from "/js/protocol.js";
+      import {
+        loadPersistedCharacterId,
+        normalizeCharacterId,
+        persistCharacterId,
+      } from "/js/character_catalog.js";
       import { createNetClient } from "/js/net.js";
       import { createLobbyController } from "/js/lobby.js";
       import { createRoomController } from "/js/room.js";
@@ -3624,6 +4178,11 @@
           localStorage.setItem("fpsNick", v);
         } catch {}
         return v;
+      }
+
+      let selectedCharacterId = loadPersistedCharacterId();
+      function getCharacterId() {
+        return selectedCharacterId;
       }
 
       const screenLobby = document.getElementById("screenLobby");
@@ -3657,12 +4216,35 @@
         loadingBarFill.style.width = `${pct.toFixed(1)}%`;
       }
 
+      function syncRoom3dPreview() {
+        if (!game || typeof game.setRoomPreviewState !== "function") return;
+        if (screenRoom.style.display !== "grid") {
+          game.setRoomPreviewState({ active: false });
+          return;
+        }
+        const curRoom = roomCtrl.getRoom();
+        const me =
+          curRoom && Array.isArray(curRoom.players)
+            ? curRoom.players.find((p) => p.id === net.playerId)
+            : null;
+        const charId = normalizeCharacterId(
+          (me && me.characterId) || selectedCharacterId,
+        );
+        const mapId = (curRoom && curRoom.map) || "military";
+        game.setRoomPreviewState({
+          active: true,
+          characterId: charId,
+          mapId,
+        });
+      }
+
       function showScreen(name) {
         screenLobby.style.display = name === "lobby" ? "grid" : "none";
         screenRoom.style.display = name === "room" ? "grid" : "none";
         screenEnding.style.display = name === "ending" ? "grid" : "none";
         lobbyMusic.setScreen(name);
         if (name !== "none") lobbyMusic.setInMatch(false);
+        syncRoom3dPreview();
       }
 
       function showErrorBanner(msgText) {
@@ -3675,7 +4257,7 @@
         setTimeout(() => (activeErr.style.display = "none"), 4000);
       }
 
-      const net = createNetClient(getNick);
+      const net = createNetClient(getNick, getCharacterId);
       net.onStatus((st, detail) => {
         statusBadge.textContent = detail;
         statusBadge.className =
@@ -3691,19 +4273,23 @@
       const btnLobbyMusicToggle = document.getElementById(
         "btnLobbyMusicToggle",
       );
+      const btnRoomMusicToggle = document.getElementById(
+        "btnRoomMusicToggle",
+      );
       function syncLobbyMusicBtn() {
-        if (!btnLobbyMusicToggle) return;
         const on = Boolean(settings.get().lobbyMusicEnabled);
-        btnLobbyMusicToggle.textContent = on ? "♪ Nhạc: Bật" : "♪ Nhạc: Tắt";
+        const label = on ? "♪ Nhạc: Bật" : "♪ Nhạc: Tắt";
+        if (btnLobbyMusicToggle) btnLobbyMusicToggle.textContent = label;
+        if (btnRoomMusicToggle) btnRoomMusicToggle.textContent = label;
       }
       syncLobbyMusicBtn();
-      if (btnLobbyMusicToggle) {
-        btnLobbyMusicToggle.onclick = () => {
-          settings.update({
-            lobbyMusicEnabled: !settings.get().lobbyMusicEnabled,
-          });
-        };
-      }
+      const toggleLobbyMusic = () => {
+        settings.update({
+          lobbyMusicEnabled: !settings.get().lobbyMusicEnabled,
+        });
+      };
+      if (btnLobbyMusicToggle) btnLobbyMusicToggle.onclick = toggleLobbyMusic;
+      if (btnRoomMusicToggle) btnRoomMusicToggle.onclick = toggleLobbyMusic;
       settings.onChange((st) => {
         lobbyMusic.applySettings({
           lobbyMusicEnabled: st.lobbyMusicEnabled,
@@ -3734,6 +4320,10 @@
 
       document.getElementById("btnOpenSettingsLobby").onclick = () =>
         settingsUI.open();
+      const btnOpenSettingsRoom = document.getElementById("btnOpenSettingsRoom");
+      if (btnOpenSettingsRoom) {
+        btnOpenSettingsRoom.onclick = () => settingsUI.open();
+      }
       document.getElementById("btnOpenSettingsPause").onclick = () =>
         settingsUI.open();
 
@@ -3769,9 +4359,33 @@
           });
       }
 
-      const lobby = createLobbyController({
+      let lobby = null;
+      let roomCtrl = null;
+      function selectCharacter(nextId, { syncServer = true } = {}) {
+        const safe = persistCharacterId(nextId);
+        selectedCharacterId = safe;
+        if (lobby && lobby.syncCharacterUI) lobby.syncCharacterUI(safe);
+        if (roomCtrl && roomCtrl.setSelectedCharacter) {
+          roomCtrl.setSelectedCharacter(safe);
+        }
+        const activeRoom = roomCtrl ? roomCtrl.getRoom() : null;
+        if (
+          syncServer &&
+          net.connected &&
+          activeRoom &&
+          activeRoom.state === ROOM_STATE.WAITING
+        ) {
+          net.send(MSG.ROOM_CHARACTER, { characterId: safe });
+        }
+        syncRoom3dPreview();
+        return safe;
+      }
+
+      lobby = createLobbyController({
         net,
         getNickFn: getNick,
+        getCharacterIdFn: getCharacterId,
+        onSelectCharacter: (cid) => selectCharacter(cid, { syncServer: false }),
         onViewChange: (viewName) => {
           if (game && game.getState && game.getState().setLobbyViewState) {
             game.getState().setLobbyViewState(viewName);
@@ -3811,9 +4425,16 @@
         onError: showErrorBanner,
       });
 
-      const roomCtrl = createRoomController({
+      roomCtrl = createRoomController({
         net,
         onNotice: showErrorBanner,
+        getCharacterIdFn: getCharacterId,
+        onSelectCharacter: (cid) => selectCharacter(cid, { syncServer: true }),
+        onRotatePreview: (deltaRad) => {
+          if (game && typeof game.rotateRoomPreview === "function") {
+            game.rotateRoomPreview(deltaRad);
+          }
+        },
       });
 
       const defeatScreen = createDefeatScreenController({
@@ -3859,6 +4480,11 @@
           showScreen("lobby");
         },
       });
+      if (game && game.readyPromise) {
+        game.readyPromise.then(() => {
+          if (screenRoom.style.display === "grid") syncRoom3dPreview();
+        });
+      }
       if (game && game.getState && game.getState().getGraphicsQuality) {
         settingsUI.setDetectedTier(
           game.getState().getGraphicsQuality().detectedTier,
@@ -3898,11 +4524,19 @@
           if (room.map) {
             const preloadRoomMap = () => {
               const cur = roomCtrl.getRoom();
-              if (cur && cur.map && !game.isMapActiveAndReady(cur.map)) {
-                game.prepareMap(cur.map, { showOverlay: true }).catch((err) => {
+              if (!cur || !cur.map) return;
+              if (game.isMapActiveAndReady(cur.map)) {
+                syncRoom3dPreview();
+                return;
+              }
+              game
+                .prepareMap(cur.map, { showOverlay: true })
+                .then(() => {
+                  syncRoom3dPreview();
+                })
+                .catch((err) => {
                   console.warn("Room map preload skipped:", err);
                 });
-              }
             };
             if (game.getState().isBootstrapped) preloadRoomMap();
             else game.readyPromise.then(preloadRoomMap);

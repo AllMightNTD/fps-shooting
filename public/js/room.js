@@ -4,6 +4,13 @@
 
 import { MSG, ROOM_STATE } from "/js/protocol.js";
 import { TEAM_META } from "/js/weapons.js";
+import { CHARACTER_IDS, CHARACTER_META, normalizeCharacterId } from "/js/character_catalog.js";
+import {
+  ROOM_MAP_ASSETS,
+  buildRoomRosterSlots,
+  formatCharacterTag,
+  getRoomSizeOptions,
+} from "/js/room_utils.js";
 
 function makeEl(tag, cls, text) {
   const node = document.createElement(tag);
@@ -12,11 +19,20 @@ function makeEl(tag, cls, text) {
   return node;
 }
 
-export function createRoomController({ net, onNotice }) {
+export function createRoomController({
+  net,
+  onNotice,
+  getCharacterIdFn = () => "swat",
+  onSelectCharacter = null,
+  onRotatePreview = null,
+}) {
   const titleEl = document.getElementById("roomTitle");
   const metaEl = document.getElementById("roomMeta");
   const teamColsEl = document.getElementById("roomTeamCols");
   const ffaColEl = document.getElementById("roomFfaCol");
+  const teamAHeaderEl = document.getElementById("roomTeamAHeader");
+  const teamBHeaderEl = document.getElementById("roomTeamBHeader");
+  const ffaHeaderEl = document.getElementById("roomFfaHeader");
   const listTeamA = document.getElementById("teamAList");
   const listTeamB = document.getElementById("teamBList");
   const listFfa = document.getElementById("ffaList");
@@ -30,6 +46,21 @@ export function createRoomController({ net, onNotice }) {
   const setPwEl = document.getElementById("roomSetPassword");
   const setSoloEl = document.getElementById("roomSetSolo");
   const btnSaveSettings = document.getElementById("btnSaveRoomSettings");
+
+  const btnSettingsToggle = document.getElementById("btnRoomSettingsToggle");
+  const settingsPopover = document.getElementById("roomSettingsPopover");
+  const quickModeBtns = Array.from(document.querySelectorAll("[data-room-quick-mode]"));
+  const quickSizesEl = document.getElementById("roomQuickSizes");
+  const mapThumbImgEl = document.getElementById("roomMapThumbImg");
+  const mapNameLabelEl = document.getElementById("roomMapNameLabel");
+  const mapModeNoteEl = document.getElementById("roomMapModeNote");
+
+  const charStageEl = document.getElementById("roomCharStage");
+  const charNameEl = document.getElementById("roomSelectedCharName");
+  const charSubEl = document.getElementById("roomSelectedCharSub");
+  const charBtns = Array.from(document.querySelectorAll("[data-room-char]"));
+  const btnCharPrev = document.getElementById("roomCharPrev");
+  const btnCharNext = document.getElementById("roomCharNext");
 
   const btnSwitchTeam = document.getElementById("btnRoomSwitchTeam");
   const btnReady = document.getElementById("btnRoomReady");
@@ -50,14 +81,101 @@ export function createRoomController({ net, onNotice }) {
   let customReplayHandler = null;
   let customLobbyHandler = null;
 
-  function makePlayerRow(p, isHostViewer, isTdm) {
+  function resolveLocalCharacterId() {
+    if (currentRoom && Array.isArray(currentRoom.players)) {
+      const me = currentRoom.players.find((p) => p.id === net.playerId);
+      if (me && me.characterId) return normalizeCharacterId(me.characterId);
+    }
+    return normalizeCharacterId(typeof getCharacterIdFn === "function" ? getCharacterIdFn() : "swat");
+  }
+
+  function syncCharacterPanel(rawCharId = resolveLocalCharacterId()) {
+    const cid = normalizeCharacterId(rawCharId);
+    const meta = CHARACTER_META[cid] || CHARACTER_META.swat;
+    if (charNameEl) charNameEl.textContent = meta.callsign;
+    if (charSubEl) charSubEl.textContent = `${meta.label} • Kéo để xoay 360°`;
+    for (const btn of charBtns) {
+      const isSel = btn.dataset.roomChar === cid;
+      btn.classList.toggle("active", isSel);
+      btn.setAttribute("aria-pressed", isSel ? "true" : "false");
+    }
+  }
+
+  function triggerCharacterChoice(nextCharRaw) {
+    const safeChar = normalizeCharacterId(nextCharRaw);
+    if (typeof onSelectCharacter === "function") {
+      onSelectCharacter(safeChar);
+    } else if (currentRoom && currentRoom.state === ROOM_STATE.WAITING) {
+      net.send(MSG.ROOM_CHARACTER, { characterId: safeChar });
+    }
+    syncCharacterPanel(safeChar);
+  }
+
+  for (const btn of charBtns) {
+    btn.onclick = () => triggerCharacterChoice(btn.dataset.roomChar);
+  }
+  const cycleCharacter = (step) => {
+    const cur = resolveLocalCharacterId();
+    const idx = Math.max(0, CHARACTER_IDS.indexOf(cur));
+    const nextIdx = (idx + step + CHARACTER_IDS.length) % CHARACTER_IDS.length;
+    triggerCharacterChoice(CHARACTER_IDS[nextIdx]);
+  };
+  if (btnCharPrev) btnCharPrev.onclick = () => cycleCharacter(-1);
+  if (btnCharNext) btnCharNext.onclick = () => cycleCharacter(1);
+
+  if (charStageEl) {
+    let dragging = false;
+    let lastX = 0;
+    charStageEl.addEventListener("pointerdown", (e) => {
+      if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, select, a, label")) {
+        return;
+      }
+      dragging = true;
+      lastX = e.clientX;
+      try {
+        if (charStageEl.setPointerCapture) charStageEl.setPointerCapture(e.pointerId);
+      } catch {}
+    });
+    charStageEl.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      lastX = e.clientX;
+      if (dx && typeof onRotatePreview === "function") {
+        onRotatePreview(dx * 0.011);
+      }
+    });
+    const endDrag = () => { dragging = false; };
+    charStageEl.addEventListener("pointerup", endDrag);
+    charStageEl.addEventListener("pointercancel", endDrag);
+  }
+
+  if (btnSettingsToggle && settingsPopover) {
+    btnSettingsToggle.onclick = () => {
+      const open = settingsPopover.classList.toggle("open");
+      btnSettingsToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+  }
+
+  function makePlayerRow(slot, isHostViewer, isTdm) {
+    if (slot.empty) {
+      const emptyRow = makeEl("div", "rosterRow isEmpty");
+      emptyRow.append(makeEl("span", "rosterEmptyLabel", "+ TRỐNG"));
+      return emptyRow;
+    }
+
+    const p = slot.player;
     const row = makeEl("div", "rosterRow");
-    const left = makeEl("span", "", "");
-    const hostBadge = p.id === currentRoom.hostId ? "👑 " : "";
+    if (p.id === net.playerId) row.classList.add("isMe");
+
+    const left = makeEl("div", "rosterNameCol");
+    const hostBadge = p.id === currentRoom.hostId ? "★ " : "";
     const meTag = p.id === net.playerId ? " (Bạn)" : "";
     const discTag = p.connected ? "" : " [Mất kết nối]";
-    left.textContent = `${hostBadge}${p.name}${meTag}${discTag}`;
-    if (!p.connected) left.style.opacity = "0.55";
+    const nameEl = makeEl("span", "rosterPlayerName", `${hostBadge}${p.name}${meTag}${discTag}`);
+    if (!p.connected) nameEl.style.opacity = "0.55";
+
+    const charTag = makeEl("span", `rosterCharTag char-${slot.characterId}`, formatCharacterTag(slot.characterId));
+    left.append(nameEl, charTag);
 
     const right = makeEl("div", "rosterActions");
     if (p.id === currentRoom.hostId) {
@@ -74,11 +192,60 @@ export function createRoomController({ net, onNotice }) {
       right.append(kickBtn);
     }
 
-    if (isTdm && p.team === "A") row.style.borderLeft = `3px solid ${TEAM_META.A.hex}`;
-    if (isTdm && p.team === "B") row.style.borderLeft = `3px solid ${TEAM_META.B.hex}`;
+    if (isTdm && p.team === "A") row.classList.add("teamA");
+    if (isTdm && p.team === "B") row.classList.add("teamB");
 
     row.append(left, right);
     return row;
+  }
+
+  function sendRoomSettingsPatch(patch = {}) {
+    if (!currentRoom || currentRoom.hostId !== net.playerId || currentRoom.state !== ROOM_STATE.WAITING) {
+      return;
+    }
+    const nextMap = patch.map !== undefined ? patch.map : (setMapEl ? setMapEl.value : currentRoom.map);
+    const nextMode = patch.mode !== undefined ? patch.mode : (setModeEl ? setModeEl.value : currentRoom.mode);
+    const nextKills = patch.killLimit !== undefined ? Number(patch.killLimit) : Number(setKillEl?.value ?? currentRoom.killLimit);
+    const nextTime = patch.timeLimit !== undefined ? Number(patch.timeLimit) : Number(setTimeEl?.value ?? currentRoom.timeLimit);
+    const nextMax = patch.maxPlayers !== undefined ? Number(patch.maxPlayers) : Number(setMaxEl?.value ?? currentRoom.maxPlayers);
+    const nextPw = patch.password !== undefined ? patch.password : (setPwEl ? setPwEl.value : "");
+    const nextSolo = patch.allowSoloTest !== undefined ? Boolean(patch.allowSoloTest) : Boolean(setSoloEl?.checked);
+    net.send(MSG.ROOM_SETTINGS, {
+      map: nextMap,
+      mode: nextMode,
+      killLimit: nextKills,
+      timeLimit: nextTime,
+      maxPlayers: nextMax,
+      password: nextPw,
+      allowSoloTest: nextSolo,
+    });
+  }
+
+  for (const btn of quickModeBtns) {
+    btn.onclick = () => {
+      const nextMode = btn.dataset.roomQuickMode === "FFA" ? "FFA" : "TDM";
+      sendRoomSettingsPatch({ mode: nextMode });
+    };
+  }
+
+  function renderQuickBar(room, canEdit) {
+    for (const btn of quickModeBtns) {
+      const active = btn.dataset.roomQuickMode === room.mode;
+      btn.classList.toggle("active", active);
+      btn.disabled = !canEdit && !active;
+    }
+    if (!quickSizesEl) return;
+    quickSizesEl.textContent = "";
+    const sizeOpts = getRoomSizeOptions(room.mode);
+    for (const opt of sizeOpts) {
+      const btn = makeEl("button", "roomSizeBtn", opt.label);
+      btn.type = "button";
+      const active = Number(room.maxPlayers) === opt.maxPlayers;
+      btn.classList.toggle("active", active);
+      btn.disabled = !canEdit && !active;
+      btn.onclick = () => sendRoomSettingsPatch({ maxPlayers: opt.maxPlayers });
+      quickSizesEl.append(btn);
+    }
   }
 
   function renderRoom(room) {
@@ -87,26 +254,49 @@ export function createRoomController({ net, onNotice }) {
     const isHost = room.hostId === net.playerId;
     const isTdm = room.mode === "TDM";
     const inWaiting = room.state === ROOM_STATE.WAITING;
+    const canEdit = isHost && inWaiting;
     const me = room.players.find((p) => p.id === net.playerId);
 
-    const mapLabel = room.map === "harbor" ? "Bến Cảng Mưa" : "Khu Quân Sự Cũ";
+    const safeMap = room.map === "harbor" ? "harbor" : "military";
+    const mapAsset = ROOM_MAP_ASSETS[safeMap] || ROOM_MAP_ASSETS.military;
+    const mapLabel = safeMap === "harbor" ? "Bến Cảng Mưa" : "Khu Quân Sự Cũ";
     titleEl.textContent = (room.hasPassword ? "🔐 " : "") + room.name;
     metaEl.textContent =
       `${isTdm ? "Đấu Đội (TDM)" : "Đấu Đơn (FFA)"} • ${mapLabel} • ` +
       `Mục tiêu ${room.killLimit} mạng • ${(room.timeLimit / 60) | 0} phút • ` +
       `${room.players.length}/${room.maxPlayers} người`;
 
+    if (mapThumbImgEl && mapThumbImgEl.getAttribute("src") !== mapAsset.thumb) {
+      mapThumbImgEl.setAttribute("src", mapAsset.thumb);
+    }
+    if (mapNameLabelEl) mapNameLabelEl.textContent = `BẢN ĐỒ: ${mapAsset.name}`;
+    if (mapModeNoteEl) {
+      mapModeNoteEl.textContent = `${isTdm ? "ĐẤU ĐỘI" : "ĐẤU ĐƠN"} • ${room.killLimit} MẠNG • ${(room.timeLimit / 60) | 0} PHÚT`;
+    }
+
     // Sync settings form controls (enabled strictly for Host during WAITING)
-    if (setMapEl) setMapEl.value = room.map === "harbor" ? "harbor" : "military";
+    if (setMapEl) setMapEl.value = safeMap;
     setModeEl.value = room.mode;
     setKillEl.value = String(room.killLimit);
     setTimeEl.value = String(room.timeLimit);
     setMaxEl.value = String(room.maxPlayers);
     setSoloEl.checked = Boolean(room.allowSoloTest);
-    const canEdit = isHost && inWaiting;
     for (const inp of [setMapEl, setModeEl, setKillEl, setTimeEl, setMaxEl, setPwEl, setSoloEl, btnSaveSettings]) {
       if (inp) inp.disabled = !canEdit;
     }
+
+    renderQuickBar(room, canEdit);
+    syncCharacterPanel(me && me.characterId ? me.characterId : resolveLocalCharacterId());
+
+    const roster = buildRoomRosterSlots({
+      players: room.players,
+      maxPlayers: room.maxPlayers,
+      isTdm,
+    });
+
+    if (teamAHeaderEl) teamAHeaderEl.textContent = `▲ PHE ĐẶC NHIỆM (${roster.teamACount}/${roster.perTeamCap})`;
+    if (teamBHeaderEl) teamBHeaderEl.textContent = `● PHE NỔI LOẠN (${roster.teamBCount}/${roster.perTeamCap})`;
+    if (ffaHeaderEl) ffaHeaderEl.textContent = `DANH SÁCH ĐẤU ĐƠN (${room.players.length}/${roster.maxPlayers})`;
 
     teamColsEl.style.display = isTdm ? "grid" : "none";
     ffaColEl.style.display = isTdm ? "none" : "block";
@@ -114,27 +304,27 @@ export function createRoomController({ net, onNotice }) {
     listTeamB.textContent = "";
     listFfa.textContent = "";
 
-    for (const p of room.players) {
-      const row = makePlayerRow(p, isHost, isTdm);
-      if (!isTdm) listFfa.append(row);
-      else if (p.team === "B") listTeamB.append(row);
-      else listTeamA.append(row);
+    if (isTdm) {
+      for (const s of roster.teamASlots) listTeamA.append(makePlayerRow(s, isHost, true));
+      for (const s of roster.teamBSlots) listTeamB.append(makePlayerRow(s, isHost, true));
+    } else {
+      for (const s of roster.ffaSlots) listFfa.append(makePlayerRow(s, isHost, false));
     }
 
-    btnSwitchTeam.style.display = isTdm && inWaiting ? "inline-block" : "none";
+    btnSwitchTeam.style.display = isTdm && inWaiting ? "inline-flex" : "none";
     if (me) {
       btnSwitchTeam.onclick = () => {
         net.send(MSG.ROOM_TEAM, { team: me.team === "A" ? "B" : "A" });
       };
     }
 
-    btnReady.style.display = !isHost && inWaiting ? "inline-block" : "none";
+    btnReady.style.display = !isHost && inWaiting ? "inline-flex" : "none";
     if (me) {
       btnReady.textContent = me.ready ? "Hủy sẵn sàng" : "Sẵn sàng";
-      btnReady.className = me.ready ? "sec" : "";
+      btnReady.className = me.ready ? "sec roomPrimaryBtn" : "roomPrimaryBtn";
     }
 
-    btnStart.style.display = isHost && inWaiting ? "inline-block" : "none";
+    btnStart.style.display = isHost && inWaiting ? "inline-flex" : "none";
     countdownEl.style.display = room.state === ROOM_STATE.STARTING ? "block" : "none";
     if (room.state === ROOM_STATE.STARTING) {
       countdownEl.textContent = `Trận đấu bắt đầu sau ${room.countdownSec}s...`;
@@ -238,15 +428,11 @@ export function createRoomController({ net, onNotice }) {
   }
 
   btnSaveSettings.onclick = () => {
-    net.send(MSG.ROOM_SETTINGS, {
-      map: setMapEl ? setMapEl.value : "military",
-      mode: setModeEl.value,
-      killLimit: Number(setKillEl.value),
-      timeLimit: Number(setTimeEl.value),
-      maxPlayers: Number(setMaxEl.value),
-      password: setPwEl.value,
-      allowSoloTest: setSoloEl.checked,
-    });
+    sendRoomSettingsPatch();
+    if (settingsPopover) {
+      settingsPopover.classList.remove("open");
+      if (btnSettingsToggle) btnSettingsToggle.setAttribute("aria-expanded", "false");
+    }
   };
 
   btnReady.onclick = () => {
@@ -299,9 +485,14 @@ export function createRoomController({ net, onNotice }) {
     renderMatchEnd,
     renderBotMatchEnd,
     stopEndTimer,
+    setSelectedCharacter: syncCharacterPanel,
     clearRoom() {
       currentRoom = null;
       countdownEl.style.display = "none";
+      if (settingsPopover) {
+        settingsPopover.classList.remove("open");
+        if (btnSettingsToggle) btnSettingsToggle.setAttribute("aria-expanded", "false");
+      }
       stopEndTimer();
     },
     getRoom: () => currentRoom,

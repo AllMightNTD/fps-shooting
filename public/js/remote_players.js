@@ -11,6 +11,7 @@ import {
   resolvePlayerRelation,
 } from "./iff_system.js";
 import { SOLDIER_SCALE_XZ, SOLDIER_SCALE_Y, computeProtectionBlinkState } from "./spawn_rules.js";
+import { normalizeCharacterId } from "./character_catalog.js";
 import {
   CROUCH_DIR_KEYS,
   SOLDIER_BONE_ALIASES,
@@ -126,7 +127,8 @@ export function createRemotePlayersManager({
 
   function applyRigRelation(rig, team, relation) {
     if (!rig) return;
-    const bodyMats = typeof getSoldierBodyMats === "function" ? getSoldierBodyMats() : null;
+    const bodyMats =
+      typeof getSoldierBodyMats === "function" ? getSoldierBodyMats(rig.characterId || "swat") : null;
     const accMat = resolveAccentMaterial(team, relation);
     // 3B: Blue LED patches on Allies only; completely hidden on real SWAT Enemies for an ultra-clean Valorant silhouette
     const showTeamPatches = rig.isFallback ? true : relation === "ally";
@@ -224,9 +226,12 @@ export function createRemotePlayersManager({
     return hitMeshes;
   }
 
-  function buildSoldierVisual(team, playerId, relationOverride = null) {
+  function buildSoldierVisual(team, playerId, relationOverride = null, characterId = "swat") {
     const relation = relationOverride || resolveRelationForTeam(team);
-    const { soldierProto, soldierAnimations } = getPrototypes();
+    const reqCharId = normalizeCharacterId(characterId);
+    const protoBundle = getPrototypes(reqCharId) || {};
+    const { soldierProto, soldierAnimations } = protoBundle;
+    const resolvedCharId = protoBundle.resolvedCharacterId || reqCharId;
 
     if (!soldierProto) {
       const root = new THREE.Group();
@@ -271,6 +276,7 @@ export function createRemotePlayersManager({
         bodyMeshes: [],
         teamPatchMeshes: [strip, helm],
         hitMeshes: tagHitMeshes(root, playerId),
+        characterId: "swat",
         isFallback: true,
       };
     }
@@ -324,6 +330,7 @@ export function createRemotePlayersManager({
       const rightForeArmBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.rightForeArm);
       const rig = {
         root,
+        characterId: resolvedCharId,
         isSkinned: true,
         isFallback: false,
         mixer,
@@ -354,6 +361,7 @@ export function createRemotePlayersManager({
 
     const rig = {
       root,
+      characterId: resolvedCharId,
       upper: root.getObjectByName("upper_body") || root,
       headGroup: root.getObjectByName("head_group"),
       armsGroup: root.getObjectByName("arms_group"),
@@ -624,7 +632,8 @@ export function createRemotePlayersManager({
   function createRemoteAvatar(p) {
     const container = new THREE.Group();
     const relation = resolveRelationForTeam(p.team);
-    const rig = buildSoldierVisual(p.team, p.id, relation);
+    const charId = normalizeCharacterId(p.characterId);
+    const rig = buildSoldierVisual(p.team, p.id, relation, charId);
     container.add(rig.root);
 
     const muzFlash = new THREE.Mesh(remoteMuzFlashGeo, remoteMuzFlashMat);
@@ -640,6 +649,7 @@ export function createRemotePlayersManager({
       id: p.id,
       name: p.name,
       team: p.team,
+      characterId: rig.characterId || charId,
       relation,
       container,
       rig,
@@ -702,12 +712,14 @@ export function createRemotePlayersManager({
     }
   }
 
-  function swapAvatarRig(av, team) {
+  function swapAvatarRig(av, team, characterId = av.characterId) {
     av.team = team;
+    const reqChar = normalizeCharacterId(characterId);
     const relation = resolveRelationForTeam(team);
     av.relation = relation;
     av.container.remove(av.rig.root);
-    av.rig = buildSoldierVisual(team, av.id, relation);
+    av.rig = buildSoldierVisual(team, av.id, relation, reqChar);
+    av.characterId = av.rig.characterId || reqChar;
     av.hitMeshes = av.rig.hitMeshes;
     av.weaponAttached = false;
     if (av.weaponPivot) {
@@ -721,12 +733,14 @@ export function createRemotePlayersManager({
   }
 
   function upgradeRemoteSoldiers() {
-    const { soldierProto } = getPrototypes();
-    if (!soldierProto) return;
-    const protoIsSkinned = hasSkinnedMesh(soldierProto);
     for (const av of remotePlayers.values()) {
-      if (av.rig.isFallback || Boolean(av.rig.isSkinned) !== protoIsSkinned) {
-        swapAvatarRig(av, av.team);
+      const bundle = getPrototypes(av.characterId || "swat");
+      const proto = bundle && bundle.soldierProto;
+      if (!proto) continue;
+      const protoIsSkinned = hasSkinnedMesh(proto);
+      const expectedChar = bundle.resolvedCharacterId || av.characterId || "swat";
+      if (av.rig.isFallback || Boolean(av.rig.isSkinned) !== protoIsSkinned || av.rig.characterId !== expectedChar) {
+        swapAvatarRig(av, av.team, av.characterId);
       }
     }
   }
@@ -769,6 +783,145 @@ export function createRemotePlayersManager({
     return outArr;
   }
 
+  function alignRigWeaponToHands(av, rig, aimPitch = 0, isProne = false, desiredState = "idle") {
+    if (
+      !av ||
+      !rig ||
+      !rig.weaponMount ||
+      !rig.weaponMount.parent ||
+      !_contQuat ||
+      !_parentQuat ||
+      !_desiredWorldQuat ||
+      !_lookMat ||
+      typeof rig.weaponMount.getWorldPosition !== "function" ||
+      typeof rig.weaponMount.parent.getWorldQuaternion !== "function"
+    ) {
+      return;
+    }
+    if (typeof rig.weaponMount.parent.updateWorldMatrix === "function") {
+      rig.weaponMount.parent.updateWorldMatrix(true, false);
+    } else {
+      av.container.updateMatrixWorld(true);
+    }
+    _contQuat.copy(av.container.quaternion);
+    _charFwd.set(0, Math.sin(aimPitch) * (isProne ? 0.2 : 0.65), -1).normalize().applyQuaternion(_contQuat);
+    _charUp.set(0, 1, 0).applyQuaternion(_contQuat);
+
+    rig.weaponMount.getWorldPosition(_rhWorld);
+    let hasHandAim = false;
+    if (
+      av.weaponId !== "pistol" &&
+      rig.leftHandBone &&
+      typeof rig.leftHandBone.getWorldPosition === "function"
+    ) {
+      if (typeof rig.leftHandBone.updateWorldMatrix === "function") {
+        rig.leftHandBone.updateWorldMatrix(true, false);
+      }
+      rig.leftHandBone.getWorldPosition(_lhWorld);
+      _handDir.subVectors(_lhWorld, _rhWorld);
+      if (_handDir.lengthSq() > 1e-4) {
+        _handDir.normalize();
+        hasHandAim = true;
+      }
+    }
+
+    if (hasHandAim) {
+      const isCrouchState =
+        desiredState === "crouch" || desiredState === "crouch_move" || CROUCH_DIR_SET.has(desiredState);
+      const handWeight =
+        desiredState === "prone"
+          ? 0.25
+          : desiredState === "prone_move"
+            ? 0.1
+            : isCrouchState
+              ? 0.85
+              : desiredState === "run"
+                ? 0.82
+                : 0.88;
+      _aimDir.copy(_charFwd).multiplyScalar(1 - handWeight).addScaledVector(_handDir, handWeight);
+    } else {
+      _aimDir.copy(_charFwd);
+    }
+
+    if (desiredState === "jump") {
+      _aimDir.y = Math.max(-0.35, Math.min(0.16, _aimDir.y));
+    } else if (isProne) {
+      _aimDir.y = Math.max(-0.18, Math.min(0.12, _aimDir.y));
+    }
+    if (_aimDir.lengthSq() > 1e-5) {
+      _aimDir.normalize();
+      _lookMat.lookAt(_zeroVec, _aimDir, _charUp);
+      _desiredWorldQuat.setFromRotationMatrix(_lookMat);
+      rig.weaponMount.parent.getWorldQuaternion(_parentQuat);
+      rig.weaponMount.quaternion.copy(_parentQuat).invert().multiply(_desiredWorldQuat);
+      rig.weaponMount.updateMatrixWorld(true);
+
+      if (av.weaponPivot && typeof av.container.worldToLocal === "function") {
+        _pivotLocal
+          .copy(_rhWorld)
+          .addScaledVector(_aimDir, 0.024)
+          .addScaledVector(_charUp, -0.012);
+        av.container.worldToLocal(_pivotLocal);
+        av.weaponPivot.position.copy(_pivotLocal);
+        av.weaponPivot.quaternion.copy(_contQuat).invert().multiply(_desiredWorldQuat);
+        av.weaponPivot.updateMatrixWorld(true);
+      }
+    }
+  }
+
+  function createShowcaseAvatar(parentGroup, { characterId = "swat", weaponId = "m416" } = {}) {
+    if (!parentGroup) return null;
+    const container = new THREE.Group();
+    const reqChar = normalizeCharacterId(characterId);
+    const rig = buildSoldierVisual("A", "__room_preview__", "ally", reqChar);
+    container.add(rig.root);
+    parentGroup.add(container);
+
+    const showcase = {
+      id: "__room_preview__",
+      team: "A",
+      characterId: rig.characterId || reqChar,
+      relation: "ally",
+      container,
+      rig,
+      weaponPivot: null,
+      m416Mesh: null,
+      pistolMesh: null,
+      awmMesh: null,
+      m416MuzNode: null,
+      pistolMuzNode: null,
+      awmMuzNode: null,
+      muzNode: null,
+      weaponAttached: false,
+      weaponId: weaponId || "m416",
+    };
+    attachWeaponToRig(showcase);
+    stepShowcaseAvatar(showcase, 0.016);
+    return showcase;
+  }
+
+  function stepShowcaseAvatar(showcase, dt = 0.016) {
+    if (!showcase || !showcase.rig) return;
+    const rig = showcase.rig;
+    if (rig.isSkinned && rig.mixer) {
+      const targetKey = rig.actions && rig.actions.idle ? "idle" : rig.actionKeys && rig.actionKeys[0];
+      if (targetKey && rig.targetWeights) {
+        for (let i = 0; i < rig.actionKeys.length; i++) {
+          const k = rig.actionKeys[i];
+          const w = k === targetKey ? 1 : 0;
+          rig.targetWeights[k] = w;
+          rig.actionWeights[k] = w;
+          if (rig.actions[k]) rig.actions[k].setEffectiveWeight(w);
+        }
+      }
+      rig.mixer.update(dt);
+    }
+    if (typeof showcase.container.updateMatrixWorld === "function") {
+      showcase.container.updateMatrixWorld(true);
+    }
+    alignRigWeaponToHands(showcase, rig, 0, false, "idle");
+  }
+
   function updateRemotePlayers(dt) {
     const nowMs = performance.now();
     const renderTime = Date.now() + net.clockOffsetMs - INTERP_DELAY_MS;
@@ -790,6 +943,7 @@ export function createRemotePlayersManager({
         _poseScratch.mv = THREE.MathUtils.lerp(snaps[0].mv, snaps[1].mv, alpha);
         _poseScratch.flags = snaps[1].flags || 0;
         _poseScratch.weaponId = snaps[1].weaponId || av.weaponId;
+        _poseScratch.characterId = snaps[1].characterId || av.characterId;
         _poseScratch.reloading = Boolean(snaps[1].reloading);
         _poseScratch.hp = snaps[1].hp;
         _poseScratch.alive = snaps[1].alive;
@@ -808,6 +962,14 @@ export function createRemotePlayersManager({
         av.localVelRight = 0;
         av.hasLocalVel = false;
         av.gaitYawOffset = 0;
+      }
+      if (pose.characterId) {
+        const nextChar = normalizeCharacterId(pose.characterId);
+        const targetBundle = getPrototypes(nextChar);
+        const resolvedNext = (targetBundle && targetBundle.resolvedCharacterId) || nextChar;
+        if (av.characterId !== resolvedNext || (av.rig && av.rig.characterId !== resolvedNext)) {
+          swapAvatarRig(av, av.team, nextChar);
+        }
       }
       if (pose.weaponId && pose.weaponId !== av.weaponId && nowMs >= (av.weaponLockUntil || 0)) {
         av.weaponId = pose.weaponId;
@@ -866,7 +1028,10 @@ export function createRemotePlayersManager({
       // CS2-style Spawn Protection: blink the operator body directly while keeping their Ally/Enemy uniform tint!
       const isProtectedBlink = (isProt || av.shieldHitFlash > 0) && blink.blinkOn;
       av.shieldBlinkActive = Boolean(isProt || av.shieldHitFlash > 0);
-      const bodyMats = typeof getSoldierBodyMats === "function" ? getSoldierBodyMats() : null;
+      const bodyMats =
+        typeof getSoldierBodyMats === "function"
+          ? getSoldierBodyMats((av.rig && av.rig.characterId) || av.characterId || "swat")
+          : null;
       if (av.rig && Array.isArray(av.rig.bodyMeshes) && av.rig.bodyMeshes.length && bodyMats) {
         const protMat =
           av.relation === "ally"
@@ -1164,88 +1329,7 @@ export function createRemotePlayersManager({
         }
 
         // Align un-sheared weaponPivot (plus weaponMount telemetry bone) squarely into palm-to-palm sightline
-        if (
-          rig.weaponMount &&
-          rig.weaponMount.parent &&
-          _contQuat &&
-          _parentQuat &&
-          _desiredWorldQuat &&
-          _lookMat &&
-          typeof rig.weaponMount.getWorldPosition === "function" &&
-          typeof rig.weaponMount.parent.getWorldQuaternion === "function"
-        ) {
-          // Targeted ancestor-only matrix refresh avoids traversing all 41 bones/meshes every frame
-          if (typeof rig.weaponMount.parent.updateWorldMatrix === "function") {
-            rig.weaponMount.parent.updateWorldMatrix(true, false);
-          } else {
-            av.container.updateMatrixWorld(true);
-          }
-          _contQuat.copy(av.container.quaternion);
-          _charFwd.set(0, Math.sin(pose.pitch) * (isProne ? 0.2 : 0.65), -1).normalize().applyQuaternion(_contQuat);
-          _charUp.set(0, 1, 0).applyQuaternion(_contQuat);
-
-          rig.weaponMount.getWorldPosition(_rhWorld);
-          let hasHandAim = false;
-          if (
-            av.weaponId !== "pistol" &&
-            rig.leftHandBone &&
-            typeof rig.leftHandBone.getWorldPosition === "function"
-          ) {
-            if (typeof rig.leftHandBone.updateWorldMatrix === "function") {
-              rig.leftHandBone.updateWorldMatrix(true, false);
-            }
-            rig.leftHandBone.getWorldPosition(_lhWorld);
-            _handDir.subVectors(_lhWorld, _rhWorld);
-            if (_handDir.lengthSq() > 1e-4) {
-              _handDir.normalize();
-              hasHandAim = true;
-            }
-          }
-
-          if (hasHandAim) {
-            const isCrouchState =
-              desiredState === "crouch" || desiredState === "crouch_move" || CROUCH_DIR_SET.has(desiredState);
-            const handWeight =
-              desiredState === "prone"
-                ? 0.25
-                : desiredState === "prone_move"
-                  ? 0.1
-                  : isCrouchState
-                    ? 0.85
-                    : desiredState === "run"
-                      ? 0.82
-                      : 0.88;
-            _aimDir.copy(_charFwd).multiplyScalar(1 - handWeight).addScaledVector(_handDir, handWeight);
-          } else {
-            _aimDir.copy(_charFwd);
-          }
-
-          if (desiredState === "jump") {
-            _aimDir.y = Math.max(-0.35, Math.min(0.16, _aimDir.y));
-          } else if (isProne) {
-            _aimDir.y = Math.max(-0.18, Math.min(0.12, _aimDir.y));
-          }
-          if (_aimDir.lengthSq() > 1e-5) {
-            _aimDir.normalize();
-            _lookMat.lookAt(_zeroVec, _aimDir, _charUp);
-            _desiredWorldQuat.setFromRotationMatrix(_lookMat);
-            rig.weaponMount.parent.getWorldQuaternion(_parentQuat);
-            rig.weaponMount.quaternion.copy(_parentQuat).invert().multiply(_desiredWorldQuat);
-            rig.weaponMount.updateMatrixWorld(true);
-
-            if (av.weaponPivot && typeof av.container.worldToLocal === "function") {
-              // Anchor pivot cleanly inside RightHand palm (slightly forward/down from wrist joint) in un-scaled container space
-              _pivotLocal
-                .copy(_rhWorld)
-                .addScaledVector(_aimDir, 0.024)
-                .addScaledVector(_charUp, -0.012);
-              av.container.worldToLocal(_pivotLocal);
-              av.weaponPivot.position.copy(_pivotLocal);
-              av.weaponPivot.quaternion.copy(_contQuat).invert().multiply(_desiredWorldQuat);
-              av.weaponPivot.updateMatrixWorld(true);
-            }
-          }
-        }
+        alignRigWeaponToHands(av, rig, pose.pitch, isProne, desiredState);
       } else {
         if (av.proneK > 0.02) {
           av.rig.root.rotation.x = -av.proneK * Math.PI * 0.44;
@@ -1323,6 +1407,8 @@ export function createRemotePlayersManager({
       const av = remotePlayers.get(id);
       if (av) av.shieldHitFlash = 0.24;
     },
+    createShowcaseAvatar,
+    stepShowcaseAvatar,
     updateRemotePlayers,
   };
 }

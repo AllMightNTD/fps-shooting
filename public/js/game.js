@@ -75,6 +75,7 @@ import {
 } from "/js/harbor_map.js";
 import { createAudioEngine } from "/js/audio_engine.js";
 import { createAssetLoader } from "/js/asset_loader.js";
+import { loadPersistedCharacterId } from "/js/character_catalog.js";
 import { createRemotePlayersManager } from "/js/remote_players.js";
 import { createViewmodelAnimator } from "/js/viewmodel_anim.js";
 import { createSceneManager } from "/js/scene_manager.js";
@@ -496,9 +497,9 @@ export function createGameEngine({
     INTERP_DELAY_MS,
     remoteMuzFlashGeo,
     remoteMuzFlashMat,
-    getPrototypes: () => assetLoader.getPrototypes(),
+    getPrototypes: (charId) => assetLoader.getPrototypes(charId),
     getTeamAccentMats: () => assetLoader.teamAccentMats,
-    getSoldierBodyMats: () => assetLoader.soldierBodyMats,
+    getSoldierBodyMats: (charId) => assetLoader.getSoldierBodyMats(charId),
     getIffState: () => {
       const st = settings && settings.get ? settings.get() : {};
       return {
@@ -854,8 +855,9 @@ export function createGameEngine({
       }
 
       let av = remoteMgr.remotePlayers.get(p.id);
+      const nextChar = p.characterId || "swat";
       if (!av) av = remoteMgr.createRemoteAvatar(p);
-      else if (av.team !== p.team) remoteMgr.swapAvatarRig(av, p.team);
+      else if (av.team !== p.team || av.characterId !== nextChar) remoteMgr.swapAvatarRig(av, p.team, nextChar);
       av.snapshots.push({
         t: snap.t,
         x: p.x,
@@ -866,6 +868,8 @@ export function createGameEngine({
         mv: p.mv || 0,
         flags: p.flags || 0,
         weaponId: p.weaponId || "m416",
+        characterId: p.characterId || "swat",
+        characterId: nextChar,
         reloading: Boolean(p.reloading),
         hp: p.hp,
         alive: p.alive,
@@ -1533,6 +1537,7 @@ export function createGameEngine({
           snapEntry.mv = p.mv || 0;
           snapEntry.flags = p.flags || 0;
           snapEntry.weaponId = p.weaponId || "m416";
+          snapEntry.characterId = p.characterId || "swat";
           snapEntry.reloading = Boolean(p.reloading);
           snapEntry.hp = p.hp;
           snapEntry.alive = p.alive;
@@ -1598,7 +1603,10 @@ export function createGameEngine({
     const dt = Math.min(rawDt, 0.05);
     if (!freezeVfxClock) {
       if (activeState === "play") updateGameplay(dt);
-      else if (engineMode === "idle") sceneMgr.updateLobbyCamera(Math.min(rawDt, 0.25));
+      else if (engineMode === "idle") {
+        if (sceneMgr.getRoomPreviewState().active) sceneMgr.updateRoomPreview(dt);
+        else sceneMgr.updateLobbyCamera(Math.min(rawDt, 0.25));
+      }
       if (engineMode === "lan" || engineMode === "bots") remoteMgr.updateRemotePlayers(dt);
       sceneMgr.updateWeatherAndRain(dt);
       ballisticsVfx.update(dt, cam);
@@ -1656,6 +1664,7 @@ export function createGameEngine({
   // ---------- Match Lifecycle ----------
   function startLanMatch(room, initialSnapshot) {
     initAudio();
+    sceneMgr.setRoomPreviewState({ active: false });
     syncRoomRoster(room);
     const targetMap = normalizeMapId(room && room.map ? room.map : "military");
     if (!sceneMgr.activateSyncIfCached(targetMap).ok) sceneMgr.ensureMapActive(targetMap);
@@ -1746,6 +1755,7 @@ export function createGameEngine({
     const targetMap = normalizeMapId(botConfig.mapId || sceneMgr.getActiveMapId() || "military");
     if (!sceneMgr.activateSyncIfCached(targetMap).ok) sceneMgr.ensureMapActive(targetMap);
     initAudio();
+    sceneMgr.setRoomPreviewState({ active: false });
     remoteMgr.clearRemotePlayers();
     combat.clearAllDrones();
     weaponAudio.clearScheduledTimers();
@@ -1761,7 +1771,11 @@ export function createGameEngine({
     );
     activeBotMatch = createBotMatchController({
       arena,
-      config: { ...botConfig, mapId: targetMap },
+      config: {
+        ...botConfig,
+        mapId: targetMap,
+        characterId: botConfig && botConfig.characterId ? botConfig.characterId : loadPersistedCharacterId(),
+      },
       weaponsApi: {
         BASE_MOVE_SPEED,
         FLAG,
@@ -1861,6 +1875,7 @@ export function createGameEngine({
         mv: p.mv || 0,
         flags: p.flags || 0,
         weaponId: p.weaponId || "m416",
+        characterId: p.characterId || "swat",
         reloading: false,
         hp: p.hp,
         alive: p.alive,
@@ -1885,6 +1900,7 @@ export function createGameEngine({
     const targetMap = normalizeMapId(mapId);
     if (!sceneMgr.activateSyncIfCached(targetMap).ok) sceneMgr.ensureMapActive(targetMap);
     initAudio();
+    sceneMgr.setRoomPreviewState({ active: false });
     remoteMgr.clearRemotePlayers();
     combat.clearAllDrones();
     weaponAudio.clearScheduledTimers();
@@ -1973,6 +1989,7 @@ export function createGameEngine({
     muzzleFlashRig.setWarmupVisible(false);
     combat.resetOnStop();
     vmAnim.resetAnimState();
+    sceneMgr.setRoomPreviewState({ active: false });
     sceneMgr.setLobbyOrbitLocked(false);
     sceneMgr.applyLobbyCameraImmediate(sceneMgr.getActiveMapId());
   }
@@ -2084,6 +2101,9 @@ export function createGameEngine({
       waitForQualityApply: () => sceneMgr.waitForQualityApply(),
       setLobbyViewState: (viewName) => sceneMgr.setLobbyViewState(viewName),
       getLobbyViewState: () => sceneMgr.getLobbyViewState(),
+      setRoomPreviewState: (opts) => sceneMgr.setRoomPreviewState(opts),
+      rotateRoomPreview: (deltaRad) => sceneMgr.rotateRoomPreview(deltaRad),
+      getRoomPreviewState: () => sceneMgr.getRoomPreviewState(),
       getPerfStats: () => hudUi.getPerfStats(),
       getWeaponAudioStats: () => weaponAudio.getStats(),
       getVfxStats: () => combat.getVfxStats(),
@@ -2198,6 +2218,12 @@ export function createGameEngine({
         eyeHeight,
       }),
       getBotMatch: () => activeBotMatch,
+      setRoomPreviewState: (opts) => sceneMgr.setRoomPreviewState(opts),
+      rotateRoomPreview: (deltaRad) => sceneMgr.rotateRoomPreview(deltaRad),
+      getRoomPreviewState: () => sceneMgr.getRoomPreviewState(),
     }),
+    setRoomPreviewState: (opts) => sceneMgr.setRoomPreviewState(opts),
+    rotateRoomPreview: (deltaRad) => sceneMgr.rotateRoomPreview(deltaRad),
+    getRoomPreviewState: () => sceneMgr.getRoomPreviewState(),
   };
 }

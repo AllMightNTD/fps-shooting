@@ -593,3 +593,17 @@ test("remote_players manager enforces 3B (blue LED only on Allies, clean rimmed 
     globalThis.document = prevDoc;
   }
 });
+
+test("computeIffUniformValues disables cloth tinting on female operator while preserving Fresnel enemy rim", () => {
+  const swatAlly = computeIffUniformValues({ relation: "ally", characterId: "swat", mapId: "military" });
+  const swatEnemy = computeIffUniformValues({ relation: "enemy", characterId: "swat", enemyColor: "red", rimStrength: "strong", mapId: "military" });
+  assert.ok(swatAlly.clothStrength > 0.9);
+  assert.ok(swatEnemy.clothStrength > 0.9);
+
+  const femAlly = computeIffUniformValues({ relation: "ally", characterId: "female", mapId: "military" });
+  const femEnemy = computeIffUniformValues({ relation: "enemy", characterId: "female", enemyColor: "red", rimStrength: "strong", mapId: "military" });
+  assert.equal(femAlly.clothStrength, 0);
+  assert.equal(femEnemy.clothStrength, 0);
+  assert.ok(femEnemy.intensity > 0.5, "Enemy Fresnel rim must stay active on female operator");
+  assert.equal(femAlly.intensity, 0);
+});

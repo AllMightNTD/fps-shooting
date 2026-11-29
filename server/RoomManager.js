@@ -6,7 +6,7 @@
 import crypto from "node:crypto";
 
 import { Room } from "./Room.js";
-import { ERR, GAME_MODE, MSG, ROOM_STATE, sanitizeText } from "./protocol.js";
+import { ERR, GAME_MODE, MSG, ROOM_STATE, normalizeCharacterId, sanitizeText } from "./protocol.js";
 import { buildHarborMap, generateSpawnPoints, loadMilitaryArena } from "./spawn.js";
 
 export const PING_INTERVAL_MS = 5000;
@@ -86,6 +86,7 @@ export class RoomManager {
           playerId: session.id,
           token: session.token,
           name: session.name,
+          characterId: normalizeCharacterId(session.characterId),
           resumed: true,
           rooms: this.listRooms(),
         });
@@ -114,6 +115,7 @@ export class RoomManager {
       id: playerId,
       token: newToken,
       name: uniqueName,
+      characterId: normalizeCharacterId(msg.characterId),
       ws,
       connected: true,
       roomId: null,
@@ -130,6 +132,7 @@ export class RoomManager {
       playerId: session.id,
       token: session.token,
       name: session.name,
+      characterId: session.characterId,
       resumed: false,
       rooms: this.listRooms(),
     });
@@ -173,12 +176,21 @@ export class RoomManager {
     }
   }
 
+  _syncPlayerCharacter(session, characterId) {
+    if (typeof characterId === "string" && characterId.trim()) {
+      session.characterId = normalizeCharacterId(characterId);
+    } else if (!session.characterId) {
+      session.characterId = "swat";
+    }
+  }
+
   createRoom(session, msg = {}) {
     if (session.roomId) this.leaveRoom(session);
     if (this.rooms.size >= 16) {
       return { ok: false, code: ERR.ROOM_FULL, message: "Server đang đạt giới hạn 16 phòng" };
     }
     this._syncPlayerName(session, msg.playerName);
+    this._syncPlayerCharacter(session, msg.characterId);
     const id = `r${this.nextRoomSeq++}`;
     const room = new Room(
       id,
@@ -208,7 +220,7 @@ export class RoomManager {
     return { ok: true, room };
   }
 
-  joinRoom(session, roomId, password = null, preferredTeam = null, playerName = null) {
+  joinRoom(session, roomId, password = null, preferredTeam = null, playerName = null, characterId = undefined) {
     const room = this.rooms.get(String(roomId || ""));
     if (!room) {
       return { ok: false, code: ERR.ROOM_NOT_FOUND, message: "Phòng không còn tồn tại" };
@@ -217,6 +229,7 @@ export class RoomManager {
       this.leaveRoom(session);
     }
     this._syncPlayerName(session, playerName);
+    this._syncPlayerCharacter(session, characterId);
     const now = this.now();
     const res = room.join(session, password, preferredTeam, now);
     if (!res.ok) return res;
@@ -234,8 +247,9 @@ export class RoomManager {
     return { ok: true, room };
   }
 
-  quickJoin(session, playerName = null, preferredMode = null) {
+  quickJoin(session, playerName = null, preferredMode = null, characterId = undefined) {
     this._syncPlayerName(session, playerName);
+    this._syncPlayerCharacter(session, characterId);
     const modeFilter =
       preferredMode === GAME_MODE.FFA || preferredMode === GAME_MODE.TDM ? preferredMode : null;
     let best = null;

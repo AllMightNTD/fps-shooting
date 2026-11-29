@@ -6,7 +6,7 @@
 import { Match } from "./Match.js";
 import { FFAMode } from "./modes/FFA.js";
 import { TDMMode } from "./modes/TDM.js";
-import { ERR, GAME_MODE, MAP_LIST, MSG, ROOM_STATE, sanitizeText } from "./protocol.js";
+import { ERR, GAME_MODE, MAP_LIST, MSG, ROOM_STATE, normalizeCharacterId, sanitizeText } from "./protocol.js";
 import { createDefaultWeaponsState } from "./weapons.js";
 
 export const STARTING_COUNTDOWN_SEC = 5;
@@ -97,6 +97,7 @@ export class Room {
         id: p.id,
         name: p.name,
         team: p.team,
+        characterId: normalizeCharacterId(p.characterId),
         ready: p.ready,
         joinedAt: p.joinedAt,
         kills: p.kills,
@@ -165,6 +166,7 @@ export class Room {
       id: session.id,
       name: session.name,
       team,
+      characterId: normalizeCharacterId(session.characterId),
       ready: false,
       joinedAt: now,
       kills: 0,
@@ -297,6 +299,20 @@ export class Room {
     player.ready = Boolean(ready);
     this.broadcastRoomUpdate();
     return { ok: true };
+  }
+
+  setCharacter(playerId, rawCharacterId) {
+    if (this.state !== ROOM_STATE.WAITING) {
+      return { ok: false, code: ERR.INVALID_STATE, message: "Chỉ có thể đổi nhân vật khi phòng đang chờ" };
+    }
+    const player = this.players.get(playerId);
+    if (!player) return { ok: false, code: ERR.NOT_IN_ROOM, message: "Bạn không ở trong phòng" };
+    const nextChar = normalizeCharacterId(rawCharacterId);
+    if (player.characterId !== nextChar) {
+      player.characterId = nextChar;
+      this.broadcastRoomUpdate();
+    }
+    return { ok: true, characterId: nextChar };
   }
 
   updateSettings(requesterId, settings = {}) {

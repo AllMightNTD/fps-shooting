@@ -8,6 +8,7 @@
  */
 
 import { MSG } from "/js/protocol.js";
+import { CHARACTER_META, normalizeCharacterId } from "./character_catalog.js";
 import { computeBotTeamSummary, filterRoomsByMode, normalizeLobbyView } from "./lobby_utils.js";
 import { isPrivateOrLocalHost, resolveOnlineShareUrl } from "./net_utils.js";
 
@@ -30,6 +31,8 @@ const STATE_LABEL = {
 export function createLobbyController({
   net,
   getNickFn,
+  getCharacterIdFn = () => "swat",
+  onSelectCharacter = null,
   onEnterSolo,
   onEnterBots,
   onSelectSoloMap,
@@ -73,6 +76,34 @@ export function createLobbyController({
   const botCountEl = document.getElementById("botCountSelect");
   const botKillsEl = document.getElementById("botKillsSelect");
   const botTeamSummaryEl = document.getElementById("botTeamSummary");
+  const lobbyCharBtns = Array.from(document.querySelectorAll("#lobbyCharPicker [data-char-select]"));
+  const lobbySelectedCharEl = document.getElementById("lobbySelectedCharTag");
+
+  function getSafeCharacterId() {
+    return normalizeCharacterId(typeof getCharacterIdFn === "function" ? getCharacterIdFn() : "swat");
+  }
+
+  function syncCharacterUI(rawChar = getSafeCharacterId()) {
+    const safeChar = normalizeCharacterId(rawChar);
+    for (const btn of lobbyCharBtns) {
+      const active = btn.dataset.charSelect === safeChar;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+    if (lobbySelectedCharEl) {
+      const meta = CHARACTER_META[safeChar] || CHARACTER_META.swat;
+      lobbySelectedCharEl.textContent = meta.callsign;
+    }
+  }
+
+  for (const btn of lobbyCharBtns) {
+    btn.onclick = () => {
+      const nextChar = normalizeCharacterId(btn.dataset.charSelect);
+      if (typeof onSelectCharacter === "function") onSelectCharacter(nextChar);
+      syncCharacterUI(nextChar);
+    };
+  }
+  syncCharacterUI();
 
   let activeView = "home"; // "home" | "practice" | "survival" | "bot" | "lan"
   let activeModeFilter = "TDM"; // "FFA" | "TDM" | "ALL"
@@ -272,7 +303,11 @@ export function createLobbyController({
           pwBox.style.display = "flex";
           pwInput.focus();
         } else {
-          net.send(MSG.ROOM_JOIN, { roomId: r.id, playerName: getNickFn() });
+          net.send(MSG.ROOM_JOIN, {
+            roomId: r.id,
+            playerName: getNickFn(),
+            characterId: getSafeCharacterId(),
+          });
         }
       };
       actTd.append(btn);
@@ -498,6 +533,7 @@ export function createLobbyController({
 
     net.send(MSG.ROOM_CREATE, {
       playerName: getNickFn(),
+      characterId: getSafeCharacterId(),
       name: roomName,
       mode,
       map: mapId,
@@ -514,7 +550,7 @@ export function createLobbyController({
       onError("Chưa kết nối được tới máy chủ.");
       return;
     }
-    const payload = { playerName: getNickFn() };
+    const payload = { playerName: getNickFn(), characterId: getSafeCharacterId() };
     if (activeModeFilter === "FFA" || activeModeFilter === "TDM") {
       payload.mode = activeModeFilter;
     }
@@ -527,6 +563,7 @@ export function createLobbyController({
       roomId: pendingJoinRoomId,
       password: pwInput.value,
       playerName: getNickFn(),
+      characterId: getSafeCharacterId(),
     });
     pendingJoinRoomId = null;
     pwBox.style.display = "none";
@@ -557,11 +594,13 @@ export function createLobbyController({
     setModeFilter,
     selectPracticeMap,
     selectBotMap,
+    syncCharacterUI,
     getBotConfig: () => ({ ...botConfig }),
     getState: () => ({
       activeView,
       activeModeFilter,
       selectedPracticeMap,
+      characterId: getSafeCharacterId(),
       botConfig: { ...botConfig },
     }),
     getRooms: () => currentRooms,

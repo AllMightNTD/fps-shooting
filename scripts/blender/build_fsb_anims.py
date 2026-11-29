@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import base64
 from pathlib import Path
+import re
 import struct
 import sys
 
@@ -115,13 +116,25 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     repo_root = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description="Merge Mixamo/AccuRIG clips & export soldier.glb")
     parser.add_argument("--anims-dir", type=Path, default=repo_root / "model" / "assets" / "fsb_anims")
+    parser.add_argument("--base-fbx", type=Path, default=None)
+    parser.add_argument("--idle-fbx", type=Path, default=None)
     parser.add_argument("--tex-dir", type=Path, default=repo_root / "model" / "assets" / "fsb_textures")
+    parser.add_argument("--tex-prefix", type=str, default="fsb")
+    parser.add_argument("--mat-name", type=str, default="FSB_Operator_PBR")
+    parser.add_argument("--patch-placement", choices=("all", "armband"), default="all")
+    parser.add_argument("--single-sided", action="store_true")
     parser.add_argument("--out-glb", type=Path, default=repo_root / "model" / "dist" / "soldier.glb")
     parser.add_argument("--out-bundle", type=Path, default=repo_root / "model" / "dist" / "soldier.bundle.js")
+    parser.add_argument("--bundle-key", type=str, default="soldier")
     parser.add_argument("--tex-size", type=int, default=1024)
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--prep-glb", type=Path, default=repo_root / "model" / "assets" / "fsb_ready_for_rig.glb")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    for attr in ("anims_dir", "base_fbx", "idle_fbx", "tex_dir", "out_glb", "out_bundle", "prep_glb"):
+        val = getattr(args, attr, None)
+        if isinstance(val, Path):
+            setattr(args, attr, val.resolve())
+    return args
 
 
 def _find_asset_file(anims_dir: Path, aliases: tuple[str, ...], exclude_tokens: tuple[str, ...] = ()) -> Path | None:
@@ -215,10 +228,17 @@ def _normalize_rig_transform(armature: bpy.types.Object, meshes: list[bpy.types.
     bpy.context.view_layer.update()
 
 
-def _restore_pbr_textures(meshes: list[bpy.types.Object], tex_dir: Path, tex_size: int) -> None:
-    bc_path = tex_dir / "fsb_basecolor.png"
-    mr_path = tex_dir / "fsb_mr.png"
-    nm_path = tex_dir / "fsb_normal.png"
+def _restore_pbr_textures(
+    meshes: list[bpy.types.Object],
+    tex_dir: Path,
+    tex_size: int,
+    tex_prefix: str = "fsb",
+    mat_name: str = "FSB_Operator_PBR",
+    single_sided: bool = False,
+) -> None:
+    bc_path = tex_dir / f"{tex_prefix}_basecolor.png"
+    mr_path = tex_dir / f"{tex_prefix}_mr.png"
+    nm_path = tex_dir / f"{tex_prefix}_normal.png"
     if not bc_path.is_file():
         return
 
@@ -250,21 +270,25 @@ def _restore_pbr_textures(meshes: list[bpy.types.Object], tex_dir: Path, tex_siz
 
     for obj in meshes:
         if not obj.data.materials:
-            mat = bpy.data.materials.new("FSB_Operator_PBR")
+            mat = bpy.data.materials.new(mat_name)
             obj.data.materials.append(mat)
         mat = obj.data.materials[0]
-        existing_mat = bpy.data.materials.get("FSB_Operator_PBR")
+        existing_mat = bpy.data.materials.get(mat_name)
         if existing_mat and existing_mat is not mat:
             existing_mat.name = "__unused_old_pbr"
             if existing_mat.users == 0:
                 bpy.data.materials.remove(existing_mat)
-        mat.name = "FSB_Operator_PBR"
+        mat.name = mat_name
         mat.use_nodes = True
+        if single_sided:
+            mat.use_backface_culling = True
         nt = mat.node_tree
         nt.nodes.clear()
 
         out = nt.nodes.new("ShaderNodeOutputMaterial")
         bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        bsdf.inputs["Roughness"].default_value = 0.72
+        bsdf.inputs["Metallic"].default_value = 0.04
         nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
         tex_bc = nt.nodes.new("ShaderNodeTexImage")
@@ -322,7 +346,11 @@ def _build_band_mesh(name: str, radius_top: float, radius_bot: float, height: fl
     return obj
 
 
-def _attach_socket_and_team_patches(armature: bpy.types.Object, root_empty: bpy.types.Object) -> None:
+def _attach_socket_and_team_patches(
+    armature: bpy.types.Object,
+    root_empty: bpy.types.Object,
+    patch_placement: str = "all",
+) -> None:
     right_hand = _resolve_bone_name(armature, RIGHT_HAND_CANDIDATES)
     head_bone = _resolve_bone_name(armature, HEAD_BONE_CANDIDATES)
     l_arm_bone = _resolve_bone_name(armature, LEFT_ARM_CANDIDATES)
@@ -356,7 +384,7 @@ def _attach_socket_and_team_patches(armature: bpy.types.Object, root_empty: bpy.
         bsdf.inputs["Emission Color"].default_value = (0.184, 0.502, 1.0, 1.0)
         bsdf.inputs["Emission Strength"].default_value = 0.08
 
-    if head_bone:
+    if patch_placement != "armband" and head_bone:
         crown = _build_box_mesh("head_team_iff", 0.052, 0.014, 0.068, team_mat)
         crown.parent = armature
         crown.parent_type = "BONE"
@@ -364,13 +392,14 @@ def _attach_socket_and_team_patches(armature: bpy.types.Object, root_empty: bpy.
         # Low-profile IFF strobe strip nestled flush along upper helmet ridge
         crown.location = (0.0, -0.022, 0.018)
 
+    band_dims = (0.046, 0.044, 0.032) if patch_placement == "armband" else (0.068, 0.063, 0.044)
     for patch_name, bone_name in (
         ("team_armband_L", l_arm_bone),
         ("team_armband_R", r_arm_bone),
     ):
         if bone_name:
             bone_len = armature.data.bones[bone_name].length
-            band = _build_band_mesh(patch_name, 0.068, 0.063, 0.044, team_mat)
+            band = _build_band_mesh(patch_name, band_dims[0], band_dims[1], band_dims[2], team_mat)
             band.parent = armature
             band.parent_type = "BONE"
             band.parent_bone = bone_name
@@ -1004,13 +1033,15 @@ def _build_tactical_crouch_idle_from_walk(
     return out_act
 
 
-def _write_bundle_js(glb_path: Path, bundle_path: Path) -> None:
+def _write_bundle_js(glb_path: Path, bundle_path: Path, bundle_key: str = "soldier") -> None:
+    if not re.fullmatch(r"[a-zA-Z0-9_]+", bundle_key):
+        raise ValueError(f"Unsafe bundle key: {bundle_key!r}")
     glb_bytes = glb_path.read_bytes()
     b64 = base64.b64encode(glb_bytes).decode("ascii")
     payload = (
         "// Auto-generated by scripts/blender/build_fsb_anims.py\n"
         "window.FPS_MODELS = window.FPS_MODELS || {};\n"
-        f'window.FPS_MODELS["soldier"] = "{b64}";\n'
+        f'window.FPS_MODELS["{bundle_key}"] = "{b64}";\n'
     )
     bundle_path.parent.mkdir(parents=True, exist_ok=True)
     bundle_path.write_text(payload, encoding="utf-8")
@@ -1043,8 +1074,8 @@ def main() -> int:
             "Upload model/assets/fsb_ready_for_rig.fbx to Mixamo/AccuRIG and save idle/run/crouch/jump FBX files there."
         )
 
-    base_path = _find_asset_file(args.anims_dir, BASE_ALIASES)
-    if base_path is None:
+    base_path = args.base_fbx if args.base_fbx else _find_asset_file(args.anims_dir, BASE_ALIASES)
+    if base_path is None or not base_path.is_file():
         raise FileNotFoundError(
             f"No rigged base character (e.g. idle.fbx or base_rigged.fbx) found in {args.anims_dir}"
         )
@@ -1059,7 +1090,14 @@ def main() -> int:
     armature = armatures[0]
     _normalize_rig_transform(armature, meshes)
     meshes = _upgrade_mesh_from_prep_glb(armature, meshes, args.prep_glb)
-    _restore_pbr_textures(meshes, args.tex_dir, args.tex_size)
+    _restore_pbr_textures(
+        meshes,
+        args.tex_dir,
+        args.tex_size,
+        tex_prefix=args.tex_prefix,
+        mat_name=args.mat_name,
+        single_sided=bool(args.single_sided),
+    )
 
     # Wrap in soldier_root rotated 180 deg around Z (Blender) -> faces -Z in Three.js
     soldier_root = bpy.data.objects.new("soldier_root", None)
@@ -1067,9 +1105,9 @@ def main() -> int:
     bpy.context.scene.collection.objects.link(soldier_root)
     armature.parent = soldier_root
 
-    _attach_socket_and_team_patches(armature, soldier_root)
+    _attach_socket_and_team_patches(armature, soldier_root, patch_placement=args.patch_placement)
 
-    # Clear any temporary action from base file before baking the 4 canonical clips
+    # Clear any temporary action from base file before baking canonical clips
     if armature.animation_data and armature.animation_data.action:
         old_act = armature.animation_data.action
         armature.animation_data.action = None
@@ -1079,7 +1117,10 @@ def main() -> int:
     built_map: dict[str, bpy.types.Action] = {}
     for clip_name, aliases in CLIP_ALIASES.items():
         excl = CLIP_EXCLUDE_TOKENS.get(clip_name, ())
-        clip_path = _find_asset_file(args.anims_dir, aliases, exclude_tokens=excl)
+        if clip_name == "idle" and args.idle_fbx and args.idle_fbx.is_file():
+            clip_path = args.idle_fbx
+        else:
+            clip_path = _find_asset_file(args.anims_dir, aliases, exclude_tokens=excl)
         if clip_path is None:
             print(f"[WARN] Clip '{clip_name}' not found in {args.anims_dir}; skipping.")
             continue
@@ -1161,7 +1202,7 @@ def main() -> int:
         export_materials="EXPORT",
     )
 
-    _write_bundle_js(args.out_glb, args.out_bundle)
+    _write_bundle_js(args.out_glb, args.out_bundle, bundle_key=args.bundle_key)
     _print_glb_verification(args.out_glb)
     print(f"Bundle written   : {args.out_bundle}")
     return 0
