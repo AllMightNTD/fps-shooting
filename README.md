@@ -27,14 +27,16 @@ Trò chơi bắn súng góc nhìn thứ nhất (FPS) trên nền WebGL sử dụ
 │   │   ├── test_lan_v2.js           # Bộ kiểm thử Node.js (gồm 6 edge case + reload/switch/TOL/posture hitbox)
 │   │   ├── test_spawn_protection.mjs # Unit & integration test Spawn Protection nhấp nháy, i-frames, Smart Spawn & Bot AI
 │   │   ├── test_arm_rig.mjs         # Unit test AAA cho IK 2 xương & controller tay SkinnedMesh (m416 + pistol + awm sockets)
+│   │   ├── test_fps_arms_sync.mjs   # Unit test đồng bộ texture tay FPP SWAT / Nữ (sRGBEncoding r128, flipY=false, async race)
 │   │   ├── test_military_map.mjs    # Unit & integration test cho Triangle-BVH, thang tháp canh 4m & đồng bộ map Khu Quân Sự Cũ
+│   │   ├── test_jump_physics.mjs    # Unit & integration test nhảy lên vật thể, Crouch-Jump, Auto Step-Up & vượt cửa sổ kho
 │   │   ├── test_graphics_quality.mjs # Unit test AAA cho 3 mức đồ họa Thấp/Vừa/Cao & tự động nhận diện máy yếu
 │   │   └── test_loading_manager.mjs # Unit test AAA cho yieldToUI, tracker tiến độ, nạp VRAM theo lô & cache chuyển map 0ms
 ├── shared/
 │   └── maps/               # military_layout.json & military_colliders.json dùng chung Client/Server (A:9, B:9, FFA:16 spawns)
 ├── public/                 # Giao diện & Engine phía Client (ES Modules)
-│   ├── FPS.html            # Loading 4 bước, Lobby Luyện tập (Đấu với Máy TDM/FFA & Sinh tồn Drone), HUD bảo vệ hồi sinh & Cài đặt
-│   ├── assets/             # Tài nguyên hình ảnh tối ưu (loading_bg.webp ~152KB, thumbnail bản đồ WebP)
+│   ├── FPS.html            # Loading 4 bước, Lobby Luyện tập, Phòng chờ 3D Showcase theo demo, HUD & Cài đặt
+│   ├── assets/             # Tài nguyên WebP/PNG (loading_bg, map thumbs, avatar_{swat,female}.webp, fps_arms_female_*.png)
 │   └── js/
 │       ├── net.js          # Tự suy ra ws(s)://${location.host}/ws, tự nối lại & sessionStorage 30s
 │       ├── lobby.js        # Sảnh 5 view (Home, Practice Hub, Đấu với Máy, Sinh tồn, LAN), tiền tải & cache map 0ms
@@ -65,8 +67,8 @@ Trò chơi bắn súng góc nhìn thứ nhất (FPS) trên nền WebGL sử dụ
     ├── assets/             # Asset nguồn theo dõi trong Git (fps_arms.glb SkinnedMesh 47 xương, awm.glb)
     ├── core/               # Lõi hình học, texture PBR & glTF 2.0 exporter
     ├── weapons/            # Mô tả hình học & chuyển đổi PBR từng vũ khí (m416.py, pistol.py, awm.py)
-    ├── characters/         # Chuyển đổi tay FPP (fps_arms.py -> pbrMetallicRoughness) & dựng chiến binh (soldier.py - TeamColor)
-    ├── tests/              # Unit test AAA kiểm tra geometry, textures, chuyển đổi PBR & chuẩn binary .glb (25 test cases)
+    ├── characters/         # Chuyển đổi tay FPP SWAT Urban Camo & xuất variant Nữ (fps_arms.py), chiến binh (soldier.py)
+    ├── tests/              # Unit test AAA kiểm tra geometry, PBR, giáp SWAT, clips & chuẩn binary .glb (37 test cases)
     └── dist/               # Asset đã build (m416, pistol, awm, fps_arms, soldier, soldier_female ở dạng .glb và .bundle.js)
 ```
 
@@ -82,10 +84,11 @@ Trò chơi bắn súng góc nhìn thứ nhất (FPS) trên nền WebGL sử dụ
 ### Build model 3D bằng Python (khi chỉnh sửa trong `model/`)
 
 ```bash
-python3 -m model.build
+python3 -m model.build            # Build toàn bộ vũ khí + fps_arms + texture tay Nữ
+python3 -m model.build --arms-only # Chỉ build lại fps_arms + fps_arms_female_*.png (không ghi đè soldier.glb từ Blender)
 ```
 
-Lệnh trên dựng/chuyển đổi và tạo mới các cặp asset `m416`, `pistol`, `awm` (chuyển đổi `awm.glb` sang glTF 2.0 `pbrMetallicRoughness`, chuẩn hóa trục `-Z`/mét với `awm_bolt_pivot`, `awm_mag_group`, `muzzle_anchor` và 4 socket IK), `fps_arms` (chuyển đổi từ nguồn `fps_arms.glb` `SkinnedMesh` 47 xương sang glTF 2.0 `pbrMetallicRoughness`, bọc `arms_root` `scale=0.01`, `rotY=π`) và `soldier` trong `model/dist/` (`.glb` nhị phân glTF 2.0 và `.bundle.js` Base64 nhúng). Xem chi tiết tại [model/README.md](model/README.md).
+Lệnh trên dựng/chuyển đổi và tạo mới các cặp asset `m416`, `pistol`, `awm` (chuẩn hóa trục `-Z`/mét với 4 socket IK), `fps_arms` (SWAT áo tay dài **Urban Digital Camo** + găng carbon đen nhám) kèm bộ texture `public/assets/fps_arms_female_{albedo,mr,normal,occ}.png` cho `VALKYRIE` (cánh tay trần tự nhiên + vòng cổ tay đen nhám + găng hở ngón) trong `model/dist/` và `public/assets/`. Xem chi tiết tại [model/README.md](model/README.md).
 
 ### Chơi PvP Mạng LAN kiểu Truy Kích & Luyện tập Drone
 
@@ -124,8 +127,8 @@ _(Có thể đổi phím, độ nhạy chuột, độ nhạy ADS, đảo trục 
 | Phím / Chuột                   | Chức năng                | Ghi chú                                                                                           |
 | ------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------- |
 | `W` `A` `S` `D`                | Di chuyển (`e.code`)     | Chuẩn hóa chéo, air control `25%`, vật lý `60 Hz`                                                 |
-| `Space`                        | Nhảy                     | Jump buffer `100ms`, Coyote time `80ms`, chống bunny-hop `300ms`                                  |
-| `C` / `Ctrl`                   | Ngồi                     | Camera trượt xuống `1.18m`, hitbox đầu hạ `1.18m`, raycast kiểm tra trần `1.38m`                  |
+| `Space`                        | Nhảy                     | Jump buffer `100ms`, Coyote time `80ms`, chống bunny-hop `300ms`; nhảy lên vật thể (`≤ 1.20m`) & `Space + C` Crouch-Jump lên xe tải (`1.38–1.56m`) / vượt cửa sổ nhà kho |
+| `C` / `Ctrl`                   | Ngồi                     | Camera trượt xuống `1.18m`, hitbox đầu hạ `1.18m`, raycast kiểm tra trần `1.38m`; giữ khi đang bay để **Crouch-Jump** |
 | `Shift` (trái)                 | Chạy nước rút            | Nhanh ×1.35; vẫn nạp đạn được, không bắn/ngắm được                                                |
 | `Chuột trái`                   | Bắn                      | Tự động (`M416`) hoặc bán tự động (`Glock-17`, `AWM Sniper`); click khóa chuột đầu không bắn nhầm |
 | `Chuột phải`                   | Ngắm (ADS)               | Thu hẹp FOV (`55°`/`60°`/`24°` ống ngắm Sniper); tự tắt khi nạp hoặc sprint                       |
@@ -146,20 +149,22 @@ _(Có thể đổi phím, độ nhạy chuột, độ nhạy ADS, đảo trục 
   - **Server-Authoritative Hitreg & Lag Compensation:** Client không còn gửi `MSG.HIT`; server tự raycast trên hitbox 3 tư thế (**Đứng / Ngồi / Nằm**, ưu tiên `head > body > limb`) và tua ngược lịch sử tư thế (`<= 250ms` neo theo RTT đo qua WS `OP_PONG`), bỏ qua `moveOnly` (bắn xuyên cửa sổ nhà kho & kính cabin xe).
   - **Chống cheat 5 lớp:** từ chối `MSG.HIT` giả (`+15`), chặn fake `origin`/wall-peek (`+20`), chặn Silent Aim lệch nón `yaw/pitch` (`+25`), chặn Rapid-Fire bằng leaky fire debt (`+10`) và Speedhack bằng leaky movement budget (`+10`); suy giảm `-5/10s` chơi sạch, cảnh báo tại `40` và tự động kick tại `100` (`ERR.CHEAT_DETECTED`).
 - **Màn hình Loading 4 bước & Khởi động không khựng (`public/js/loading_manager.js`, `map_loader.js`, `game.js`, `lobby.js`, `FPS.html`):**
-  - Toàn bộ tác vụ nặng lúc mở trang (dựng bản đồ mặc định, nạp 5 model GLB, tiền tạo bộ đệm `AudioContext`/Convolver, upload VRAM theo lô `renderer.initTexture(tex)`, biên dịch shader tách pha cho world + 3 súng + tay `SkinnedMesh` + Drone + Soldier + chớp lửa và render nháp 1 frame ẩn) đều chạy sau `#loadingOverlay` xen kẽ `yieldToUI()` (`requestAnimationFrame` kèm fallback cho tab nền) giúp thanh tiến độ mượt và không treo trình duyệt.
+  - Toàn bộ tác vụ nặng lúc mở trang (dựng bản đồ mặc định, nạp 6 model GLB gồm `m416`, `pistol`, `awm`, `fps_arms`, `soldier`, `soldier_female`, tiền tạo bộ đệm `AudioContext`/Convolver, upload VRAM theo lô `renderer.initTexture(tex)`, biên dịch shader tách pha cho world + 3 súng + tay `SkinnedMesh` + Drone + Soldier + chớp lửa và render nháp 1 frame ẩn) đều chạy sau `#loadingOverlay` xen kẽ `yieldToUI()` (`requestAnimationFrame` kèm fallback cho tab nền) giúp thanh tiến độ mượt và không treo trình duyệt.
   - Cache bản đồ theo ID (`currentActiveMapId` + `mapGuard`): bấm **Luyện tập Offline (Drone)** khi trùng map đang hiển thị vào trận ngay lập tức (gọi `requestPointerLock()` đồng bộ trong sự kiện click). Đổi dropdown `#soloMapSelect` (hoặc vào phòng LAN có map khác) sẽ tải, làm nóng GPU và cache ngay lúc chọn; lần đổi lại bản đồ đã cache đạt `0ms`.
-- **Hệ thống đa nhân vật (`VANGUARD` SWAT & `VALKYRIE` Nữ Đặc Nhiệm) & Phòng chờ 3D Showcase (`character_catalog.js`, `room_preview_math.js`, `room.js`, `scene_manager.js`, `FPS.html`):**
-  - Người chơi chọn ngoại hình `VANGUARD` (`swat`) hoặc `VALKYRIE` (`female`) ngay tại Sảnh chính hoặc ngay trong Phòng chờ (`MSG.ROOM_CHARACTER`), đồng bộ qua bit `5` (`32`) của gói snapshot 20Hz; các Bot Offline tự chia 50/50 giữa `swat` và `female` nhưng giữ nguyên hitbox chuẩn từ `spawn_rules.js`. Với `female`, shader `soldier_iff_pbr_v1` tự tắt recolor vải (`clothStrength = 0`, phương án **1A**) để bảo toàn tông da/tóc vàng/ngụy trang, vẫn giữ viền Fresnel phân biệt địch–ta và băng tay `TeamColor` đồng đội.
-  - Phòng chờ `#screenRoom` hiển thị model nhân vật 3D đang chọn đứng trên vòng sáng hologram ngay trên nền map 3D thực tế (hỗ trợ kéo xoay 360°), cạnh bảng Đấu Đội / Đấu Đơn có slot `+ TRỐNG`, thumbnail bản đồ, chat gọn và nút `Bắt đầu`.
+- **Hệ thống đa nhân vật (`VANGUARD` SWAT & `VALKYRIE` Nữ Đặc Nhiệm), Tay FPP đồng bộ & Phòng chờ 3D Showcase (`character_catalog.js`, `room_preview_math.js`, `room.js`, `scene_manager.js`, `asset_loader.js`, `FPS.html`):**
+  - Người chơi chọn ngoại hình `VANGUARD` (`swat`) hoặc `VALKYRIE` (`female`) ở Sảnh chính hoặc ngay trong Phòng chờ (`MSG.ROOM_CHARACTER`), đồng bộ qua bit `5` (`32`) ở 20Hz; tay FPP (`fps_arms.glb`) đồng bộ theo nhân vật bằng cơ chế đổi 4 texture đã preload trong `0ms` (`applyFpsArmsCharacter`, chuẩn màu `THREE.sRGBEncoding` cho r128, không làm lệch 47 xương IK). SWAT dùng áo tay dài **Urban Digital Camo** + giáp than; Nữ Đặc Nhiệm dùng cánh tay trần + băng cổ tay đen nhám + găng chiến thuật hở ngón.
+  - Phòng chờ `#screenRoom` dùng ống kính chân dung `FOV 38°`, nhân vật đứng trực tiếp trên nền map thực tế cùng vòng hologram kép màu vàng hổ phách (cả SWAT & Nữ đều cầm **M416 chéo ngực `showcase_idle`**, `11` clips trong mỗi `.glb`), kéo xoay 360°, bảng Đấu Đội / Đấu Đơn có viền phát sáng trên, avatar thu nhỏ `22×22px` trên từng hàng người chơi, ô `+ TRỐNG` nét đứt và nút `Bắt đầu` phát sáng hổ phách.
 - **Phân biệt Địch – Ta Gói A (Competitive Valorant + CoD, `public/js/iff_system.js`, `asset_loader.js`, `remote_players.js`, `hud_ui.js`):**
   - **Quy ước màu tương đối (1A) & hỗ trợ Mù màu:** Đồng đội luôn Xanh (`#2F80FF` / `#42B8FF`) và luôn đứng bên trái thanh tỷ số `#pvpTop` trong TDM (kể cả khi bạn ở Đội B). Kẻ địch trong TDM và toàn bộ đối thủ trong FFA nhận màu thống nhất theo Cài đặt (**Đỏ `#FF3535`**, **Vàng mù màu `#FFE135`**, hoặc **Tím `#C84BFF`**), đồng bộ cả tâm ngắm `.targetEnemy`, Radar, Killfeed, Scoreboard và vệt đạn tracer.
-  - **Đổi màu quân phục theo phe & Hero Visibility giữ 100% chi tiết PBR (`soldier_iff_pbr_v1`):** Ngoài viền Geometric-Normal Silhouette Fresnel siêu mảnh (`2B + 3B`, `28,000 tris`, `1024×1024`, `normalScale 1.28`, tắt 3 LED trên địch), shader dùng chung 1 WebGL program tích hợp thêm: (1) **GLSL Albedo Recolor** tại `#include <map_fragment>` nhuộm riêng phần vải nâu-olive sang **Hải Quân Lạnh (`#1F4E7E`)** cho Đồng đội TDM và **Xám Thép Đô Thị (`#4E5A68`)** cho Địch TDM/FFA (giữ nguyên giáp/đai/giày đen, tem `ŁOB` và cờ); (2) **Hero Fill Lift** chống bết tối ở góc râm/nhà kho + **Cool Contour** mảnh tách khối; (3) **Distance-Adaptive Rim** (`12–45m`) + **Character Fog Attenuation** giảm sương mù `FogExp2` trên nhân vật (`0` tăng size `soldier.glb`, đổi cấu hình `0ms`, `0` shader recompile). Cho phép chuyển **Viền mảnh chuẩn FPS / Siêu mảnh tự nhiên / Tắt viền** và tách riêng `protectedAlly` / `protectedEnemy` khi nhấp nháy Spawn Protection.
+  - **Quân phục SWAT Urban Digital Camo + Hero Visibility giữ 100% chi tiết PBR (`soldier_iff_pbr_v1`):** Ngoài viền Geometric-Normal Silhouette Fresnel siêu mảnh (`28,000 tris`, `1024×1024` được sơn lại qua `recolor_swat_tactical.py`, `anisotropy 16×`, tắt 3 LED trên địch), shader dùng chung 1 WebGL program pha trộn tint vải nhẹ (`strength 0.24` Đồng đội / `0.14` Địch, `0` trong Phòng chờ `showcase`), giữ nguyên giáp/mũ/đai/giày đen mờ và camo xám đô thị sắc nét ở cả Sảnh lẫn Trong trận.
   - **Tỷ lệ nhân vật Heroic FPS (`1A` — `1.92 m × 1.15×`) & Đồng bộ Hitbox (`public/js/spawn_rules.js`, `hitreg.js`, `map_collision.js`, `remote_players.js`, `server/anti_cheat.js`):** Nguồn chân lý thống nhất quy mô nhân vật SWAT cao `~1.92 m` (`SOLDIER_SCALE_Y = 1.09`, `SOLDIER_SCALE_XZ = 1.15`), tầm mắt `1.84m / 1.18m / 0.45m` (đứng / ngồi / nằm), bán kính va chạm `0.50m`, giữ nguyên tốc độ chạy `5.8 m/s`, cân xứng công trình Khu Quân Sự Cũ và vẫn nấp kín sau bao cát `1.1m` khi ngồi.
-- **Đồng bộ bước chạy chống trượt chân & Tư thế Ngồi cầm súng chuẩn PUBG/CoD (`build_fsb_anims.py`, `skinned_clone.js`, `remote_players.js`, `viewmodel_anim.js`):** Tinh chỉnh lại pose `crouch` ôm báng súng sát vai phải + bổ sung các clip đi ngồi 4 hướng (`10` clips NLA), đồng bộ `AnimationMixer` `timeScale` theo vận tốc di chuyển thực (`mv` liên tục + xoay hông/thân khi strafe/lùi), kết hợp gợn bước chân & nhún camera tiếp đất FPP mượt mà.
+- **Đồng bộ bước chạy chống trượt chân & Tư thế Ngồi cầm súng chuẩn PUBG/CoD (`build_fsb_anims.py`, `skinned_clone.js`, `remote_players.js`, `viewmodel_anim.js`):** Tinh chỉnh lại pose `crouch` ôm báng súng sát vai phải + bổ sung các clip đi ngồi 4 hướng & pose `showcase_idle` (`11` clips NLA), đồng bộ `AnimationMixer` `timeScale` theo vận tốc di chuyển thực (`mv` liên tục + xoay hông/thân khi strafe/lùi), kết hợp gợn bước chân & nhún camera tiếp đất FPP mượt mà.
   - **Marker Đồng đội Xuyên tường Thông minh (PUBG + Valorant):** Đồng đội sau tường hiện mũi tên Cyan + mét khoảng cách (`depthTest: false`), tự mờ xuống `~0.15` khi tâm ngắm đi sát (`Crosshair Proximity Fade`) hoặc khi ngắm `ADS/AWM` để không che kẻ địch đứng phía trước; nhìn trực tiếp mới hiện tên + thanh máu mảnh. Radar 2D hiển thị đồng đội dạng mũi tên xoay đúng hướng nhìn.
 
 - **Luyện tập Offline — Đấu với Máy (TDM & FFA `8v8`/`9v9`) & Sinh tồn Drone (`public/js/bot_ai.js`, `lobby.js`, `lobby_utils.js`, `FPS.html`):**
-  - Từ Sảnh chính bấm **Luyện tập** để chọn **Đấu với Máy** (chọn chế độ **Đấu Đơn FFA** hoặc **Đấu Đội TDM**, bản đồ 3D `Khu Quân Sự Cũ` / `Bến Cảng Mưa`, 3 mức độ khó `Dễ` / `Trung bình` / `Khó`, số Bot `5/9/11/13/15/17` — mặc định `15` Bot = `8v8`, tối đa `9v9`, mục tiêu mạng `15–50`) hoặc **Sinh tồn (Drone)**. Phòng LAN hỗ trợ `4–18` người chơi (mặc định `16` = `8v8`, tối đa `9v9`), tận dụng trọn bộ `9` điểm spawn/phe TDM & `16` điểm FFA. Bot dùng chung nhân vật SWAT `10` clips (`idle/run/crouch/crouch_forward/crouch_backward/crouch_left/crouch_right/jump/prone/prone_move`) và 3 vũ khí (`M416`, `Glock-17`, `AWM`).
+  - Từ Sảnh chính bấm **Luyện tập** để chọn **Đấu với Máy** (chọn chế độ **Đấu Đơn FFA** hoặc **Đấu Đội TDM**, bản đồ 3D `Khu Quân Sự Cũ` / `Bến Cảng Mưa`, 3 mức độ khó `Dễ` / `Trung bình` / `Khó`, số Bot `5/9/11/13/15/17` — mặc định `15` Bot = `8v8`, tối đa `9v9`, mục tiêu mạng `15–50`) hoặc **Sinh tồn (Drone)**. Phòng LAN hỗ trợ `4–18` người chơi (mặc định `16` = `8v8`, tối đa `9v9`), tận dụng trọn bộ `9` điểm spawn/phe TDM & `16` điểm FFA. Bot dùng chung nhân vật SWAT/Nữ `11` clips (`idle/showcase_idle/run/crouch/crouch_forward/crouch_backward/crouch_left/crouch_right/jump/prone/prone_move`) và 3 vũ khí (`M416`, `Glock-17`, `AWM`).
+- **Nhảy lên Vật thể, Crouch-Jump & Vượt cửa sổ (`public/js/spawn_rules.js`, `map_collision.js`, `bot_ai.js`, `game.js`):**
+  - Áp dụng va chạm bề mặt trên kiểu Truy Kích / CS: nhảy thường (`vy = 7.7 m/s`) leo được `tire_stack` (`0.62m`), `oil_barrel` (`0.88m`), `sandbag` (`1.10m`) và `wood_crate` (`1.20m`); nhấn **Crouch-Jump (`Space + C`)** thu gọn chân để trèo lên `truck_hood` (`1.38m`) và `truck_bed` (`1.56m`) cũng như nhảy **qua bệ cửa sổ nhà kho** (`warehouse_sill` `1.05m`, gầm lanh tô `2.15m`); tự động bước bậc **Auto Step-Up** (`≤ 0.44m`) giữa các bề mặt kề nhau; **chặn leo container (`≥ 2.575m`) và tường cao**. Server `clampAndResolvePlayerPos` & Bot AI đồng bộ cùng nguồn `computePropSupportFloorY` và `getColliderProfile`.
 - **Spawn Protection nhấp nháy kiểu CS2, Invulnerability Frames & Hồi sinh TDM/FFA (`public/js/spawn_rules.js`, `server/lag_comp.js`, `server/Match.js`, `public/js/remote_players.js`, `public/js/hud_ui.js`):**
   - **Invulnerability Frames (`400ms`) & `spawnEpoch`:** Khóa bất tử khung hình đầu ngay khi xuất hiện kèm kiểm tra `spawnEpoch` trong Lag Compensation để đạn trước lúc bị hạ không xuyên sang mạng mới; bắn đạn sẽ hủy bảo vệ ngay lập tức (kèm cổng `requireFreshFireAfterRespawn` chống cướp cò khi đang giữ chuột).
   - **Nhấp nháy trực tiếp nhân vật (không còn khung trắng hộp):** Kéo dài **3.0s / bán kính 9.0m** ở **TDM** (hồi sinh `3.5s`) và **2.0s / bán kính 6.0m** ở **FFA** (hồi sinh `2.0s`); tự hủy khi bắn, rời khỏi vùng an toàn hoặc giữ ngắm `ADS > 600ms`. Loại bỏ hoàn toàn khối trụ/vòng tròn trắng che nhân vật, thay bằng **nhấp nháy trực tiếp trên thân SWAT** (`soldierBodyMats.protected` bán trong suốt + viền rìa cyan mảnh, nhịp `12Hz → 4.5Hz → 10Hz / 14Hz hit-flash`) cùng `#spawnProtectBar`, `#shieldVignette` và hitmarker cyan `hmShield`.
@@ -168,8 +173,8 @@ _(Có thể đổi phím, độ nhạy chuột, độ nhạy ADS, đảo trục 
 
 ## Kiểm thử
 
-- **Python Unit Tests (`uv run --offline --with numpy --with pillow python -m unittest discover -s model/tests`):** **33/33 PASS** (gồm geometry, textures PBR, chuyển đổi PBR & chuẩn hóa `-Z`/mét cho `fps_arms.glb`, `awm.glb`, `pistol.glb`, 12 model bản đồ Khu Quân Sự Cũ, `soldier.glb` và `female_ready_for_rig.fbx` / `soldier_female.glb`).
-- **Node.js Tests (`node --test server/tests/test_*.mjs` & `test_lan_v2.js`):** **104/104 unit + 6/6 LAN PASS** (gồm đồng bộ nhân vật & UI phòng `test_character_sync.mjs`, `test_room_ui_state.mjs`, `test_room_3d_preview.mjs`, `test_iff_system.mjs`, `test_spawn_protection.mjs`, `damage_model`, `server_hitreg_anticheat`, `lan_v2`, `arm_rig`, `soldier_anim`, `weapon_audio`, `military_map`, `graphics_quality`, `loading_manager`, `net_utils`, `defeat_screen` và `build_static`).
+- **Python Unit Tests (`uv run --offline --with numpy --with pillow python -m unittest discover -s model/tests`):** **37/37 PASS** (`test_arms_model.py`, `test_awm_model.py`, `test_character_prep.py`, `test_m416_model.py`, `test_military_assets.py`, `test_pistol_model.py`, `test_soldier_model.py`, `test_swat_tactical_textures.py`).
+- **Node.js Tests (`node --test server/tests/test_*.mjs` & `test_lan_v2.js`):** **114/114 unit + 6/6 LAN PASS** (gồm `test_fps_arms_sync.mjs`, `test_room_3d_preview.mjs`, `test_room_ui_state.mjs`, `test_iff_system.mjs`, `test_character_sync.mjs`, `test_jump_physics.mjs`, `test_spawn_protection.mjs`, `damage_model`, `server_hitreg_anticheat`, `lan_v2`, `arm_rig`, `soldier_anim`, `weapon_audio`, `military_map`, `graphics_quality`, `loading_manager`, `net_utils`, `defeat_screen`, `build_static`).
 - **Trình duyệt Headless (Chrome/Playwright):**
   - `verify_practice_bots_protection_e2e.py` (**PASS**): Điều hướng Lobby `home → practice → survival/bot` (TDM & FFA `8v8` với `15` Bot SWAT `soldier.glb`, AWM double-zoom `10.47 ms/frame` ~`95.5 FPS`), nhấp nháy Spawn Protection (`#spawnProtectBar` + `#shieldVignette`), bắn trúng khiên (`0` damage + `hmShield`), hủy khiên khi bắn, Death Cam / `#respawnBanner` và hồi sinh lại với `i-frames` + giáp mới (`0` console/pageerror/HTTP>=400).
   - `verify_lan_v2_e2e.py` (**PASS**): 3-tab Lobby → Phòng chờ → Mật khẩu → Chat → Kick → Host Cài đặt → `STARTING` → `PLAYING` → Headshot → `ENDING` → `"Về phòng ngay"` → Reconnect tab → Solo Drone (`0` console/pageerror).
@@ -184,12 +189,13 @@ _(Có thể đổi phím, độ nhạy chuột, độ nhạy ADS, đảo trục 
    ```
    Gộp 5 mesh gốc (`500,000 tris`, `57.35 MB`) xuống **`28,000 tris`**, cao chuẩn `1.76 m` (`Y = 0`), 1 `UVMap`, 3 texture `1024×1024` và xuất `model/assets/fsb_ready_for_rig.fbx` + `fsb_ready_for_rig.glb` (`4.64 MB`).
 2. **Upload lên Mixamo / AccuRIG** và lưu 6 clip (`idle.fbx` With Skin, `run.fbx`, `crouch.fbx`, `jump.fbx`, `prone.fbx`, `prone_move.fbx`) vào `model/assets/fsb_anims/`.
-3. **Pha 2 — Gộp 7 NLA Track (`idle`, `run`, `crouch`, `crouch_move`, `jump`, `prone`, `prone_move`), nâng lưới 28k, chỉnh pose ngồi & xuất `model/dist/soldier.glb`:**
+3. **Pha 2 — Gộp 11 NLA Track (`idle`, `showcase_idle`, `run`, `crouch`, 4 hướng ngồi, `jump`, `prone`, `prone_move`), nâng lưới 28k, chỉnh pose ngồi & xuất `model/dist/soldier.glb`:**
    ```powershell
+   uv run --offline --with numpy --with pillow python scripts/blender/recolor_swat_tactical.py --tex-size 1024
    "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python scripts/blender/build_fsb_anims.py -- --tex-size 1024
    ```
-   *(Tắt Draco để tương thích trực tiếp `GLTFLoader` Three.js r128; tự chuyển weight sang lưới 28k từ `fsb_ready_for_rig.glb`.)*
-4. **Nhân vật nữ (`modern_tactical_female_character.glb` → `model/dist/soldier_female.glb`):** Dùng cùng pipeline với cờ `--mat-name Female_Operator_PBR --patch-placement armband --single-sided --bundle-key soldier_female` để xuất `soldier_female.glb` (`65` xương Mixamo, `10` clip đồng nhất `soldier.glb`, giữ băng tay mảnh và không chèn khối lên tóc).
+   *(Tắt Draco để tương thích trực tiếp `GLTFLoader` Three.js r128; dùng `--base-fbx model/assets/female_anims/idle.fbx` khi rebuild `soldier_female.glb`.)*
+4. **Nhân vật nữ (`modern_tactical_female_character.glb` → `model/dist/soldier_female.glb`):** Dùng cùng pipeline với cờ `--base-fbx model/assets/female_anims/idle.fbx --idle-fbx model/assets/female_anims/idle.fbx --mat-name Female_Operator_PBR --patch-placement armband --single-sided --bundle-key soldier_female` để xuất `soldier_female.glb` (`65` xương Mixamo, `11` clip đồng nhất `soldier.glb`, giữ băng tay mảnh và không chèn khối lên tóc).
 
 ## Ghi công (Attribution)
 

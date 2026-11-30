@@ -123,7 +123,7 @@ export const CHARACTER_META = Object.freeze({
     callsign: "VANGUARD",
     label: "SWAT Nam",
     clothRecolor: true,
-    glbPath: "/model/dist/soldier.glb?v=20261129",
+    glbPath: "/model/dist/soldier.glb?v=20261130",
   }),
   female: Object.freeze({
     id: "female",
@@ -131,7 +131,7 @@ export const CHARACTER_META = Object.freeze({
     callsign: "VALKYRIE",
     label: "Nữ Đặc Nhiệm",
     clothRecolor: false,
-    glbPath: "/model/dist/soldier_female.glb?v=20261129",
+    glbPath: "/model/dist/soldier_female.glb?v=20261130",
   }),
 });
 

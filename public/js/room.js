@@ -8,6 +8,7 @@ import { CHARACTER_IDS, CHARACTER_META, normalizeCharacterId } from "/js/charact
 import {
   ROOM_MAP_ASSETS,
   buildRoomRosterSlots,
+  createRosterRowElement,
   formatCharacterTag,
   getRoomSizeOptions,
 } from "/js/room_utils.js";
@@ -157,46 +158,15 @@ export function createRoomController({
   }
 
   function makePlayerRow(slot, isHostViewer, isTdm) {
-    if (slot.empty) {
-      const emptyRow = makeEl("div", "rosterRow isEmpty");
-      emptyRow.append(makeEl("span", "rosterEmptyLabel", "+ TRỐNG"));
-      return emptyRow;
-    }
-
-    const p = slot.player;
-    const row = makeEl("div", "rosterRow");
-    if (p.id === net.playerId) row.classList.add("isMe");
-
-    const left = makeEl("div", "rosterNameCol");
-    const hostBadge = p.id === currentRoom.hostId ? "★ " : "";
-    const meTag = p.id === net.playerId ? " (Bạn)" : "";
-    const discTag = p.connected ? "" : " [Mất kết nối]";
-    const nameEl = makeEl("span", "rosterPlayerName", `${hostBadge}${p.name}${meTag}${discTag}`);
-    if (!p.connected) nameEl.style.opacity = "0.55";
-
-    const charTag = makeEl("span", `rosterCharTag char-${slot.characterId}`, formatCharacterTag(slot.characterId));
-    left.append(nameEl, charTag);
-
-    const right = makeEl("div", "rosterActions");
-    if (p.id === currentRoom.hostId) {
-      right.append(makeEl("span", "badgeHost", "Chủ phòng"));
-    } else {
-      const rBadge = makeEl("span", p.ready ? "badgeReady" : "badgeWait", p.ready ? "✓ Sẵn sàng" : "Chờ");
-      right.append(rBadge);
-    }
-
-    if (isHostViewer && p.id !== net.playerId && currentRoom.state === ROOM_STATE.WAITING) {
-      const kickBtn = makeEl("button", "btnKick", "Kick");
-      kickBtn.type = "button";
-      kickBtn.onclick = () => net.send(MSG.ROOM_KICK, { targetId: p.id });
-      right.append(kickBtn);
-    }
-
-    if (isTdm && p.team === "A") row.classList.add("teamA");
-    if (isTdm && p.team === "B") row.classList.add("teamB");
-
-    row.append(left, right);
-    return row;
+    return createRosterRowElement({
+      slot,
+      isHostViewer,
+      isTdm,
+      hostId: currentRoom ? currentRoom.hostId : "",
+      myId: net.playerId,
+      roomState: currentRoom ? currentRoom.state : ROOM_STATE.WAITING,
+      onKick: (targetId) => net.send(MSG.ROOM_KICK, { targetId }),
+    });
   }
 
   function sendRoomSettingsPatch(patch = {}) {

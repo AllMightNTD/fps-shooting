@@ -5,11 +5,10 @@
  */
 
 import {
-  COLLIDER_HEIGHT_CROUCH,
-  COLLIDER_HEIGHT_PRONE,
-  COLLIDER_HEIGHT_STAND,
   PLAYER_RADIUS,
   STAND_UP_CLEARANCE,
+  computePropSupportFloorY,
+  getColliderProfile,
 } from "./spawn_rules.js";
 
 export function rayIntersectsAABBWithNormal(ox, oy, oz, dx, dy, dz, box, maxDist = 200) {
@@ -296,20 +295,8 @@ export function createMapCollision({
   const bvhTags = new Set(["warehouse_wall", "warehouse_lintel", "warehouse_sill", "warehouse_roof", "truck_hood", "truck_cab_lower", "truck_cab_roof", "truck_bed", "watchtower_leg", "watchtower_deck", "watchtower_parapet", "watchtower_roof"]);
 
   function getSupportFloorY(x, z, curY) {
-    let floorY = 0.0;
-    for (let i = 0; i < walkableSlabs.length; i++) {
-      const s = walkableSlabs[i];
-      if (
-        x >= s.x0 - 0.22 &&
-        x <= s.x1 + 0.22 &&
-        z >= s.z0 - 0.22 &&
-        z <= s.z1 + 0.22 &&
-        curY >= s.y1 - 0.45
-      ) {
-        if (s.y1 > floorY) floorY = s.y1;
-      }
-    }
-    return floorY;
+    // Delegates to shared prop-surface logic (walkableSlabs + walkable prop tops + OBBs).
+    return computePropSupportFloorY(x, z, curY, walkableSlabs, boxes, obbs);
   }
 
   function findLadder(x, y, z) {
@@ -323,13 +310,9 @@ export function createMapCollision({
     return null;
   }
 
-  function resolveHorizontal(pos, crouched, radius = PLAYER_RADIUS, prone = false) {
-    const pHeight = prone
-      ? COLLIDER_HEIGHT_PRONE
-      : crouched
-        ? COLLIDER_HEIGHT_CROUCH
-        : COLLIDER_HEIGHT_STAND;
-    const minFootClear = pos.y + 0.36;
+  function resolveHorizontal(pos, crouched, radius = PLAYER_RADIUS, prone = false, airCrouched = false, grounded = true) {
+    const { pHeight, footOffset } = getColliderProfile({ crouched, prone, grounded, airCrouched });
+    const minFootClear = pos.y + footOffset;
     const maxHeadY = pos.y + pHeight;
 
     // 2-pass push-out prevents corner snagging at warehouse doors and L-walls
@@ -407,51 +390,87 @@ export function createMapCollision({
     return true;
   }
 
+  /** Clamp upward vertical motion under overhead overhangs/lintels instead of pushing backward horizontally. */
+  function clampAgainstCeiling(state, prevY, pHeight, radius) {
+    if (state.vy <= 0) return;
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (b.bulletOnly) continue;
+      const by0 = b.y0 ?? 0;
+      if (by0 <= prevY + 0.5) continue;
+      if (state.x < b.x0 - radius || state.x > b.x1 + radius ||
+          state.z < b.z0 - radius || state.z > b.z1 + radius) continue;
+      if (prevY + pHeight <= by0 + 0.06 && state.y + pHeight > by0) {
+        state.y = by0 - pHeight - 0.01;
+        state.vy = 0;
+      }
+    }
+  }
+
+  function stepLadderClimb(state, ladder, moveForward, jumpHeld, dt) {
+    state.onLadder = true;
+    const climbInput = jumpHeld ? 1 : moveForward;
+    state.vy = climbInput > 0.1 ? 3.8 : climbInput < -0.1 ? -3.4 : 0.0;
+    state.y += state.vy * dt;
+    state.x += (ladder.x - state.x) * Math.min(1, 10 * dt);
+    state.z += (ladder.z - state.z) * Math.min(1, 10 * dt);
+    state.grounded = false;
+
+    if (state.y >= ladder.maxY - 0.04 && climbInput > 0) {
+      state.y = ladder.maxY;
+      state.x = ladder.exitX;
+      state.z = ladder.exitZ;
+      state.vy = 0;
+      state.onLadder = false;
+      state.grounded = true;
+    } else if (state.y <= ladder.minY) {
+      state.y = ladder.minY;
+      state.vy = 0;
+      state.onLadder = false;
+      state.grounded = true;
+    }
+  }
+
   /**
-   * Step vertical motion, walkable slab landings, ladder climb, and wall sliding.
+   * Step vertical motion, walkable slab/prop landings, ladder climb, auto step-up, and wall sliding.
    */
-  function stepPlayerMovement(state, { moveForward = 0, jumpHeld = false, crouched = false, prone = false, radius = PLAYER_RADIUS }, dt) {
+  function stepPlayerMovement(state, { moveForward = 0, isMoving = false, jumpHeld = false, crouched = false, prone = false, airCrouched = false, radius = PLAYER_RADIUS }, dt) {
     const ladder = prone ? null : findLadder(state.x, state.y, state.z);
     if (ladder && (state.onLadder || (moveForward > 0.1 || jumpHeld) || (state.y > 0.2 && moveForward < -0.1))) {
-      state.onLadder = true;
-      const climbInput = jumpHeld ? 1 : moveForward;
-      state.vy = climbInput > 0.1 ? 3.8 : climbInput < -0.1 ? -3.4 : 0.0;
-      state.y += state.vy * dt;
-      // Gently center player onto ladder axis while climbing
-      state.x += (ladder.x - state.x) * Math.min(1, 10 * dt);
-      state.z += (ladder.z - state.z) * Math.min(1, 10 * dt);
-      state.grounded = false;
-
-      if (state.y >= ladder.maxY - 0.04 && climbInput > 0) {
-        state.y = ladder.maxY;
-        state.x = ladder.exitX;
-        state.z = ladder.exitZ;
-        state.vy = 0;
-        state.onLadder = false;
-        state.grounded = true;
-      } else if (state.y <= ladder.minY) {
-        state.y = ladder.minY;
-        state.vy = 0;
-        state.onLadder = false;
-        state.grounded = true;
-      }
+      stepLadderClimb(state, ladder, moveForward, jumpHeld, dt);
       return;
     }
 
+    const wasGrounded = state.grounded;
+    const { pHeight, isAirCrouch } = getColliderProfile({ crouched, prone, grounded: wasGrounded, airCrouched });
+    const prevY = state.y;
     state.onLadder = false;
     state.vy -= 22 * dt;
     state.y += state.vy * dt;
+    clampAgainstCeiling(state, prevY, pHeight, radius);
 
     const floorY = getSupportFloorY(state.x, state.z, state.y);
-    if (state.y <= floorY) {
-      state.y = floorY;
+    // Block upward prop-snapping when rising or above normal jump peak unless Crouch-Jumping or grounded.
+    const maxSnapUp = (wasGrounded || isAirCrouch) ? 0.48 : 0.08;
+    const canLandOnFloor = state.vy <= 0 && prevY >= floorY - maxSnapUp;
+    if (state.y <= 0 || (canLandOnFloor && state.y <= floorY)) {
+      state.y = Math.max(0, floorY);
       state.vy = 0;
       state.grounded = true;
     } else {
       state.grounded = false;
     }
 
-    resolveHorizontal(state, crouched, radius, prone);
+    // Auto Step-Up: when grounded and moving (forward/back or strafe), snap over small ledges ≤ 0.44 m.
+    if (state.grounded && (isMoving || moveForward !== 0)) {
+      const stepFloor = getSupportFloorY(state.x, state.z, state.y + 0.44);
+      if (stepFloor > state.y && stepFloor <= state.y + 0.44) {
+        state.y = stepFloor;
+      }
+    }
+
+    const inAir = !state.grounded;
+    resolveHorizontal(state, crouched, radius, prone, inAir && (airCrouched || crouched), state.grounded);
   }
 
   /**

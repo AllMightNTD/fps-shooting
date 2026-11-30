@@ -1053,12 +1053,19 @@
         grid-template-rows: auto 1fr;
         place-items: stretch;
         padding: 0;
-        background: linear-gradient(
-          90deg,
-          rgba(5, 10, 16, 0.14) 0%,
-          rgba(5, 10, 16, 0.24) 36%,
-          rgba(6, 12, 18, 0.68) 100%
-        );
+        background:
+          radial-gradient(
+            circle at 21% 46%,
+            rgba(7, 12, 18, 0.02) 0%,
+            rgba(5, 10, 16, 0.36) 54%,
+            rgba(4, 8, 14, 0.80) 100%
+          ),
+          linear-gradient(
+            90deg,
+            rgba(5, 10, 16, 0.16) 0%,
+            rgba(5, 10, 16, 0.24) 36%,
+            rgba(6, 12, 18, 0.72) 100%
+          );
       }
       .roomTopBar {
         display: flex;
@@ -1296,12 +1303,15 @@
       }
       .teamBox.teamBlueBox {
         border-top: 3px solid #2f80ff;
+        box-shadow: inset 0 18px 26px -18px rgba(47, 128, 255, 0.36);
       }
       .teamBox.teamRedBox {
         border-top: 3px solid #ff4d2e;
+        box-shadow: inset 0 18px 26px -18px rgba(255, 77, 46, 0.36);
       }
       .teamBox.teamFfaBox {
         border-top: 3px solid var(--amber);
+        box-shadow: inset 0 18px 26px -18px rgba(240, 180, 41, 0.30);
       }
       .teamBox h3 {
         margin: 0 0 7px;
@@ -1373,6 +1383,22 @@
         background: rgba(240, 180, 41, 0.16);
         border-color: rgba(240, 180, 41, 0.45);
         color: #fcd34d;
+      }
+      .rosterCharAvatar {
+        width: 22px;
+        height: 22px;
+        border-radius: 2px;
+        object-fit: cover;
+        object-position: top center;
+        border: 1px solid rgba(148, 163, 184, 0.45);
+        background: #0d1520;
+        flex-shrink: 0;
+      }
+      .rosterCharAvatar.char-female {
+        border-color: rgba(240, 180, 41, 0.55);
+      }
+      .rosterRow.isMe .rosterCharAvatar {
+        border-color: rgba(240, 180, 41, 0.72);
       }
       .rosterActions {
         display: flex;
@@ -1454,10 +1480,14 @@
         font-weight: 800;
         letter-spacing: 1.2px;
         text-transform: uppercase;
-        background: linear-gradient(180deg, #f39a1f, #d97208);
+        background:
+          radial-gradient(circle at 50% 28%, rgba(255, 224, 150, 0.38) 0%, rgba(255, 224, 150, 0) 64%),
+          linear-gradient(180deg, #f59e1c, #d46b06);
         color: #140c02;
-        border: 1px solid #ffd06b;
-        box-shadow: 0 8px 24px rgba(240, 150, 30, 0.35);
+        border: 1px solid #ffd479;
+        box-shadow:
+          0 0 28px rgba(240, 150, 30, 0.44),
+          inset 0 1px 0 rgba(255, 240, 200, 0.55);
       }
       .roomPrimaryBtn.sec {
         background: rgba(34, 52, 70, 0.9);
@@ -4216,7 +4246,7 @@
         loadingBarFill.style.width = `${pct.toFixed(1)}%`;
       }
 
-      function syncRoom3dPreview() {
+      function syncRoom3dPreview(overrideCharId = null) {
         if (!game || typeof game.setRoomPreviewState !== "function") return;
         if (screenRoom.style.display !== "grid") {
           game.setRoomPreviewState({ active: false });
@@ -4228,7 +4258,7 @@
             ? curRoom.players.find((p) => p.id === net.playerId)
             : null;
         const charId = normalizeCharacterId(
-          (me && me.characterId) || selectedCharacterId,
+          overrideCharId || (me && me.characterId) || selectedCharacterId,
         );
         const mapId = (curRoom && curRoom.map) || "military";
         game.setRoomPreviewState({
@@ -4342,16 +4372,24 @@
         defeatScreen.hideImmediate();
         lobbyMusic.setInMatch(true);
         const safeMap = botCfg && botCfg.mapId ? botCfg.mapId : "military";
+        const resolvedBotCfg = {
+          ...(botCfg || {}),
+          characterId:
+            botCfg && botCfg.characterId ? botCfg.characterId : getCharacterId(),
+        };
+        if (game && typeof game.setLocalCharacter === "function") {
+          game.setLocalCharacter(resolvedBotCfg.characterId);
+        }
         if (game.isMapCached(safeMap)) {
           showScreen("none");
-          game.startBotMatch(botCfg);
+          game.startBotMatch(resolvedBotCfg);
           return;
         }
         game
           .prepareMap(safeMap, { showOverlay: true })
           .then(() => {
             showScreen("none");
-            game.startBotMatch(botCfg);
+            game.startBotMatch(resolvedBotCfg);
           })
           .catch((err) => {
             console.error("Failed to prepare bot map:", err);
@@ -4364,6 +4402,9 @@
       function selectCharacter(nextId, { syncServer = true } = {}) {
         const safe = persistCharacterId(nextId);
         selectedCharacterId = safe;
+        if (game && typeof game.setLocalCharacter === "function") {
+          game.setLocalCharacter(safe);
+        }
         if (lobby && lobby.syncCharacterUI) lobby.syncCharacterUI(safe);
         if (roomCtrl && roomCtrl.setSelectedCharacter) {
           roomCtrl.setSelectedCharacter(safe);
@@ -4377,7 +4418,7 @@
         ) {
           net.send(MSG.ROOM_CHARACTER, { characterId: safe });
         }
-        syncRoom3dPreview();
+        syncRoom3dPreview(safe);
         return safe;
       }
 
@@ -4480,6 +4521,9 @@
           showScreen("lobby");
         },
       });
+      if (game && typeof game.setLocalCharacter === "function") {
+        game.setLocalCharacter(selectedCharacterId);
+      }
       if (game && game.readyPromise) {
         game.readyPromise.then(() => {
           if (screenRoom.style.display === "grid") syncRoom3dPreview();

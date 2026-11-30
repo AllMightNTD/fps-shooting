@@ -79,6 +79,7 @@ CLIP_EXCLUDE_TOKENS: dict[str, tuple[str, ...]] = {
 
 CYCLIC_CLIPS: tuple[str, ...] = (
     "idle",
+    "showcase_idle",
     "run",
     "crouch",
     "crouch_forward",
@@ -1033,6 +1034,231 @@ def _build_tactical_crouch_idle_from_walk(
     return out_act
 
 
+def _two_bone_elbow_world(arm_pos: Vector, tgt_pos: Vector, pole_dir: Vector, len1: float, len2: float) -> Vector:
+    """Analytical two-bone IK solver returning world-space elbow position."""
+    import math
+
+    to_tgt = tgt_pos - arm_pos
+    max_reach = max(1e-4, (len1 + len2) * 0.985)
+    min_reach = abs(len1 - len2) + 0.02
+    d = max(min_reach, min(max_reach, to_tgt.length))
+    fwd = to_tgt.normalized() if to_tgt.length > 1e-6 else Vector((0.0, 1.0, 0.0))
+
+    # Build pole direction orthogonal to shoulder->wrist axis
+    bend_dir = pole_dir - fwd * pole_dir.dot(fwd)
+    if bend_dir.length_squared < 1e-6:
+        bend_dir = Vector((0.0, 0.0, -1.0)) - fwd * (-fwd.z)
+    bend_dir.normalize()
+
+    cos_a = max(-1.0, min(1.0, (len1 * len1 + d * d - len2 * len2) / (2.0 * len1 * d)))
+    sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
+    return arm_pos + fwd * (len1 * cos_a) + bend_dir * (len1 * sin_a)
+
+
+def _solve_limb_aim_quaternion(
+    bone_rest_arm_r: Matrix,
+    parent_arm_r: Matrix,
+    rest_rel_m: Matrix,
+    target_world_dir: Vector,
+    arm_world_r: Matrix,
+) -> Quaternion:
+    """Solve parent-relative local quaternion aiming a bone's +Y axis along target_world_dir."""
+    bone_world_rest = (arm_world_r @ bone_rest_arm_r).normalized()
+    cur_dir = (bone_world_rest @ Vector((0.0, 1.0, 0.0))).normalized()
+    tgt_dir = target_world_dir.normalized()
+    desired_world = cur_dir.rotation_difference(tgt_dir).to_matrix() @ bone_world_rest
+    desired_arm = arm_world_r.inverted() @ desired_world
+    return ((parent_arm_r @ rest_rel_m).inverted() @ desired_arm).to_quaternion().normalized()
+
+
+def _build_showcase_idle_action(
+    idle_act: bpy.types.Action,
+    armature: bpy.types.Object,
+    scene_fps: int,
+) -> bpy.types.Action:
+    """Build upright heroic low-ready M416 pose (gun diagonally across chest) for both SWAT & Female."""
+    import math
+
+    ordered_bones, rest_rel = _collect_armature_tree(armature)
+
+    # Sample curled finger local rotations from frame-1 of combat idle
+    _assign_action(armature, idle_act)
+    bpy.context.scene.frame_set(int(round(idle_act.frame_range[0])))
+    bpy.context.view_layer.update()
+    finger_quats: dict[str, Quaternion] = {}
+    for pb in armature.pose.bones:
+        low = pb.name.split(":")[-1].lower()
+        if any(tok in low for tok in ("thumb", "index", "middle", "ring", "pinky")):
+            finger_quats[pb.name] = pb.rotation_quaternion.copy()
+
+    # Switch to REST reference to guarantee upright symmetric standing base
+    _assign_action(armature, None)
+    for pb in armature.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+        pb.location = Vector((0.0, 0.0, 0.0))
+    bpy.context.view_layer.update()
+
+    # Identify key bones across 41-bone FSB & 65-bone Female skeletons
+    by_short = {b.name.split(":")[-1].lower(): b.name for b in ordered_bones}
+    hips_n = _resolve_bone_name(armature, HIPS_BONE_CANDIDATES)
+    spine_n = by_short.get("spine")
+    spine1_n = by_short.get("spine1")
+    spine2_n = by_short.get("spine2")
+    neck_n = by_short.get("neck")
+    head_n = _resolve_bone_name(armature, HEAD_BONE_CANDIDATES)
+    l_sh_n = by_short.get("leftshoulder")
+    l_arm_n = by_short.get("leftarm")
+    l_fore_n = by_short.get("leftforearm")
+    l_hand_n = by_short.get("lefthand")
+    r_sh_n = by_short.get("rightshoulder")
+    r_arm_n = by_short.get("rightarm")
+    r_fore_n = by_short.get("rightforearm")
+    r_hand_n = by_short.get("righthand")
+
+    arm_w_r = armature.matrix_world.to_3x3().normalized()
+
+    # Base subtle heroic torso turn (10 deg right shoulder back, chest open to camera) + upright head
+    base_euler: dict[str, tuple[float, float, float]] = {}
+    if hips_n:
+        base_euler[hips_n] = (0.0, -0.10, 0.0)
+    if spine_n:
+        base_euler[spine_n] = (-0.02, -0.05, 0.0)
+    if spine1_n:
+        base_euler[spine1_n] = (-0.02, -0.04, 0.0)
+    if spine2_n:
+        base_euler[spine2_n] = (0.02, 0.0, 0.0)
+    if neck_n:
+        base_euler[neck_n] = (0.01, 0.09, 0.0)
+    if head_n:
+        base_euler[head_n] = (-0.02, 0.10, 0.0)
+    # Subtle shoulder drop from A-pose toward natural standing carry
+    if r_sh_n:
+        base_euler[r_sh_n] = (0.08, 0.0, -0.06)
+    if l_sh_n:
+        base_euler[l_sh_n] = (0.08, 0.0, 0.06)
+
+    for b_name, eul in base_euler.items():
+        if b_name in armature.pose.bones:
+            armature.pose.bones[b_name].rotation_quaternion = Euler(eul, "XYZ").to_quaternion()
+    bpy.context.view_layer.update()
+
+    # World torso chest anchor & diagonal low-ready rifle hand targets (+Y is front toward camera in Blender)
+    sp2_pb = armature.pose.bones[spine2_n] if spine2_n else None
+    chest_origin = (armature.matrix_world @ sp2_pb.head) if sp2_pb else Vector((0.0, 0.0, 1.30))
+    # Buttstock/pistol-grip higher right chest (+X is right arm / viewer left); barrel slopes downward-left (-X / viewer right)
+    rh_target_base = Vector((chest_origin.x + 0.105, chest_origin.y + 0.255, chest_origin.z - 0.055))
+    aim_diag = Vector((-0.78, 0.34, -0.52)).normalized()
+    lh_target_base = rh_target_base + aim_diag * 0.31
+
+    old_act = bpy.data.actions.get("showcase_idle")
+    if old_act:
+        bpy.data.actions.remove(old_act)
+    out_act = bpy.data.actions.new(name="showcase_idle")
+    _assign_action(armature, out_act)
+    total_frames = max(49, int(round(2.4 * scene_fps)) + 1)  # 73 frames @ 30 FPS
+
+    # Record torso rest-relative matrices in the static standing pose
+    static_quats = {pb.name: pb.rotation_quaternion.copy() for pb in armature.pose.bones}
+    first_local_q: dict[str, Quaternion] = {}
+    prev_local_q: dict[str, Quaternion] = {}
+
+    for idx in range(total_frames):
+        f = idx + 1
+        phase = (idx / float(max(1, total_frames - 1))) * math.pi * 2.0
+        breath = math.sin(phase)
+
+        # Apply base pose + breathing micro-motion cleanly on torso
+        for pb in armature.pose.bones:
+            pb.rotation_mode = "QUATERNION"
+            q = static_quats.get(pb.name, Quaternion((1.0, 0.0, 0.0, 0.0))).copy()
+            if pb.name in finger_quats:
+                q = finger_quats[pb.name].copy()
+            if pb.name == spine2_n:
+                q = (q @ Euler((breath * 0.014, 0.0, 0.0), "XYZ").to_quaternion()).normalized()
+            elif pb.name == head_n:
+                q = (q @ Euler((-breath * 0.011, 0.0, 0.0), "XYZ").to_quaternion()).normalized()
+            pb.rotation_quaternion = q
+        bpy.context.view_layer.update()
+
+        rh_tgt = rh_target_base + Vector((0.0, 0.003 * breath, 0.005 * breath))
+        lh_tgt = lh_target_base + Vector((0.0, 0.003 * breath, 0.004 * breath))
+
+        # Solve Right & Left arm chains analytically toward low-ready targets
+        for arm_n, fore_n, hand_n, tgt, pole_vec in (
+            (r_arm_n, r_fore_n, r_hand_n, rh_tgt, Vector((0.85, -0.25, -0.45))),
+            (l_arm_n, l_fore_n, l_hand_n, lh_tgt, Vector((-0.85, -0.15, -0.50))),
+        ):
+            if not (arm_n and fore_n and arm_n in armature.pose.bones and fore_n in armature.pose.bones):
+                continue
+            p_arm = armature.pose.bones[arm_n]
+            p_fore = armature.pose.bones[fore_n]
+            arm_head_w = armature.matrix_world @ p_arm.head
+            arm_tail_w = armature.matrix_world @ p_arm.tail
+            fore_head_rest_w = armature.matrix_world @ p_fore.head
+            fore_tail_rest_w = armature.matrix_world @ p_fore.tail
+            len1 = max(0.05, (arm_tail_w - arm_head_w).length)
+            len2 = max(0.05, (fore_tail_rest_w - fore_head_rest_w).length)
+            elbow_w = _two_bone_elbow_world(arm_head_w, tgt, pole_vec, len1, len2)
+
+            parent_pb = p_arm.parent
+            p_arm_space_r = parent_pb.matrix.to_3x3().normalized() if parent_pb else Matrix.Identity(3)
+            p_arm.rotation_quaternion = _solve_limb_aim_quaternion(
+                p_arm_space_r @ rest_rel[arm_n], p_arm_space_r, rest_rel[arm_n], elbow_w - arm_head_w, arm_w_r
+            )
+            bpy.context.view_layer.update()
+
+            fore_head_w = armature.matrix_world @ p_fore.head
+            f_dir = (tgt - fore_head_w).normalized()
+            f_parent_r = p_arm.matrix.to_3x3().normalized()
+            p_fore.rotation_quaternion = _solve_limb_aim_quaternion(
+                f_parent_r @ rest_rel[fore_n], f_parent_r, rest_rel[fore_n], f_dir, arm_w_r
+            )
+            bpy.context.view_layer.update()
+
+            if hand_n and hand_n in armature.pose.bones:
+                p_hand = armature.pose.bones[hand_n]
+                h_parent_r = p_fore.matrix.to_3x3().normalized()
+                tgt_hand_dir = aim_diag if hand_n == r_hand_n else (-aim_diag * 0.35 + f_dir * 0.65)
+                p_hand.rotation_quaternion = _solve_limb_aim_quaternion(
+                    h_parent_r @ rest_rel[hand_n], h_parent_r, rest_rel[hand_n], tgt_hand_dir, arm_w_r
+                )
+                bpy.context.view_layer.update()
+
+        # Keyframe every bone cleanly with quaternion sign continuity for seamless NLA loop
+        for pb in armature.pose.bones:
+            q_out = pb.rotation_quaternion.normalized()
+            pq = prev_local_q.get(pb.name)
+            if pq is not None and q_out.dot(pq) < 0.0:
+                q_out = -q_out
+            prev_local_q[pb.name] = q_out.copy()
+            if idx == 0:
+                first_local_q[pb.name] = q_out.copy()
+            pb.rotation_quaternion = q_out
+            pb.keyframe_insert(data_path="rotation_quaternion", frame=f)
+
+            if pb.name == hips_n:
+                pb.location = Vector((0.0, 0.0, breath * 0.004))
+                pb.keyframe_insert(data_path="location", frame=f)
+
+    # Close loop frame strictly
+    last_f = total_frames
+    for b_name, q0 in first_local_q.items():
+        q_close = q0.copy()
+        pq = prev_local_q.get(b_name)
+        if pq is not None and q_close.dot(pq) < 0.0:
+            q_close = -q_close
+        pb = armature.pose.bones[b_name]
+        pb.rotation_quaternion = q_close
+        pb.keyframe_insert(data_path="rotation_quaternion", frame=last_f)
+    if hips_n and hips_n in armature.pose.bones:
+        armature.pose.bones[hips_n].location = Vector((0.0, 0.0, 0.0))
+        armature.pose.bones[hips_n].keyframe_insert(data_path="location", frame=last_f)
+
+    _assign_action(armature, None)
+    return out_act
+
+
 def _write_bundle_js(glb_path: Path, bundle_path: Path, bundle_key: str = "soldier") -> None:
     if not re.fullmatch(r"[a-zA-Z0-9_]+", bundle_key):
         raise ValueError(f"Unsafe bundle key: {bundle_key!r}")
@@ -1178,6 +1404,13 @@ def main() -> int:
             built_map["crouch"], idle_sp2_q, idle_arm_rel, armature, blend_weight=0.80, cyclic=True
         )
         print("[OK] Stabilized fallback 'crouch' rifle hold from 'idle'")
+
+    # Bake showcase_idle low-ready chest-carry pose for Waiting Room 3D showcase
+    if "idle" in built_map:
+        showcase_act = _build_showcase_idle_action(built_map["idle"], armature, args.fps)
+        built_actions.append(showcase_act)
+        built_map["showcase_idle"] = showcase_act
+        print(f"[OK] Built 'showcase_idle' low-ready showcase clip ({int(showcase_act.frame_range[1])} frames)")
 
     if not built_actions:
         raise RuntimeError(f"No animation clips found in {args.anims_dir} (need idle/run/crouch/jump)")

@@ -31,16 +31,24 @@ export const UNIFORM_IFF_PRESETS = Object.freeze({
     label: "Hải Quân Lạnh (Đồng đội)",
     hex: "#1F4E7E",
     clothRgbSrgb: Object.freeze([0.122, 0.306, 0.494]),
-    strength: 0.96,
-    lumaGain: 0.96,
+    strength: 0.24,
+    lumaGain: 1.02,
   }),
   enemy: Object.freeze({
     id: "enemy",
     label: "Xám Thép Đô Thị (Địch)",
     hex: "#4E5A68",
     clothRgbSrgb: Object.freeze([0.306, 0.353, 0.408]),
-    strength: 0.96,
-    lumaGain: 0.94,
+    strength: 0.14,
+    lumaGain: 1.0,
+  }),
+  showcase: Object.freeze({
+    id: "showcase",
+    label: "Chân Dung Sảnh (Không phủ màu)",
+    hex: "#FFFFFF",
+    clothRgbSrgb: Object.freeze([1.0, 1.0, 1.0]),
+    strength: 0.0,
+    lumaGain: 1.0,
   }),
 });
 
@@ -166,12 +174,18 @@ export function computeIffUniformValues({
   mapId = "military",
   characterId = "swat",
 } = {}) {
-  const isAlly = relation === "ally";
+  const normRelation = relation === "ally" ? "ally" : relation === "showcase" ? "showcase" : "enemy";
+  const isAlly = normRelation === "ally";
+  const isShowcase = normRelation === "showcase";
   const colorPreset = getEnemyHighlightPreset(enemyColor);
   const rimPreset = getEnemyRimPreset(rimStrength);
-  const clothPreset = isAlly ? UNIFORM_IFF_PRESETS.ally : UNIFORM_IFF_PRESETS.enemy;
+  const clothPreset = isShowcase
+    ? UNIFORM_IFF_PRESETS.showcase
+    : isAlly
+      ? UNIFORM_IFF_PRESETS.ally
+      : UNIFORM_IFF_PRESETS.enemy;
   const charMeta = getCharacterMeta(characterId);
-  const allowClothRecolor = Boolean(charMeta && charMeta.clothRecolor);
+  const allowClothRecolor = !isShowcase && Boolean(charMeta && charMeta.clothRecolor);
   const isHarbor = mapId === "harbor";
   const [sr, sg, sb] = colorPreset.rimRgbSrgb;
   const [cr, cg, cb] = clothPreset.clothRgbSrgb;
@@ -183,24 +197,26 @@ export function computeIffUniformValues({
   const clothRgb = [toMapLinear(cr), toMapLinear(cg), toMapLinear(cb)];
 
   const mapGain = isHarbor ? 0.88 : 1.08;
-  const intensity = isAlly ? 0 : rimPreset.intensity;
-  const heroFillLift = isHarbor ? 0.145 : 0.105;
-  const fogAtten = isHarbor ? 0.46 : 0.42;
-  const coolRimStrength = isAlly
-    ? isHarbor
-      ? 0.22
-      : 0.18
-    : intensity > 0
+  const intensity = isAlly || isShowcase ? 0 : rimPreset.intensity;
+  const heroFillLift = isShowcase ? 0.06 : isHarbor ? 0.145 : 0.105;
+  const fogAtten = isShowcase ? 0.10 : isHarbor ? 0.46 : 0.42;
+  const coolRimStrength = isShowcase
+    ? 0.34
+    : isAlly
       ? isHarbor
-        ? 0.14
-        : 0.12
-      : isHarbor
-        ? 0.20
-        : 0.18;
+        ? 0.22
+        : 0.18
+      : intensity > 0
+        ? isHarbor
+          ? 0.14
+          : 0.12
+        : isHarbor
+          ? 0.20
+          : 0.18;
   const clothLumaGain = clothPreset.lumaGain * (isHarbor ? 1.12 : 1.0);
 
   return {
-    relation: isAlly ? "ally" : "enemy",
+    relation: normRelation,
     clothPreset,
     colorPreset,
     rimPreset,
@@ -408,16 +424,12 @@ if (uIffClothTint.w > 0.001) {
   float iffMx = max(iffSrgb.r, max(iffSrgb.g, iffSrgb.b));
   float iffMn = min(iffSrgb.r, min(iffSrgb.g, iffSrgb.b));
   float iffSat = (iffMx - iffMn) / max(iffMx, 0.001);
-  // Isolate khaki/olive cloth while preserving black armor/boots/gloves, vivid yellow LOB & flag patches
-  float iffDarkG = smoothstep(0.21, 0.30, iffMx);
-  float iffSatLo = smoothstep(0.12, 0.24, iffSat);
-  float iffWarmG = smoothstep(0.015, 0.055, iffSrgb.r - iffSrgb.b) * smoothstep(0.010, 0.045, iffSrgb.g - iffSrgb.b);
-  float iffNotRed = 1.0 - smoothstep(0.075, 0.145, iffSrgb.r - iffSrgb.g);
-  float iffNotVivid = 1.0 - smoothstep(0.46, 0.58, iffSat);
-  float iffClothMask = iffDarkG * iffSatLo * iffWarmG * iffNotRed * iffNotVivid * uIffClothTint.w;
-  float iffSrcLuma = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.001);
-  float iffShade = clamp(iffSrcLuma / 0.085, 0.24, 1.42) * uIffHeroParams.w;
-  diffuseColor.rgb = mix(diffuseColor.rgb, uIffClothTint.rgb * iffShade, iffClothMask);
+  // Isolate mid-tone urban digital camo cloth while keeping matte charcoal armor dark and vivid patches crisp
+  float iffNotBlack = smoothstep(0.20, 0.29, iffMx);
+  float iffNotVivid = 1.0 - smoothstep(0.26, 0.40, iffSat);
+  float iffClothMask = iffNotBlack * iffNotVivid * uIffClothTint.w;
+  vec3 iffTintedCamo = diffuseColor.rgb * mix(vec3(1.0), uIffClothTint.rgb * 2.15, 0.65) * uIffHeroParams.w;
+  diffuseColor.rgb = mix(diffuseColor.rgb, iffTintedCamo, iffClothMask);
 }
 `;
 

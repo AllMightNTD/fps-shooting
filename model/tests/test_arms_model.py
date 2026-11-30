@@ -356,17 +356,15 @@ class TestFPSArmsBuildPipeline(unittest.TestCase):
         def slc(u0: float, u1: float, v0: float, v1: float) -> tuple[slice, slice]:
             return (slice(int(v0 * sz), int(v1 * sz)), slice(int(u0 * sz), int(u1 * sz)))
 
-        # Assert Sleeve: dark olive green + fold roughness contrast
+        # Assert SWAT Sleeve: matte dark charcoal + urban camo (non-green) & fold roughness contrast
         sl_y, sl_x = slc(0.20, 0.48, 0.65, 0.90)
         sl_rgb = diff[sl_y, sl_x]
         sl_mr = mr[sl_y, sl_x]
-        self.assertGreater(float(sl_rgb[..., 1].mean()), float(sl_rgb[..., 0].mean()))
-        self.assertGreater(float(sl_rgb[..., 1].mean()), float(sl_rgb[..., 2].mean()))
-        self.assertGreaterEqual(float(sl_rgb[..., 0].mean()), 25.0)
-        self.assertLessEqual(float(sl_rgb[..., 0].mean()), 75.0)
-        self.assertGreaterEqual(float(np.percentile(sl_mr[..., 1], 90) - np.percentile(sl_mr[..., 1], 10)), 45.0)
+        self.assertLess(float(sl_rgb.mean()), 82.0)
+        self.assertLessEqual(float(abs(sl_rgb[..., 1].mean() - sl_rgb[..., 0].mean())), 10.0)
+        self.assertGreaterEqual(float(np.percentile(sl_mr[..., 1], 90) - np.percentile(sl_mr[..., 1], 10)), 28.0)
 
-        # Assert Wrist Cuff: distinctly darker than sleeve
+        # Assert Wrist Cuff: distinctly darker charcoal than sleeve
         cf_y, cf_x = slc(0.58, 0.63, 0.72, 0.88)
         self.assertLess(float(diff[cf_y, cf_x].mean()), float(sl_rgb.mean()) * 0.85)
 
@@ -390,6 +388,41 @@ class TestFPSArmsBuildPipeline(unittest.TestCase):
         self.assertLessEqual(int(occ.min()), 110)
         self.assertLessEqual(float(np.percentile(occ, 5)), 135.0)
         self.assertGreaterEqual(float(occ.mean()), 175.0)
+
+    def test_fps_arms_female_variant_generates_bare_forearm_and_black_wrist_wrap(self) -> None:
+        # Arrange
+        from model.characters.fps_arms import build_fps_arms_variant_textures
+
+        sz = 256
+        # Act
+        packs = build_fps_arms_variant_textures(variant="female", texture_size=sz)
+        diff = np.asarray(Image.open(io.BytesIO(packs["albedo"])), dtype=np.float32)
+        mr = np.asarray(Image.open(io.BytesIO(packs["mr"])), dtype=np.float32)
+        nrm = np.asarray(Image.open(io.BytesIO(packs["normal"])), dtype=np.float32)
+
+        def slc(u0: float, u1: float, v0: float, v1: float) -> tuple[slice, slice]:
+            return (slice(int(v0 * sz), int(v1 * sz)), slice(int(u0 * sz), int(u1 * sz)))
+
+        # Assert bare female forearm skin (u < 0.50 in sleeve UV zone)
+        fa_y, fa_x = slc(0.18, 0.46, 0.65, 0.88)
+        fa_rgb = diff[fa_y, fa_x]
+        self.assertGreater(float(fa_rgb[..., 0].mean()), float(fa_rgb[..., 1].mean()) + 12.0)
+        self.assertGreater(float(fa_rgb[..., 1].mean()), float(fa_rgb[..., 2].mean()) + 5.0)
+        self.assertGreaterEqual(float(fa_rgb[..., 0].mean()), 115.0)
+        self.assertEqual(int(mr[fa_y, fa_x, 2].max()), 0)
+        self.assertGreater(float(nrm[fa_y, fa_x, 2].mean()), 230.0)
+
+        # Assert black tactical wrist band (cuff region)
+        cf_y, cf_x = slc(0.58, 0.63, 0.72, 0.88)
+        self.assertLess(float(diff[cf_y, cf_x].mean()), 50.0)
+
+        # Assert sleek dark tactical fingerless glove
+        gl_y, gl_x = slc(0.15, 0.45, 0.15, 0.38)
+        self.assertLess(float(diff[gl_y, gl_x].mean()), 72.0)
+
+        # Unhappy path: invalid variant raises ValueError
+        with self.assertRaises(ValueError):
+            build_fps_arms_variant_textures(variant="robot", texture_size=128)
 
 
 if __name__ == "__main__":

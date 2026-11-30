@@ -122,43 +122,54 @@ export function createSceneManager({
     grp.name = "room_character_showcase";
     grp.visible = false;
 
-    const baseGeo = new THREE.CylinderGeometry(0.74, 0.86, 0.045, 40);
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: 0x101924,
-      roughness: 0.42,
-      metalness: 0.72,
+    // Grounded contact shadow + rich golden-amber hologram rings flush on floor (no white-out additive clipping)
+    const shadowGeo = new THREE.CircleGeometry(0.66, 40);
+    shadowGeo.rotateX(-Math.PI * 0.5);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x05080e,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
     });
-    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-    baseMesh.position.y = 0.022;
-    baseMesh.receiveShadow = true;
+    const shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
+    shadowDisc.position.y = 0.004;
 
-    const outerGeo = new THREE.RingGeometry(0.66, 0.74, 48);
+    const glowGeo = new THREE.CircleGeometry(0.71, 48);
+    glowGeo.rotateX(-Math.PI * 0.5);
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0xc27808,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    });
+    const glowDisc = new THREE.Mesh(glowGeo, glowMat);
+    glowDisc.position.y = 0.006;
+
+    const outerGeo = new THREE.RingGeometry(0.685, 0.728, 56);
     outerGeo.rotateX(-Math.PI * 0.5);
     const outerMat = new THREE.MeshBasicMaterial({
-      color: 0x38b6ff,
+      color: 0xd9900e,
       transparent: true,
-      opacity: 0.82,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.90,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
     const outerRing = new THREE.Mesh(outerGeo, outerMat);
-    outerRing.position.y = 0.048;
+    outerRing.position.y = 0.009;
 
-    const innerGeo = new THREE.RingGeometry(0.46, 0.50, 40, 1, 0, Math.PI * 1.45);
+    const innerGeo = new THREE.RingGeometry(0.495, 0.530, 48, 1, 0, Math.PI * 1.45);
     innerGeo.rotateX(-Math.PI * 0.5);
     const innerMat = new THREE.MeshBasicMaterial({
-      color: 0xf0b429,
+      color: 0xffb82e,
       transparent: true,
-      opacity: 0.78,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.96,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
     const innerRing = new THREE.Mesh(innerGeo, innerMat);
-    innerRing.position.y = 0.052;
+    innerRing.position.y = 0.012;
 
-    grp.add(baseMesh, outerRing, innerRing);
+    grp.add(shadowDisc, glowDisc, outerRing, innerRing);
     S.add(grp);
     roomShowcaseState.group = grp;
     roomShowcaseState.outerRing = outerRing;
@@ -220,7 +231,9 @@ export function createSceneManager({
     grp.visible = true;
 
     const charChanged =
-      !roomShowcaseState.avatar || roomShowcaseState.characterId !== nextChar;
+      !roomShowcaseState.avatar ||
+      roomShowcaseState.characterId !== nextChar ||
+      Boolean(roomShowcaseState.avatar.rig && roomShowcaseState.avatar.rig.isFallback);
     roomShowcaseState.characterId = nextChar;
     if (charChanged && typeof remoteMgr.createShowcaseAvatar === "function") {
       clearRoomShowcaseAvatar();
@@ -230,7 +243,7 @@ export function createSceneManager({
       });
     }
     if (roomShowcaseState.avatar) {
-      roomShowcaseState.avatar.container.position.set(0, 0.042, 0);
+      roomShowcaseState.avatar.container.position.set(0, 0.012, 0);
       roomShowcaseState.avatar.container.rotation.y =
         roomShowcaseState.facingYaw + roomShowcaseState.yawOffset;
       if (typeof remoteMgr.stepShowcaseAvatar === "function") {

@@ -92,7 +92,6 @@ export function buildRoomRosterSlots({ players = [], maxPlayers = 10, isTdm = tr
       ffaSlots: [],
     };
   }
-
   const ffaCount = Math.max(safePlayers.length, clampedMax);
   return {
     isTdm: false,
@@ -104,4 +103,75 @@ export function buildRoomRosterSlots({ players = [], maxPlayers = 10, isTdm = tr
     teamBSlots: [],
     ffaSlots: buildColumnSlots(safePlayers, ffaCount),
   };
+}
+
+/** Build a single Waiting Room roster row DOM element safely without innerHTML. */
+export function createRosterRowElement({
+  slot,
+  isHostViewer = false,
+  isTdm = true,
+  hostId = "",
+  myId = "",
+  roomState = "WAITING",
+  onKick = null,
+} = {}) {
+  const makeNode = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  if (!slot || slot.empty) {
+    const emptyRow = makeNode("div", "rosterRow isEmpty");
+    emptyRow.append(makeNode("span", "rosterEmptyLabel", "+ TRỐNG"));
+    return emptyRow;
+  }
+
+  const p = slot.player;
+  const row = makeNode("div", "rosterRow");
+  if (p.id === myId) row.classList.add("isMe");
+
+  const left = makeNode("div", "rosterNameCol");
+  const hostBadge = p.id === hostId ? "★ " : "";
+  const meTag = p.id === myId ? " (Bạn)" : "";
+  const discTag = p.connected ? "" : " [Mất kết nối]";
+  const nameEl = makeNode("span", "rosterPlayerName", `${hostBadge}${p.name}${meTag}${discTag}`);
+  if (!p.connected) nameEl.style.opacity = "0.55";
+
+  const cid = normalizeCharacterId(slot.characterId);
+  const charMeta = CHARACTER_META[cid] || CHARACTER_META.swat;
+  const charTag = makeNode("span", `rosterCharTag char-${cid}`, formatCharacterTag(cid));
+  left.append(nameEl, charTag);
+
+  const right = makeNode("div", "rosterActions");
+  if (charMeta && typeof charMeta.avatarPath === "string" && charMeta.avatarPath.startsWith("/assets/")) {
+    const avatar = document.createElement("img");
+    avatar.className = `rosterCharAvatar char-${cid}`;
+    avatar.src = charMeta.avatarPath;
+    avatar.alt = charMeta.callsign || formatCharacterTag(cid);
+    avatar.width = 22;
+    avatar.height = 22;
+    avatar.loading = "lazy";
+    avatar.decoding = "async";
+    right.append(avatar);
+  }
+  if (p.id === hostId) {
+    right.append(makeNode("span", "badgeHost", "Chủ phòng"));
+  } else {
+    const rBadge = makeNode("span", p.ready ? "badgeReady" : "badgeWait", p.ready ? "✓ Sẵn sàng" : "Chờ");
+    right.append(rBadge);
+  }
+
+  if (isHostViewer && p.id !== myId && roomState === "WAITING" && typeof onKick === "function") {
+    const kickBtn = makeNode("button", "btnKick", "Kick");
+    kickBtn.type = "button";
+    kickBtn.onclick = () => onKick(p.id);
+    right.append(kickBtn);
+  }
+
+  if (isTdm && p.team === "A") row.classList.add("teamA");
+  if (isTdm && p.team === "B") row.classList.add("teamB");
+
+  row.append(left, right);
+  return row;
 }

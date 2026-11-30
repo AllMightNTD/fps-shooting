@@ -594,11 +594,11 @@ test("remote_players manager enforces 3B (blue LED only on Allies, clean rimmed 
   }
 });
 
-test("computeIffUniformValues disables cloth tinting on female operator while preserving Fresnel enemy rim", () => {
+test("computeIffUniformValues preserves tactical urban camo (1A) on swat while keeping female skin clean and Fresnel active", () => {
   const swatAlly = computeIffUniformValues({ relation: "ally", characterId: "swat", mapId: "military" });
   const swatEnemy = computeIffUniformValues({ relation: "enemy", characterId: "swat", enemyColor: "red", rimStrength: "strong", mapId: "military" });
-  assert.ok(swatAlly.clothStrength > 0.9);
-  assert.ok(swatEnemy.clothStrength > 0.9);
+  assert.ok(swatAlly.clothStrength > 0.05 && swatAlly.clothStrength <= 0.35, `Expected subtle 1A ally camo tint <=0.35, got ${swatAlly.clothStrength}`);
+  assert.ok(swatEnemy.clothStrength > 0.05 && swatEnemy.clothStrength <= 0.35, `Expected subtle 1A enemy camo tint <=0.35, got ${swatEnemy.clothStrength}`);
 
   const femAlly = computeIffUniformValues({ relation: "ally", characterId: "female", mapId: "military" });
   const femEnemy = computeIffUniformValues({ relation: "enemy", characterId: "female", enemyColor: "red", rimStrength: "strong", mapId: "military" });
@@ -606,4 +606,15 @@ test("computeIffUniformValues disables cloth tinting on female operator while pr
   assert.equal(femEnemy.clothStrength, 0);
   assert.ok(femEnemy.intensity > 0.5, "Enemy Fresnel rim must stay active on female operator");
   assert.equal(femAlly.intensity, 0);
+});
+
+test("computeIffUniformValues supports relation 'showcase' with zero cloth wash, crisp rim, and minimal distance fog", () => {
+  for (const cid of ["swat", "female"]) {
+    const sc = computeIffUniformValues({ relation: "showcase", characterId: cid, mapId: "military" });
+    assert.equal(sc.clothStrength, 0);
+    assert.equal(sc.intensity, 0);
+    assert.ok(sc.fogAtten <= 0.15, `Expected low showcase fogAtten <=0.15, got ${sc.fogAtten}`);
+    assert.ok(sc.heroFillLift >= 0.04, `Expected heroFillLift >=0.04, got ${sc.heroFillLift}`);
+    assert.ok(sc.coolRimStrength >= 0.3, `Expected coolRimStrength >=0.3, got ${sc.coolRimStrength}`);
+  }
 });

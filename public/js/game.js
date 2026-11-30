@@ -75,7 +75,7 @@ import {
 } from "/js/harbor_map.js";
 import { createAudioEngine } from "/js/audio_engine.js";
 import { createAssetLoader } from "/js/asset_loader.js";
-import { loadPersistedCharacterId } from "/js/character_catalog.js";
+import { loadPersistedCharacterId, normalizeCharacterId } from "/js/character_catalog.js";
 import { createRemotePlayersManager } from "/js/remote_players.js";
 import { createViewmodelAnimator } from "/js/viewmodel_anim.js";
 import { createSceneManager } from "/js/scene_manager.js";
@@ -482,7 +482,7 @@ export function createGameEngine({
         mapId: sceneMgr ? sceneMgr.getActiveMapId() : "military",
       };
     },
-    getInitialAnisotropy: () => Math.min(8, initialQuality.preset.maxAnisotropy || maxAniso),
+    getInitialAnisotropy: () => Math.min(16, initialQuality.preset.maxAnisotropy || maxAniso),
     onWeaponsUpgraded: () => remoteMgr.upgradeRemoteWeapons(),
     onSoldiersUpgraded: () => remoteMgr.upgradeRemoteSoldiers(),
     onGunAnimZero: () => vmAnim.gunAnim(0, 0),
@@ -791,12 +791,25 @@ export function createGameEngine({
   }
 
   // ---------- Networking Sync Hooks ----------
+  let localCharacterId = loadPersistedCharacterId();
+  function setLocalCharacter(characterId) {
+    const cid = normalizeCharacterId(characterId);
+    localCharacterId = cid;
+    void assetLoader.applyFpsArmsCharacter(cid);
+    return cid;
+  }
+
   const rosterNames = new Map();
   function syncRoomRoster(room) {
     if (!room || !Array.isArray(room.players)) return;
     rosterNames.clear();
     for (const rp of room.players) {
-      if (rp && rp.id) rosterNames.set(rp.id, rp.name || rp.id);
+      if (rp && rp.id) {
+        rosterNames.set(rp.id, rp.name || rp.id);
+        if (rp.id === net.playerId && rp.characterId) {
+          setLocalCharacter(rp.characterId);
+        }
+      }
     }
   }
 
@@ -831,6 +844,9 @@ export function createGameEngine({
         meInvuln = p.invulnerable;
         respawnMs = p.respawnMs;
         hp = p.hp;
+        if (p.characterId && p.characterId !== localCharacterId) {
+          setLocalCharacter(p.characterId);
+        }
         const shouldSnapToSpawn = p.alive && (awaitingInitialSpawnSnap || !wasAlive);
         if (p.alive) awaitingInitialSpawnSnap = false;
         if (shouldSnapToSpawn) {
@@ -868,7 +884,6 @@ export function createGameEngine({
         mv: p.mv || 0,
         flags: p.flags || 0,
         weaponId: p.weaponId || "m416",
-        characterId: p.characterId || "swat",
         characterId: nextChar,
         reloading: Boolean(p.reloading),
         hp: p.hp,
@@ -1236,7 +1251,7 @@ export function createGameEngine({
       (grounded || nowMs <= lastGroundedAt + COYOTE_TIME_MS) &&
       nowMs >= nextJumpAllowedAt
     ) {
-      vy = 7.5;
+      vy = 7.7; // was 7.5 — now clears wood_crate (1.20m) with normal jump; truck bed (1.56m) needs Crouch-Jump
       grounded = false;
       jumpBufferedUntil = 0;
       nextJumpAllowedAt = nowMs + JUMP_COOLDOWN_MS;
@@ -1265,9 +1280,13 @@ export function createGameEngine({
         mState,
         {
           moveForward: f,
+          isMoving: hasMove,
           jumpHeld: activeInput && !chatOpen && input.isDown("jump"),
           crouched,
           prone,
+          // Crouch-Jump tuck: when airborne and holding crouch, raise foot clearance so
+          // the player can clear truck_hood (1.38m), truck_bed (1.56m), and warehouse_sill windows.
+          airCrouched: !grounded && crouched,
           radius: PLAYER_RADIUS,
         },
         dtFixed,
@@ -1318,6 +1337,7 @@ export function createGameEngine({
           const militaryData = sceneMgr.getMilitaryData();
           let surface = "concrete";
           if (onLadder || P.y > 2.5) surface = "metal";
+          else if (P.y > 0.1 && sceneMgr.getActiveMapId() !== "harbor") surface = "metal"; // standing on a prop
           else if (sceneMgr.getActiveMapId() === "harbor") surface = "puddle";
           else if (militaryData && militaryData.samplePuddle && militaryData.samplePuddle(P.x, P.z) > 0.35) {
             surface = "puddle";
@@ -1769,12 +1789,15 @@ export function createGameEngine({
       "Bạn",
       16,
     );
+    const botCharId = setLocalCharacter(
+      botConfig && botConfig.characterId ? botConfig.characterId : localCharacterId || loadPersistedCharacterId(),
+    );
     activeBotMatch = createBotMatchController({
       arena,
       config: {
         ...botConfig,
         mapId: targetMap,
-        characterId: botConfig && botConfig.characterId ? botConfig.characterId : loadPersistedCharacterId(),
+        characterId: botCharId,
       },
       weaponsApi: {
         BASE_MOVE_SPEED,
@@ -1896,7 +1919,10 @@ export function createGameEngine({
     }, 90);
   }
 
-  function startSolo(mapId = sceneMgr.getActiveMapId() || sceneMgr.getInitialDefaultMap()) {
+  function startSolo(
+    mapId = sceneMgr.getActiveMapId() || sceneMgr.getInitialDefaultMap(),
+    characterId = localCharacterId,
+  ) {
     const targetMap = normalizeMapId(mapId);
     if (!sceneMgr.activateSyncIfCached(targetMap).ok) sceneMgr.ensureMapActive(targetMap);
     initAudio();
@@ -1921,6 +1947,7 @@ export function createGameEngine({
       cam.fov = baseFov;
       cam.updateProjectionMatrix();
     }
+    setLocalCharacter(characterId || localCharacterId || loadPersistedCharacterId());
     combat.setActiveSlot(1);
     combat.setPrevSlot(2);
     combat.resetAllWeapons();
@@ -2017,6 +2044,7 @@ export function createGameEngine({
 
       const modelStage = tracker.subProgress(44, 70, "Đang nạp mô hình vũ khí & nhân vật...");
       await assetLoader.loadAllSharedModelsAsync(modelStage);
+      setLocalCharacter(localCharacterId);
 
       tracker.report(72, "Đang chuẩn bị bộ đệm âm thanh...", "Tạo sẵn buffer tiếng súng & vang môi trường");
       await precomputeAudioBuffersAsync();
@@ -2060,6 +2088,8 @@ export function createGameEngine({
     stopEngine,
     applySnapshot,
     syncRoomRoster,
+    setLocalCharacter,
+    getLocalCharacter: () => localCharacterId,
     shoot: () => combat.shoot(),
     reload: () => combat.reload(),
     switchWeapon: (slot) => combat.switchWeapon(slot),
@@ -2221,7 +2251,9 @@ export function createGameEngine({
       setRoomPreviewState: (opts) => sceneMgr.setRoomPreviewState(opts),
       rotateRoomPreview: (deltaRad) => sceneMgr.rotateRoomPreview(deltaRad),
       getRoomPreviewState: () => sceneMgr.getRoomPreviewState(),
+      getLocalCharacter: () => localCharacterId,
     }),
+    setLocalCharacter,
     setRoomPreviewState: (opts) => sceneMgr.setRoomPreviewState(opts),
     rotateRoomPreview: (deltaRad) => sceneMgr.rotateRoomPreview(deltaRad),
     getRoomPreviewState: () => sceneMgr.getRoomPreviewState(),

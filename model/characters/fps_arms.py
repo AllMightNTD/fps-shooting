@@ -271,6 +271,166 @@ def _height_delta_to_normal_rgb(
     return np.clip((nrm * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
 
 
+_VALID_ARMS_VARIANTS = ("swat", "female")
+
+
+def _validate_arms_variant(variant: str) -> str:
+    if variant not in _VALID_ARMS_VARIANTS:
+        raise ValueError(f"Unsupported fps_arms variant {variant!r}; expected one of {_VALID_ARMS_VARIANTS}")
+    return variant
+
+
+def _urban_digital_camo_pattern(u_grid: np.ndarray, v_grid: np.ndarray) -> np.ndarray:
+    """Generate matte charcoal urban digital camo swatches matched to VANGUARD uniform."""
+    cu = np.floor(u_grid * 38.0).astype(np.int64)
+    cv = np.floor(v_grid * 26.0).astype(np.int64)
+    fu = np.floor(u_grid * 76.0).astype(np.int64)
+    fv = np.floor(v_grid * 52.0).astype(np.int64)
+    h_coarse = ((cu * 73856093) ^ (cv * 19349663) ^ ((cu >> 1) * 83492791)) & 255
+    h_fine = ((fu * 2654435761) ^ (fv * 2246822519)) & 255
+
+    camo_rgb = np.empty((*u_grid.shape, 3), dtype=np.float32)
+    camo_rgb[...] = np.array([40.0, 44.0, 50.0], dtype=np.float32)
+    m_dark = (h_coarse < 68) | ((h_coarse < 105) & (h_fine < 110))
+    camo_rgb[m_dark] = np.array([27.0, 30.0, 35.0], dtype=np.float32)
+    m_mid = (~m_dark) & ((h_coarse > 152) | ((h_coarse > 125) & (h_fine > 158)))
+    camo_rgb[m_mid] = np.array([58.0, 64.0, 72.0], dtype=np.float32)
+    m_light = (h_coarse > 214) & (h_fine > 96)
+    camo_rgb[m_light] = np.array([82.0, 90.0, 100.0], dtype=np.float32)
+    return camo_rgb
+
+
+def _soften_normal_for_bare_skin(norm_out: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Replace heavy sleeve cloth-fold normals with smooth anatomical skin normals."""
+    out = norm_out.copy()
+    flat = np.array([128.0, 128.0, 255.0], dtype=np.float32)
+    blended = out.astype(np.float32) * 0.08 + flat[None, None, :] * 0.92
+    vec = blended * (2.0 / 255.0) - 1.0
+    length = np.linalg.norm(vec, axis=2, keepdims=True)
+    vec = vec / np.maximum(length, 1e-6)
+    out[mask] = np.clip((vec * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)[mask]
+    return out
+
+
+def _paint_arms_sleeve(
+    *,
+    variant: str,
+    size: int,
+    u_grid: np.ndarray,
+    xx: np.ndarray,
+    yy: np.ndarray,
+    orig_diff: np.ndarray,
+    orig_occ: np.ndarray,
+    m_sleeve: np.ndarray,
+    diff_out: np.ndarray,
+    mr_out: np.ndarray,
+    norm_out: np.ndarray,
+    occ_out: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Paint sleeve/forearm + wrist cuff PBR channels for 'swat' or 'female'."""
+    occ_t = np.clip((orig_occ - 220.0) / 34.0, 0.0, 1.0)
+    lum_t = np.clip((orig_diff.mean(axis=2) - 12.0) / 26.0, 0.0, 1.0)
+    crest_t = np.clip(0.62 * occ_t + 0.38 * lum_t, 0.0, 1.0)
+
+    cuff_t = np.clip((u_grid - 0.562) / 0.020, 0.0, 1.0)
+    rib_wave = np.sin((yy / max(1.0, float(size - 1))) * (2.0 * np.pi * 76.0))
+    cuff_seam = m_sleeve & (np.abs(u_grid - 0.568) < 0.0045)
+    stitch_dash = (yy.astype(np.int32) % max(3, round(5.0 * size / 512.0))) < max(2, round(3.0 * size / 512.0))
+    cuff_stitch = cuff_seam & stitch_dash
+
+    if variant == "female":
+        rng = np.random.default_rng(912)
+        pore_noise = rng.normal(0.0, 0.012, (size, size)).astype(np.float32)
+        # Warm athletic bare forearm skin calibrated for FPP viewmodel lighting (matches VALKYRIE skin)
+        female_arm_base = np.array([172.0, 128.0, 108.0], dtype=np.float32)
+        forearm_rgb = female_arm_base[None, None, :] * np.clip(0.92 + 0.06 * crest_t + pore_noise, 0.86, 1.01)[..., None]
+        wrap_base = np.array([22.0, 24.0, 28.0], dtype=np.float32)
+        wrap_rgb = wrap_base[None, None, :] * (0.88 + 0.12 * rib_wave)[..., None] * (0.82 + 0.20 * crest_t)[..., None]
+        sleeve_final_rgb = forearm_rgb * (1.0 - cuff_t[..., None]) + wrap_rgb * cuff_t[..., None]
+        # Soft contact band at wrist strap edge instead of fabric stitch seam on bare skin
+        wrap_lip = m_sleeve & (u_grid >= 0.558) & (u_grid <= 0.568)
+        sleeve_final_rgb[wrap_lip] *= 0.78
+
+        forearm_rough = np.clip(0.66 + 0.04 * (1.0 - crest_t) + pore_noise, 0.60, 0.74)
+        wrap_rough = 0.84 - 0.06 * rib_wave
+        sleeve_final_rough = forearm_rough * (1.0 - cuff_t) + wrap_rough * cuff_t
+
+        bare_mask = m_sleeve & (cuff_t < 0.5)
+        norm_out = _soften_normal_for_bare_skin(norm_out, bare_mask)
+        norm_out = _height_delta_to_normal_rgb(norm_out, 0.24 * rib_wave * cuff_t, m_sleeve, strength=1.8)
+        occ_out[m_sleeve] = np.where(
+            cuff_t[m_sleeve] < 0.2,
+            0.94 + 0.06 * occ_t[m_sleeve],
+            occ_out[m_sleeve] * (0.86 + 0.14 * rib_wave[m_sleeve]),
+        )
+    else:
+        step = max(2, round(4.0 * size / 512.0))
+        rip_grid = (((xx.astype(np.int32) % step) == 0) | ((yy.astype(np.int32) % step) == 0)).astype(np.float32)
+        rip_fine = (((xx.astype(np.int32) + yy.astype(np.int32)) % 2) == 0).astype(np.float32) * 0.025
+        camo_base = _urban_digital_camo_pattern(u_grid, yy / max(1.0, float(size - 1)))
+        cuff_base = np.array([25.0, 28.0, 32.0], dtype=np.float32)  # matte dark charcoal cuff
+
+        sleeve_factor = (0.64 + 0.38 * crest_t) * (1.0 - 0.09 * rip_grid - rip_fine)
+        sleeve_rgb = camo_base * sleeve_factor[..., None]
+        cuff_rgb = cuff_base[None, None, :] * (0.86 + 0.14 * rib_wave)[..., None] * (0.74 + 0.28 * crest_t)[..., None]
+        sleeve_final_rgb = sleeve_rgb * (1.0 - cuff_t[..., None]) + cuff_rgb * cuff_t[..., None]
+        sleeve_final_rgb[cuff_stitch] = np.array([72.0, 76.0, 82.0], dtype=np.float32)
+
+        sleeve_rough = 0.96 - 0.28 * (crest_t ** 1.45)
+        cuff_rough = 0.88 - 0.06 * rib_wave
+        sleeve_final_rough = sleeve_rough * (1.0 - cuff_t) + cuff_rough * cuff_t
+        sleeve_final_rough[cuff_stitch] = 0.90
+
+        sleeve_height = (0.22 * rip_grid) * (1.0 - cuff_t) + (0.28 * rib_wave) * cuff_t
+        norm_out = _height_delta_to_normal_rgb(norm_out, sleeve_height, m_sleeve, strength=2.2)
+        occ_out[m_sleeve] *= np.where(cuff_t[m_sleeve] > 0.2, 0.86 + 0.14 * rib_wave[m_sleeve], 1.0)
+
+    diff_out[m_sleeve] = sleeve_final_rgb[m_sleeve]
+    mr_out[m_sleeve, 1] = np.clip(sleeve_final_rough[m_sleeve] * 255.0, 125, 246).astype(np.uint8)
+    mr_out[m_sleeve, 2] = 0
+    return diff_out, mr_out, norm_out, occ_out
+
+
+def _paint_arms_skin(
+    *,
+    variant: str,
+    size: int,
+    orig_diff: np.ndarray,
+    d_sk_collar: np.ndarray,
+    m_skin: np.ndarray,
+    diff_out: np.ndarray,
+    mr_out: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Paint exposed thumb/finger skin harmonious with either swat or female arms."""
+    rng = np.random.default_rng(707)
+    skin_noise = rng.normal(0.0, 0.025, (size, size)).astype(np.float32)
+    collar_lip = np.clip(1.0 - d_sk_collar / 0.028, 0.0, 1.0)
+
+    if variant == "female":
+        skin_luma = np.clip(orig_diff.mean(axis=2) / 145.0, 0.68, 1.04)[..., None]
+        female_hand_base = np.array([170.0, 126.0, 106.0], dtype=np.float32)[None, None, :]
+        skin_rgb = np.clip(female_hand_base * (0.80 + 0.22 * skin_luma), 0, 255)
+        skin_rgb = np.where(skin_rgb > 152.0, 152.0 + (skin_rgb - 152.0) * 0.32, skin_rgb)
+        skin_rgb *= (1.0 - 0.50 * collar_lip[..., None])
+        skin_rough = np.clip(0.64 + skin_noise, 0.58, 0.72)
+    else:
+        skin_luma = (0.299 * orig_diff[..., 0] + 0.587 * orig_diff[..., 1] + 0.114 * orig_diff[..., 2])[..., None]
+        neutral_skin = skin_luma * np.array([1.10, 0.96, 0.85], dtype=np.float32)[None, None, :]
+        skin_balanced = orig_diff * 0.64 + neutral_skin * 0.36
+        skin_rgb = np.clip(skin_balanced * 0.64, 0, 255)
+        # Soft-knee compress hot skin highlights so thumb knuckle never blows out under overhead key light
+        skin_rgb = np.where(skin_rgb > 120.0, 120.0 + (skin_rgb - 120.0) * 0.32, skin_rgb)
+        skin_rgb *= (1.0 - 0.58 * collar_lip[..., None])
+        skin_rough = np.clip(0.62 + skin_noise, 0.55, 0.69)
+        droplet_dots = rng.random((size, size)) < 0.014
+        skin_rough[droplet_dots] = 0.42
+
+    diff_out[m_skin] = skin_rgb[m_skin]
+    mr_out[m_skin, 1] = np.clip(skin_rough[m_skin] * 255.0, 82, 180).astype(np.uint8)
+    mr_out[m_skin, 2] = 0
+    return diff_out, mr_out
+
+
 def _stylize_fps_arms_textures(
     gltf: dict[str, Any],
     orig_bin: bytes,
@@ -278,8 +438,10 @@ def _stylize_fps_arms_textures(
     spec_gloss_img: Image.Image,
     normal_img: Image.Image,
     occ_img: Image.Image,
+    variant: str = "swat",
 ) -> tuple[bytes, bytes, bytes, bytes]:
-    """Apply UV-island-segmented PBR stylization (ripstop sleeve, charcoal/leather glove, skin + contact AO)."""
+    """Apply UV-island-segmented PBR stylization ('swat' urban camo sleeve or 'female' bare forearm)."""
+    _validate_arms_variant(variant)
     size = diffuse_img.size[0]
     pos, nrm, uv0, tris = _extract_mesh_uv_data(gltf, orig_bin)
     m_sleeve, m_glove, m_skin, palmar_w = _rasterize_uv_islands(uv0, nrm, tris, size)
@@ -319,47 +481,21 @@ def _stylize_fps_arms_textures(
     norm_out = orig_norm.copy()
     occ_out = np.clip((orig_occ / 255.0 - 0.72) / 0.28, 0.25, 1.0)
 
-    # --- F1: Dark Olive Tactical Ripstop Sleeve + Ribbed Wrist Cuff ---
-    occ_t = np.clip((orig_occ - 220.0) / 34.0, 0.0, 1.0)
-    orig_lum = orig_diff.mean(axis=2)
-    lum_t = np.clip((orig_lum - 12.0) / 26.0, 0.0, 1.0)
-    crest_t = np.clip(0.62 * occ_t + 0.38 * lum_t, 0.0, 1.0)
-
-    step = max(2, round(4.0 * size / 512.0))
-    rip_grid = (((xx.astype(np.int32) % step) == 0) | ((yy.astype(np.int32) % step) == 0)).astype(np.float32)
-    rip_fine = (((xx.astype(np.int32) + yy.astype(np.int32)) % 2) == 0).astype(np.float32) * 0.025
-
-    cuff_t = np.clip((u_grid - 0.562) / 0.020, 0.0, 1.0)
-    rib_wave = np.sin(v_grid * (2.0 * np.pi * 76.0))
-
-    olive_base = np.array([70.0, 86.0, 54.0], dtype=np.float32)  # #465636 deep matte wet olive
-    cuff_base = np.array([34.0, 40.0, 29.0], dtype=np.float32)   # #22281D ribbed cuff
-
-    sleeve_factor = (0.56 + 0.38 * crest_t) * (1.0 - 0.09 * rip_grid - rip_fine)
-    sleeve_rgb = olive_base[None, None, :] * sleeve_factor[..., None]
-    cuff_rgb = cuff_base[None, None, :] * (0.86 + 0.14 * rib_wave)[..., None] * (0.74 + 0.28 * crest_t)[..., None]
-    sleeve_final_rgb = sleeve_rgb * (1.0 - cuff_t[..., None]) + cuff_rgb * cuff_t[..., None]
-
-    # Stitched cuff seam border around u = 0.568
-    cuff_seam = m_sleeve & (np.abs(u_grid - 0.568) < 0.0045)
-    stitch_dash = ((yy.astype(np.int32) % max(3, round(5.0 * size / 512.0))) < max(2, round(3.0 * size / 512.0)))
-    cuff_stitch = cuff_seam & stitch_dash
-    stitch_col = np.array([84.0, 88.0, 78.0], dtype=np.float32)  # #54584E
-    sleeve_final_rgb[cuff_stitch] = stitch_col
-
-    # Keep wet ripstop cloth matte (0.68..0.96) instead of shiny nylon raincoat highlights
-    sleeve_rough = 0.96 - 0.28 * (crest_t ** 1.45)
-    cuff_rough = 0.88 - 0.06 * rib_wave
-    sleeve_final_rough = sleeve_rough * (1.0 - cuff_t) + cuff_rough * cuff_t
-    sleeve_final_rough[cuff_stitch] = 0.90
-
-    diff_out[m_sleeve] = sleeve_final_rgb[m_sleeve]
-    mr_out[m_sleeve, 1] = np.clip(sleeve_final_rough[m_sleeve] * 255.0, 170, 246).astype(np.uint8)
-    mr_out[m_sleeve, 2] = 0
-
-    sleeve_height = (0.22 * rip_grid) * (1.0 - cuff_t) + (0.28 * rib_wave) * cuff_t
-    norm_out = _height_delta_to_normal_rgb(norm_out, sleeve_height, m_sleeve, strength=2.2)
-    occ_out[m_sleeve] *= np.where(cuff_t[m_sleeve] > 0.2, 0.86 + 0.14 * rib_wave[m_sleeve], 1.0)
+    # --- F1: Character-Synced Sleeve / Forearm + Wrist Cuff ---
+    diff_out, mr_out, norm_out, occ_out = _paint_arms_sleeve(
+        variant=variant,
+        size=size,
+        u_grid=u_grid,
+        xx=xx,
+        yy=yy,
+        orig_diff=orig_diff,
+        orig_occ=orig_occ,
+        m_sleeve=m_sleeve,
+        diff_out=diff_out,
+        mr_out=mr_out,
+        norm_out=norm_out,
+        occ_out=occ_out,
+    )
 
     # --- F2: Dark Charcoal / Worn Leather Gloves, Contrast Stitching & Matte Carbon Knuckles ---
     sg_lum = orig_sg[..., :3].mean(axis=2)
@@ -387,6 +523,7 @@ def _stylize_fps_arms_textures(
     )
 
     # Contrast stitching along material borders & wrist cuff opening
+    stitch_col = np.array([72.0, 76.0, 82.0], dtype=np.float32)
     gx = np.abs(np.roll(sg_lum, -1, axis=1) - np.roll(sg_lum, 1, axis=1))
     gy = np.abs(np.roll(sg_lum, -1, axis=0) - np.roll(sg_lum, 1, axis=0))
     panel_edge = (np.hypot(gx, gy) > 22.0) | (d_gl_wrist < 0.012)
@@ -408,28 +545,18 @@ def _stylize_fps_arms_textures(
     mr_out[m_glove, 2] = np.clip(glove_metal[m_glove] * 255.0, 0, 28).astype(np.uint8)
     norm_out = _height_delta_to_normal_rgb(norm_out, 0.14 * carbon_weave * knuck_w, m_glove, strength=1.5)
 
-    # --- F3: Natural Damp Exposed Skin (toned-down orange saturation) + Micro-Droplets + Strong Contact AO ---
-    rng = np.random.default_rng(707)
-    skin_noise = rng.normal(0.0, 0.025, (size, size)).astype(np.float32)
-    skin_luma = (0.299 * orig_diff[..., 0] + 0.587 * orig_diff[..., 1] + 0.114 * orig_diff[..., 2])[..., None]
-    neutral_skin = skin_luma * np.array([1.10, 0.96, 0.85], dtype=np.float32)[None, None, :]
-    skin_balanced = orig_diff * 0.64 + neutral_skin * 0.36
-    skin_rgb = np.clip(skin_balanced * 0.64, 0, 255)
-    # Soft-knee compress hot skin highlights so thumb knuckle never blows out under overhead key light
-    skin_rgb = np.where(skin_rgb > 120.0, 120.0 + (skin_rgb - 120.0) * 0.32, skin_rgb)
-    # Deeper contact shadow right at glove cutout lip so exposed thumb sits naturally inside glove opening
-    collar_lip = np.clip(1.0 - d_sk_collar / 0.028, 0.0, 1.0)
-    skin_rgb *= (1.0 - 0.58 * collar_lip[..., None])
+    # --- F3: Character-Matched Exposed Skin + Contact AO ---
+    diff_out, mr_out = _paint_arms_skin(
+        variant=variant,
+        size=size,
+        orig_diff=orig_diff,
+        d_sk_collar=d_sk_collar,
+        m_skin=m_skin,
+        diff_out=diff_out,
+        mr_out=mr_out,
+    )
 
-    skin_rough = np.clip(0.62 + skin_noise, 0.55, 0.69)
-    droplet_dots = rng.random((size, size)) < 0.014
-    skin_rough[droplet_dots] = 0.42
-
-    diff_out[m_skin] = skin_rgb[m_skin]
-    mr_out[m_skin, 1] = np.clip(skin_rough[m_skin] * 255.0, 82, 180).astype(np.uint8)
-    mr_out[m_skin, 2] = 0
-
-    # Paint contact AO along wrist-cuff seam (balanced to avoid visual narrowing), 5 finger collars & palmar contact
+    # Paint contact AO along wrist-cuff seam, 5 finger collars & palmar contact
     wrist_sl_ao = 1.0 - 0.54 * np.exp(-((d_sl_wrist / 0.022) ** 2))
     wrist_gl_ao = 1.0 - 0.58 * np.exp(-((d_gl_wrist / 0.026) ** 2))
     collar_gl_ao = 1.0 - 0.72 * np.exp(-((d_gl_collar / 0.020) ** 2))
@@ -633,9 +760,14 @@ def _resolve_default_source_glb() -> Path:
     return _ASSET_SOURCE_GLB
 
 
-def build_fps_arms_glb(texture_size: int = 512, source_path: Path | None = None) -> bytes:
-    """Load root or tracked asset fps_arms.glb, convert Specular-Glossiness textures to standard PBR, and normalize root scale/facing."""
+def _load_and_stylize_fps_arms(
+    texture_size: int = 512,
+    source_path: Path | None = None,
+    variant: str = "swat",
+) -> dict[str, Any]:
+    """Load source fps_arms GLB, extract & stylize textures for a character variant without duplicating GLB setup."""
     _validate_texture_size(texture_size)
+    _validate_arms_variant(variant)
     glb_path = _resolve_default_source_glb() if source_path is None else Path(source_path)
     if not glb_path.is_file():
         raise FileNotFoundError(f"Source fps_arms GLB not found: {glb_path}")
@@ -671,6 +803,7 @@ def build_fps_arms_glb(texture_size: int = 512, source_path: Path | None = None)
             spec_gloss_img,
             normal_img,
             occ_img,
+            variant=variant,
         )
     else:
         diffuse_png = _encode_png(diffuse_img)
@@ -678,12 +811,50 @@ def build_fps_arms_glb(texture_size: int = 512, source_path: Path | None = None)
         normal_png = _encode_png(normal_img)
         occ_png = _encode_png(occ_img)
 
+    return {
+        "gltf": gltf,
+        "orig_bin": orig_bin,
+        "material": material,
+        "tex_indices": (diffuse_tex_idx, spec_tex_idx, normal_tex_idx, occ_tex_idx),
+        "img_indices": (diffuse_img_idx, spec_img_idx, normal_img_idx, occ_img_idx),
+        "textures": {
+            "albedo": diffuse_png,
+            "mr": mr_png,
+            "normal": normal_png,
+            "occ": occ_png,
+        },
+    }
+
+
+def build_fps_arms_variant_textures(
+    variant: str = "female",
+    texture_size: int = 512,
+    source_path: Path | None = None,
+) -> dict[str, bytes]:
+    """Generate PNG texture bytes {'albedo','mr','normal','occ'} for character-synced FPP arms."""
+    return _load_and_stylize_fps_arms(texture_size=texture_size, source_path=source_path, variant=variant)["textures"]
+
+
+def build_fps_arms_glb(
+    texture_size: int = 512,
+    source_path: Path | None = None,
+    variant: str = "swat",
+) -> bytes:
+    """Load root or tracked asset fps_arms.glb, convert Specular-Glossiness textures to standard PBR, and normalize root scale/facing."""
+    ctx = _load_and_stylize_fps_arms(texture_size=texture_size, source_path=source_path, variant=variant)
+    gltf = ctx["gltf"]
+    orig_bin = ctx["orig_bin"]
+    material = ctx["material"]
+    diffuse_tex_idx, spec_tex_idx, normal_tex_idx, occ_tex_idx = ctx["tex_indices"]
+    diffuse_img_idx, spec_img_idx, normal_img_idx, occ_img_idx = ctx["img_indices"]
+    packs = ctx["textures"]
+
     images = gltf["images"]
     converted_png_by_bv = {
-        int(images[diffuse_img_idx]["bufferView"]): diffuse_png,
-        int(images[spec_img_idx]["bufferView"]): mr_png,
-        int(images[normal_img_idx]["bufferView"]): normal_png,
-        int(images[occ_img_idx]["bufferView"]): occ_png,
+        int(images[diffuse_img_idx]["bufferView"]): packs["albedo"],
+        int(images[spec_img_idx]["bufferView"]): packs["mr"],
+        int(images[normal_img_idx]["bufferView"]): packs["normal"],
+        int(images[occ_img_idx]["bufferView"]): packs["occ"],
     }
     for img_idx in (diffuse_img_idx, spec_img_idx, normal_img_idx, occ_img_idx):
         images[img_idx]["mimeType"] = "image/png"

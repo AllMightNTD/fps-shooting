@@ -62,6 +62,12 @@ export function createAssetLoader({
   let soldierAnimations = [];
   let armsCtrl = null;
   let armsRoot = null;
+  let armsMaterial = null;
+  let swatArmsMaps = null;
+  let femaleArmsMaps = null;
+  let femaleArmsMapsPromise = null;
+  let activeArmsCharacterId = "swat";
+  let armsSwapGeneration = 0;
   let sharedModelsLoaded = false;
 
   const m416ViewGroup = new THREE.Group();
@@ -190,13 +196,20 @@ export function createAssetLoader({
       mapId: currentIffConfig.mapId,
       characterId,
     });
+    const uShowcase = createSoldierIffUniforms(THREE, {
+      relation: "showcase",
+      enemyColor: currentIffConfig.enemyColor,
+      rimStrength: "off",
+      mapId: currentIffConfig.mapId,
+      characterId,
+    });
     applyProtectedBlinkRim(uProtAlly);
     applyProtectedBlinkRim(uProtEnemy);
     return {
-      uniforms: { ally: uAlly, enemy: uEnemy, protectedAlly: uProtAlly, protectedEnemy: uProtEnemy },
+      uniforms: { ally: uAlly, enemy: uEnemy, protectedAlly: uProtAlly, protectedEnemy: uProtEnemy, showcase: uShowcase },
       proto: null,
       animations: [],
-      bodyMats: { ally: null, enemy: null, protectedAlly: null, protectedEnemy: null, protected: null },
+      bodyMats: { ally: null, enemy: null, protectedAlly: null, protectedEnemy: null, protected: null, showcase: null },
     };
   }
 
@@ -273,6 +286,13 @@ export function createAssetLoader({
         characterId: cid,
       });
       applyProtectedBlinkRim(bank.uniforms.protectedEnemy);
+      syncSoldierIffUniforms(bank.uniforms.showcase, {
+        relation: "showcase",
+        enemyColor: currentIffConfig.enemyColor,
+        rimStrength: "off",
+        mapId: currentIffConfig.mapId,
+        characterId: cid,
+      });
     }
     if (swatVals && teamAccentMats.enemy) {
       teamAccentMats.enemy.color.setHex(swatVals.colorPreset.colorNum);
@@ -295,7 +315,7 @@ export function createAssetLoader({
     for (const cid of CHARACTER_IDS) {
       const bank = characterBanks[cid];
       if (!bank) continue;
-      for (const key of ["ally", "enemy", "protectedAlly", "protectedEnemy", "protected"]) {
+      for (const key of ["ally", "enemy", "protectedAlly", "protectedEnemy", "protected", "showcase"]) {
         const mat = bank.bodyMats[key];
         if (mat && !seen.has(mat) && "envMap" in mat) {
           seen.add(mat);
@@ -505,9 +525,124 @@ export function createAssetLoader({
     window.__awmLoaded = true;
   }
 
+  const FEMALE_ARMS_MAP_URLS = Object.freeze({
+    albedo: "/assets/fps_arms_female_albedo.png?v=20261130",
+    mr: "/assets/fps_arms_female_mr.png?v=20261130",
+    normal: "/assets/fps_arms_female_normal.png?v=20261130",
+    occ: "/assets/fps_arms_female_occ.png?v=20261130",
+  });
+
+  function applyArmsMaterialMaps(maps) {
+    if (!armsMaterial || !maps) return;
+    let changed = false;
+    for (const key of ["map", "roughnessMap", "metalnessMap", "normalMap", "aoMap"]) {
+      if (maps[key] && armsMaterial[key] !== maps[key]) {
+        armsMaterial[key] = maps[key];
+        changed = true;
+      }
+    }
+    if (changed) armsMaterial.needsUpdate = true;
+  }
+
+  function configureLoadedArmsTexture(tex, isColor, targetAniso, isLoaded = true) {
+    if (!tex) return;
+    tex.flipY = false;
+    if (THREE.sRGBEncoding !== undefined && THREE.LinearEncoding !== undefined) {
+      tex.encoding = isColor ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    }
+    if (THREE.SRGBColorSpace !== undefined && THREE.LinearSRGBColorSpace !== undefined) {
+      tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
+    }
+    tex.anisotropy = targetAniso;
+    if (isLoaded) tex.needsUpdate = true;
+  }
+
+  function loadSingleArmsTexture(texLoader, url, isColor, targetAniso) {
+    return new Promise((resolve, reject) => {
+      if (!texLoader || typeof texLoader.load !== "function") {
+        resolve(null);
+        return;
+      }
+      const tex = texLoader.load(
+        url,
+        (loaded) => {
+          const target = loaded || tex;
+          configureLoadedArmsTexture(target, isColor, targetAniso, true);
+          resolve(target);
+        },
+        undefined,
+        (err) => reject(err || new Error(`Failed to load ${url}`)),
+      );
+      configureLoadedArmsTexture(tex, isColor, targetAniso, false);
+    });
+  }
+
+  function loadFemaleArmsMaps() {
+    if (femaleArmsMaps) return Promise.resolve(femaleArmsMaps);
+    if (femaleArmsMapsPromise) return femaleArmsMapsPromise;
+    if (typeof THREE.TextureLoader !== "function") return Promise.resolve(null);
+    const texLoader = new THREE.TextureLoader();
+    const targetAniso = Math.max(
+      1,
+      Math.min(16, typeof getInitialAnisotropy === "function" ? Number(getInitialAnisotropy()) || 8 : 8),
+    );
+    femaleArmsMapsPromise = Promise.all([
+      loadSingleArmsTexture(texLoader, FEMALE_ARMS_MAP_URLS.albedo, true, targetAniso),
+      loadSingleArmsTexture(texLoader, FEMALE_ARMS_MAP_URLS.mr, false, targetAniso),
+      loadSingleArmsTexture(texLoader, FEMALE_ARMS_MAP_URLS.normal, false, targetAniso),
+      loadSingleArmsTexture(texLoader, FEMALE_ARMS_MAP_URLS.occ, false, targetAniso),
+    ])
+      .then(([albedo, mr, normal, occ]) => {
+        femaleArmsMaps = {
+          map: albedo,
+          roughnessMap: mr,
+          metalnessMap: mr,
+          normalMap: normal,
+          aoMap: occ,
+        };
+        return femaleArmsMaps;
+      })
+      .catch((err) => {
+        femaleArmsMapsPromise = null;
+        console.warn("Failed to load female FPP arms textures:", err);
+        return null;
+      });
+    return femaleArmsMapsPromise;
+  }
+
+  async function applyFpsArmsCharacter(characterId = "swat") {
+    const cid = normalizeCharacterId(characterId);
+    activeArmsCharacterId = cid;
+    armsSwapGeneration += 1;
+    const gen = armsSwapGeneration;
+
+    if (!armsMaterial || !swatArmsMaps) {
+      if (cid === "female") void loadFemaleArmsMaps();
+      return { ok: true, pending: true, characterId: cid };
+    }
+    if (cid === "swat") {
+      applyArmsMaterialMaps(swatArmsMaps);
+      return { ok: true, characterId: "swat" };
+    }
+    const maps = femaleArmsMaps || (await loadFemaleArmsMaps());
+    if (gen !== armsSwapGeneration || activeArmsCharacterId !== cid || !armsMaterial) {
+      return { ok: false, stale: true, characterId: cid };
+    }
+    if (maps) {
+      applyArmsMaterialMaps(maps);
+      return { ok: true, characterId: cid };
+    }
+    return { ok: false, characterId: cid };
+  }
+
   function mountFpsArmsGltf(gltf) {
     const root = gltf.scene;
     const matCache = new Map();
+    let mountedArmsMat = null;
+    const initialAniso = Math.max(
+      1,
+      Math.min(16, typeof getInitialAnisotropy === "function" ? Number(getInitialAnisotropy()) || 8 : 8),
+    );
     root.traverse((obj) => {
       obj.layers.set(VIEW_LAYER);
       if (!obj.isMesh) return;
@@ -518,7 +653,15 @@ export function createAssetLoader({
       }
       const ck = `${obj.material.uuid}:${obj.isSkinnedMesh ? 1 : 0}`;
       if (!matCache.has(ck)) {
-        matCache.set(ck, hydratePbrMaterial(obj.material, obj.name, 0.85, Boolean(obj.isSkinnedMesh)));
+        const hydrated = hydratePbrMaterial(obj.material, obj.name, 0.85, Boolean(obj.isSkinnedMesh));
+        if (obj.isSkinnedMesh && !mountedArmsMat) {
+          mountedArmsMat = hydrated;
+          for (const texKey of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap"]) {
+            const t = hydrated[texKey];
+            if (t) t.anisotropy = initialAniso;
+          }
+        }
+        matCache.set(ck, hydrated);
       }
       obj.material = matCache.get(ck);
     });
@@ -526,13 +669,28 @@ export function createAssetLoader({
     if (!ctrl || !ctrl.ready) {
       armsCtrl = null;
       armsRoot = null;
+      armsMaterial = null;
+      swatArmsMaps = null;
       window.__armsLoaded = false;
       console.warn("fps_arms asset missing required skinned rig bones; rebuild with python -m model.build");
       return;
     }
     armsRoot = root;
     armsCtrl = ctrl;
+    armsMaterial = mountedArmsMat;
+    if (armsMaterial) {
+      swatArmsMaps = {
+        map: armsMaterial.map || null,
+        roughnessMap: armsMaterial.roughnessMap || null,
+        metalnessMap: armsMaterial.metalnessMap || null,
+        normalMap: armsMaterial.normalMap || null,
+        aoMap: armsMaterial.aoMap || null,
+      };
+    }
     vmCam.add(root);
+    if (activeArmsCharacterId !== "swat") {
+      void applyFpsArmsCharacter(activeArmsCharacterId);
+    }
     if (onGunAnimZero) onGunAnimZero();
     window.__armsLoaded = true;
   }
@@ -545,10 +703,10 @@ export function createAssetLoader({
     const matCache = new Map();
     let teamTemplate = null;
     let primarySkinnedMat = null;
-    if (cid === "swat") soldierTextures.clear();
+    if (cid === "swat" && !bank.proto) soldierTextures.clear();
     const initialAniso = Math.max(
       1,
-      Math.min(8, typeof getInitialAnisotropy === "function" ? Number(getInitialAnisotropy()) || 4 : 4),
+      Math.min(16, typeof getInitialAnisotropy === "function" ? Number(getInitialAnisotropy()) || 8 : 8),
     );
 
     root.traverse((obj) => {
@@ -594,17 +752,21 @@ export function createAssetLoader({
         return pMat;
       };
       const baseName = primarySkinnedMat.name || (cid === "female" ? "Female_Operator_PBR" : "FSB_Operator_PBR");
-      applySoldierIffShader(primarySkinnedMat, bank.uniforms.ally);
       const enemyMat = primarySkinnedMat.clone();
       enemyMat.name = `${baseName}_Enemy`;
-      applySoldierIffShader(enemyMat, bank.uniforms.enemy);
       const protectedAllyMat = makeProtectedClone(`${baseName}_ProtectedAlly`, bank.uniforms.protectedAlly);
       const protectedEnemyMat = makeProtectedClone(`${baseName}_ProtectedEnemy`, bank.uniforms.protectedEnemy);
+      const showcaseMat = primarySkinnedMat.clone();
+      showcaseMat.name = `${baseName}_Showcase`;
+      applySoldierIffShader(primarySkinnedMat, bank.uniforms.ally);
+      applySoldierIffShader(enemyMat, bank.uniforms.enemy);
+      applySoldierIffShader(showcaseMat, bank.uniforms.showcase);
       bank.bodyMats.ally = primarySkinnedMat;
       bank.bodyMats.enemy = enemyMat;
       bank.bodyMats.protectedAlly = protectedAllyMat;
       bank.bodyMats.protectedEnemy = protectedEnemyMat;
       bank.bodyMats.protected = protectedEnemyMat;
+      bank.bodyMats.showcase = showcaseMat;
     }
 
     if (cid === "swat" && teamTemplate) {
@@ -639,7 +801,7 @@ export function createAssetLoader({
       { key: "m416", path: "/model/dist/m416.glb", label: "M416 Tactical", mount: mountM416Gltf },
       { key: "pistol", path: "/model/dist/pistol.glb", label: "Glock-17", mount: mountPistolGltf },
       { key: "awm", path: "/model/dist/awm.glb", label: "AWM Sniper", mount: mountAwmGltf },
-      { key: "fps_arms", path: "/model/dist/fps_arms.glb", label: "Tay nhân vật FPP", mount: mountFpsArmsGltf },
+      { key: "fps_arms", path: "/model/dist/fps_arms.glb?v=20261130", label: "Tay nhân vật FPP", mount: mountFpsArmsGltf },
       { key: "soldier", path: CHARACTER_META.swat.glbPath, label: "Chiến binh Vanguard", mount: (g) => mountCharacterGltf("swat", g) },
     ];
     if (CHARACTER_META.female.glbReady || (window.FPS_MODELS && window.FPS_MODELS.soldier_female)) {
@@ -665,6 +827,7 @@ export function createAssetLoader({
       await yieldToUI();
     }
     sharedModelsLoaded = true;
+    void loadFemaleArmsMaps();
     if (typeof onProgress === "function") onProgress(1, "Đã nạp toàn bộ mô hình 3D");
   }
 
@@ -679,7 +842,9 @@ export function createAssetLoader({
     weaponSockets,
     viewGroups: { m416ViewGroup, pistolViewGroup, pistolPivot, sniperViewGroup },
     applyViewmodelWeapon,
+    applyFpsArmsCharacter,
     loadAllSharedModelsAsync,
+    mountFpsArmsGltf,
     getSoldierBodyMats: (characterId = "swat") => {
       const { bank } = resolveCharacterBank(characterId);
       return bank ? bank.bodyMats : soldierBodyMats;

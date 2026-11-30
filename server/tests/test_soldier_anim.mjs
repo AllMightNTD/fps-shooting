@@ -328,8 +328,9 @@ test("findSoldierClip matches exact, case-insensitive, and Mixamo-style names wi
   assert.equal(findSoldierClip(clips, "jump").name, "Jump_Air");
   assert.equal(findSoldierClip(clips, "prone").name, "prone");
   assert.equal(findSoldierClip(clips, "prone_move").name, "prone_move");
-  // Unhappy path: when only prone_move exists, searching 'prone' must NOT mismatch 'prone_move'
+  // Unhappy path: when only prone_move exists, searching 'prone' must NOT mismatch 'prone_move', and 'showcase_idle' must NOT match 'idle'
   assert.equal(findSoldierClip([{ name: "prone_move" }], "prone"), null);
+  assert.equal(findSoldierClip([{ name: "showcase_idle" }], "idle"), null);
   assert.equal(findSoldierClip(null, "idle"), null);
 });
 
@@ -686,7 +687,7 @@ test("remote_players manager drives 4-way crouch blendspace with yaw alignment, 
   }
 });
 
-test("Exported model/dist/soldier.glb contains 10-clip 28k FSB/SWAT SkinnedMesh (incl. 4-way crouch), weapon_mount, TeamColor, and no Draco", () => {
+test("Exported model/dist/soldier.glb contains 11-clip 28k FSB/SWAT SkinnedMesh (incl. showcase_idle + 4-way crouch), weapon_mount, TeamColor, and no Draco", () => {
   // Arrange
   const glbPath = path.join(REPO_ROOT, "model", "dist", "soldier.glb");
   assert.ok(fs.existsSync(glbPath), "model/dist/soldier.glb must exist");
@@ -705,6 +706,7 @@ test("Exported model/dist/soldier.glb contains 10-clip 28k FSB/SWAT SkinnedMesh 
   assert.ok(gltf.skins[0].joints.length >= 40, `Expected >=40 joints, got ${gltf.skins[0].joints.length}`);
   for (const clip of [
     "idle",
+    "showcase_idle",
     "run",
     "crouch",
     "crouch_forward",

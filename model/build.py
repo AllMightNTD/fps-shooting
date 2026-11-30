@@ -9,7 +9,7 @@ from pathlib import Path
 import struct
 from typing import Sequence
 
-from model.characters import build_fps_arms_glb, build_soldier_nodes
+from model.characters import build_fps_arms_glb, build_fps_arms_variant_textures, build_soldier_nodes
 from model.core import export_glb, export_js_bundle
 from model.maps import (
     build_barbed_wire_nodes,
@@ -162,6 +162,19 @@ def build_map_assets(output_dir: Path, texture_size: int = 256, seed: int = 101)
     return artifacts
 
 
+def build_fps_arms_variant_assets(assets_dir: Path, texture_size: int = 512) -> list[Path]:
+    """Write standalone PNG PBR maps for character-synced FPP arms runtime swapping."""
+    assets_dir = Path(assets_dir)
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    packs = build_fps_arms_variant_textures(variant="female", texture_size=texture_size)
+    written: list[Path] = []
+    for key in ("albedo", "mr", "normal", "occ"):
+        out_path = assets_dir / f"fps_arms_female_{key}.png"
+        out_path.write_bytes(packs[key])
+        written.append(out_path)
+    return written
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build procedural PBR 3D models for FPS.html")
     parser.add_argument(
@@ -173,12 +186,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--tex-size", type=int, default=512, help="PBR texture size (power of 2)")
     parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
     parser.add_argument("--maps", action="store_true", help="Build only Khu Quân Sự Cũ map models + shared JSON")
+    parser.add_argument("--arms-only", action="store_true", help="Build only fps_arms.glb/.bundle.js and female arm variant PNGs without overwriting Blender-baked soldiers")
     parser.add_argument("--all", action="store_true", help="Build both weapon/character models and map models")
     args = parser.parse_args(argv)
 
     results: list[BuildArtifact] = []
-    if not args.maps:
+    variant_paths: list[Path] = []
+    assets_dir = Path(__file__).resolve().parents[1] / "public" / "assets"
+    if args.arms_only:
+        args.out.mkdir(parents=True, exist_ok=True)
+        glb_bytes = build_fps_arms_glb(texture_size=args.tex_size)
+        stats = inspect_glb_stats(glb_bytes)
+        glb_path = args.out / "fps_arms.glb"
+        bundle_path = args.out / "fps_arms.bundle.js"
+        glb_path.write_bytes(glb_bytes)
+        export_js_bundle(glb_bytes, bundle_path, model_key="fps_arms")
+        results.append(
+            BuildArtifact(
+                name="fps_arms",
+                glb_path=glb_path,
+                bundle_path=bundle_path,
+                glb_bytes_len=len(glb_bytes),
+                bundle_bytes_len=bundle_path.stat().st_size,
+                node_count=stats["nodes"],
+                mesh_count=stats["meshes"],
+                total_vertices=stats["vertices"],
+                total_triangles=stats["triangles"],
+            )
+        )
+        variant_paths = build_fps_arms_variant_assets(assets_dir, texture_size=args.tex_size)
+    elif not args.maps:
         results.extend(build_all(output_dir=args.out, texture_size=args.tex_size, seed=args.seed))
+        variant_paths = build_fps_arms_variant_assets(assets_dir, texture_size=args.tex_size)
     if args.maps or args.all:
         shared_maps_dir = Path(__file__).resolve().parents[1] / "shared" / "maps"
         export_military_shared_json(shared_maps_dir)
@@ -191,6 +230,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"nodes={item.node_count}, meshes={item.mesh_count}, "
             f"verts={item.total_vertices:,}, tris={item.total_triangles:,}"
         )
+    for vp in variant_paths:
+        print(f"[model.build] fps_arms_female_tex: {vp} ({vp.stat().st_size:,} B)")
     return 0
 
 

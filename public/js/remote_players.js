@@ -133,10 +133,11 @@ export function createRemotePlayersManager({
     // 3B: Blue LED patches on Allies only; completely hidden on real SWAT Enemies for an ultra-clean Valorant silhouette
     const showTeamPatches = rig.isFallback ? true : relation === "ally";
 
-    if (Array.isArray(rig.bodyMeshes) && bodyMats && bodyMats[relation]) {
-      const targetBodyMat = bodyMats[relation];
+    const resolvedBodyMat =
+      bodyMats && (bodyMats[relation] || (relation === "showcase" ? bodyMats.ally : null));
+    if (Array.isArray(rig.bodyMeshes) && resolvedBodyMat) {
       for (let i = 0; i < rig.bodyMeshes.length; i++) {
-        rig.bodyMeshes[i].material = targetBodyMat;
+        rig.bodyMeshes[i].material = resolvedBodyMat;
       }
     }
     if (Array.isArray(rig.teamPatchMeshes)) {
@@ -306,19 +307,24 @@ export function createRemotePlayersManager({
       const mixer = new THREE.AnimationMixer(root);
       const actions = buildSoldierActions(mixer, soldierAnimations);
       const actionKeys = Object.keys(actions);
-      const initialKey = actions.idle ? "idle" : actionKeys[0] || "";
+      const initialKey =
+        relation === "showcase" && actions.showcase_idle
+          ? "showcase_idle"
+          : actions.idle
+            ? "idle"
+            : actionKeys[0] || "";
       const initialAct = initialKey ? actions[initialKey] : null;
       const actionWeights = {};
       const targetWeights = {};
+      if (initialAct) {
+        initialAct.enabled = true;
+        initialAct.play();
+      }
       for (const k of actionKeys) {
         const w = k === initialKey ? 1 : 0;
         actionWeights[k] = w;
         targetWeights[k] = w;
         actions[k].setEffectiveWeight(w);
-      }
-      if (initialAct) {
-        initialAct.enabled = true;
-        initialAct.play();
       }
       const { hitMeshes, headBone, spineBone } = buildSkinnedHitboxes(root, playerId);
       const hipsBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.hips);
@@ -829,15 +835,17 @@ export function createRemotePlayersManager({
       const isCrouchState =
         desiredState === "crouch" || desiredState === "crouch_move" || CROUCH_DIR_SET.has(desiredState);
       const handWeight =
-        desiredState === "prone"
-          ? 0.25
-          : desiredState === "prone_move"
-            ? 0.1
-            : isCrouchState
-              ? 0.85
-              : desiredState === "run"
-                ? 0.82
-                : 0.88;
+        desiredState === "showcase_idle"
+          ? 1.0
+          : desiredState === "prone"
+            ? 0.25
+            : desiredState === "prone_move"
+              ? 0.1
+              : isCrouchState
+                ? 0.85
+                : desiredState === "run"
+                  ? 0.82
+                  : 0.88;
       _aimDir.copy(_charFwd).multiplyScalar(1 - handWeight).addScaledVector(_handDir, handWeight);
     } else {
       _aimDir.copy(_charFwd);
@@ -857,10 +865,11 @@ export function createRemotePlayersManager({
       rig.weaponMount.updateMatrixWorld(true);
 
       if (av.weaponPivot && typeof av.container.worldToLocal === "function") {
+        const isShowcase = desiredState === "showcase_idle";
         _pivotLocal
           .copy(_rhWorld)
-          .addScaledVector(_aimDir, 0.024)
-          .addScaledVector(_charUp, -0.012);
+          .addScaledVector(_aimDir, isShowcase ? 0.068 : 0.024)
+          .addScaledVector(_charUp, isShowcase ? -0.024 : -0.012);
         av.container.worldToLocal(_pivotLocal);
         av.weaponPivot.position.copy(_pivotLocal);
         av.weaponPivot.quaternion.copy(_contQuat).invert().multiply(_desiredWorldQuat);
@@ -873,7 +882,7 @@ export function createRemotePlayersManager({
     if (!parentGroup) return null;
     const container = new THREE.Group();
     const reqChar = normalizeCharacterId(characterId);
-    const rig = buildSoldierVisual("A", "__room_preview__", "ally", reqChar);
+    const rig = buildSoldierVisual("A", "__room_preview__", "showcase", reqChar);
     container.add(rig.root);
     parentGroup.add(container);
 
@@ -881,7 +890,7 @@ export function createRemotePlayersManager({
       id: "__room_preview__",
       team: "A",
       characterId: rig.characterId || reqChar,
-      relation: "ally",
+      relation: "showcase",
       container,
       rig,
       weaponPivot: null,
@@ -903,15 +912,27 @@ export function createRemotePlayersManager({
   function stepShowcaseAvatar(showcase, dt = 0.016) {
     if (!showcase || !showcase.rig) return;
     const rig = showcase.rig;
+    let targetKey = "idle";
     if (rig.isSkinned && rig.mixer) {
-      const targetKey = rig.actions && rig.actions.idle ? "idle" : rig.actionKeys && rig.actionKeys[0];
+      targetKey =
+        rig.actions && rig.actions.showcase_idle
+          ? "showcase_idle"
+          : rig.actions && rig.actions.idle
+            ? "idle"
+            : (rig.actionKeys && rig.actionKeys[0]) || "idle";
       if (targetKey && rig.targetWeights) {
         for (let i = 0; i < rig.actionKeys.length; i++) {
           const k = rig.actionKeys[i];
           const w = k === targetKey ? 1 : 0;
           rig.targetWeights[k] = w;
           rig.actionWeights[k] = w;
-          if (rig.actions[k]) rig.actions[k].setEffectiveWeight(w);
+          if (rig.actions[k]) {
+            if (w > 0) {
+              rig.actions[k].enabled = true;
+              if (typeof rig.actions[k].play === "function") rig.actions[k].play();
+            }
+            rig.actions[k].setEffectiveWeight(w);
+          }
         }
       }
       rig.mixer.update(dt);
@@ -919,7 +940,7 @@ export function createRemotePlayersManager({
     if (typeof showcase.container.updateMatrixWorld === "function") {
       showcase.container.updateMatrixWorld(true);
     }
-    alignRigWeaponToHands(showcase, rig, 0, false, "idle");
+    alignRigWeaponToHands(showcase, rig, 0, false, targetKey === "showcase_idle" ? "showcase_idle" : "idle");
   }
 
   function updateRemotePlayers(dt) {

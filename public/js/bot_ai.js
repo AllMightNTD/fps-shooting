@@ -15,6 +15,7 @@ import {
   activateSpawnProtection,
   cancelProtectionOnFire,
   clampAndResolvePlayerPos,
+  computePropSupportFloorY,
   createSpawnTracker,
   evaluateProtectionTick,
   getSpawnRuleForMode,
@@ -925,10 +926,24 @@ export function createBotMatchController({
     if (!bot.grounded || bot.y > 0) {
       bot.vy -= 22 * dt;
       bot.y += bot.vy * dt;
+      // Land on prop surfaces (barrels, crates, etc.) not just y=0.
+      // safeArena is in scope from the enclosing stepBot function.
+      const botFloor = computePropSupportFloorY(
+        bot.x, bot.z, bot.y,
+        (safeArena && safeArena.walkableSlabs) || [],
+        (safeArena && safeArena.boxes) || [],
+        (safeArena && safeArena.obbs) || [],
+      );
       if (bot.y <= 0) {
         bot.y = 0;
         bot.vy = 0;
         bot.grounded = true;
+      } else if (bot.vy <= 0 && bot.y <= botFloor) {
+        bot.y = botFloor;
+        bot.vy = 0;
+        bot.grounded = true;
+      } else {
+        bot.grounded = false;
       }
     }
 

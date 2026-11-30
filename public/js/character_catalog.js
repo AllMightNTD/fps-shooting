@@ -15,7 +15,8 @@ export const CHARACTER_META = Object.freeze({
     shortTag: "SWAT",
     clothRecolor: true,
     glbReady: true,
-    glbPath: "/model/dist/soldier.glb?v=20261129",
+    glbPath: "/model/dist/soldier.glb?v=20261130",
+    avatarPath: "/assets/avatar_swat.webp?v=20261130",
   }),
   female: Object.freeze({
     id: "female",
@@ -25,7 +26,8 @@ export const CHARACTER_META = Object.freeze({
     shortTag: "NỮ",
     clothRecolor: false,
     glbReady: true,
-    glbPath: "/model/dist/soldier_female.glb?v=20261129",
+    glbPath: "/model/dist/soldier_female.glb?v=20261130",
+    avatarPath: "/assets/avatar_female.webp?v=20261130",
   }),
 });
 

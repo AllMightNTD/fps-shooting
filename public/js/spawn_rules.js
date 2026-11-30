@@ -9,9 +9,103 @@
 
 const FLAG_ADS = 1 << 1;
 const FLAG_CROUCH = 1 << 0;
+const FLAG_AIR = 1 << 3;
 const FLAG_PRONE = 1 << 6;
 
 export const ARENA_BOUND = 48.0;
+
+// --- Walkable prop top-surface physics (Phương án A — Truy Kích / CS style) ---
+// Max height a player can land on (barrel, crate, sandbag, tire, truck hood/bed via Crouch-Jump).
+export const MAX_WALKABLE_PROP_Y = 1.60;
+// Reduction of effective foot-clearance while airborne + crouched (Crouch-Jump tuck).
+export const CROUCH_JUMP_TUCK = 0.36;
+// Compact mid-air collider height when Crouch-Jumping so player fits through 1.10m warehouse windows.
+export const AIR_CROUCH_HEIGHT = 1.16;
+// Set of AABB box tags whose top surface (y1) counts as a walkable floor (≤ MAX_WALKABLE_PROP_Y).
+// warehouse_sill (1.05m) is intentionally NOT walkable floor so Crouch-Jump clears over it under the 2.15m lintel.
+export const WALKABLE_PROP_TAGS = new Set([
+  "tire_stack",        // 0.62 m — normal jump
+  "oil_barrel",        // 0.88 m — normal jump
+  "sandbag",           // 1.10 m — normal jump
+  "wood_crate",        // 1.20 m — normal jump
+  "truck_hood",        // 1.38 m — Crouch-Jump (OBB)
+  "truck_bed",         // 1.56 m — Crouch-Jump (OBB)
+]);
+// Tags whose OBB top surface (cy+hy) replaces the matching box AABB so we don't double-count.
+// These props have both a bounding AABB and a precise rotated OBB in military_colliders.json.
+const _OBB_PRIORITY_TAGS = new Set(["truck_hood", "truck_bed"]);
+
+/**
+ * Shared prop-surface floor lookup used by both map_collision.js (60 Hz client physics)
+ * and clampAndResolvePlayerPos() (Server anti-cheat position clamping).
+ *
+ * Returns the highest walkable prop-top Y beneath the player (x, z) at current height curY,
+ * including walkableSlabs, eligible AABB boxes, and eligible rotated OBBs.
+ *
+ * @param {number} x
+ * @param {number} z
+ * @param {number} curY   - current player foot y (used to gate "player is above the prop top")
+ * @param {number[]} walkableSlabs - existing slab array from arena
+ * @param {any[]} boxes
+ * @param {any[]} obbs
+ * @returns {number} floorY — 0 if no prop below
+ */
+export function computePropSupportFloorY(x, z, curY, walkableSlabs, boxes, obbs) {
+  let floorY = 0.0;
+  const margin = 0.22;
+  const lookDown = 0.48; // how far below curY we probe (must be > step height)
+
+  // 1. Legacy walkableSlabs (watchtower deck etc.)
+  for (let i = 0; i < walkableSlabs.length; i++) {
+    const s = walkableSlabs[i];
+    if (
+      x >= s.x0 - margin && x <= s.x1 + margin &&
+      z >= s.z0 - margin && z <= s.z1 + margin &&
+      curY >= s.y1 - lookDown
+    ) {
+      if (s.y1 > floorY) floorY = s.y1;
+    }
+  }
+
+  // 2. AABB boxes in walkable whitelist (skip OBB-covered tags to avoid double-count)
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (b.bulletOnly || b.moveOnly) continue;
+    const tag = b.tag;
+    if (!tag || !WALKABLE_PROP_TAGS.has(tag)) continue;
+    if (_OBB_PRIORITY_TAGS.has(tag)) continue; // OBB handled below
+    const y1 = b.y1;
+    if (!y1 || y1 > MAX_WALKABLE_PROP_Y) continue;
+    if (curY < y1 - lookDown) continue; // player too far below top
+    if (x >= b.x0 - margin && x <= b.x1 + margin &&
+        z >= b.z0 - margin && z <= b.z1 + margin) {
+      if (y1 > floorY) floorY = y1;
+    }
+  }
+
+  // 3. OBBs in walkable whitelist (truck_hood, truck_bed — rotated)
+  for (let i = 0; i < obbs.length; i++) {
+    const o = obbs[i];
+    if (o.bulletOnly || o.moveOnly) continue;
+    const tag = o.tag;
+    if (!tag || !WALKABLE_PROP_TAGS.has(tag)) continue;
+    const topY = o.cy + o.hy;
+    if (topY > MAX_WALKABLE_PROP_Y) continue;
+    if (curY < topY - lookDown) continue;
+    // Transform player XZ into OBB local space and check footprint
+    const c = Math.cos(o.yaw);
+    const s = Math.sin(o.yaw);
+    const rx = x - o.cx;
+    const rz = z - o.cz;
+    const lx = rx * c - rz * s;
+    const lz = rx * s + rz * c;
+    if (Math.abs(lx) <= o.hx + margin && Math.abs(lz) <= o.hz + margin) {
+      if (topY > floorY) floorY = topY;
+    }
+  }
+
+  return floorY;
+}
 // Synchronized Heroic FPS soldier proportion (1A): ~1.92m tall x ~0.83m broad shoulders
 export const SOLDIER_SCALE_XZ = 1.15;
 export const SOLDIER_SCALE_Y = 1.09;
@@ -24,6 +118,23 @@ export const COLLIDER_HEIGHT_CROUCH = 1.33;
 export const COLLIDER_HEIGHT_PRONE = 0.63;
 export const STAND_UP_CLEARANCE = 1.98;
 export const CROUCH_UP_CLEARANCE = 1.38;
+
+/**
+ * Compute shared collider vertical profile (head height & foot-step/tuck offset)
+ * so 60Hz client collision and server anti-cheat stay strictly synchronized.
+ */
+export function getColliderProfile({ crouched = false, prone = false, grounded = true, airCrouched = false } = {}) {
+  const isAirCrouch = Boolean(!grounded && (airCrouched || crouched) && !prone);
+  const pHeight = prone
+    ? COLLIDER_HEIGHT_PRONE
+    : isAirCrouch
+      ? AIR_CROUCH_HEIGHT
+      : crouched
+        ? COLLIDER_HEIGHT_CROUCH
+        : COLLIDER_HEIGHT_STAND;
+  const footOffset = (grounded ? 0.44 : 0.08) + (isAirCrouch ? CROUCH_JUMP_TUCK : 0);
+  return { pHeight, footOffset, isAirCrouch };
+}
 
 export const SPAWN_RULES = Object.freeze({
   TDM: Object.freeze({
@@ -167,6 +278,8 @@ export function isPointClear(x, z, arenaOrBoxes, margin = 0.9) {
 
 /**
  * Clamp and horizontally resolve a player position against arena bounds, boxes, OBBs, slabs & ladders.
+ * Also recognises walkable prop top-surfaces (tire stacks, barrels, crates, sandbags, truck hood/bed)
+ * and Crouch-Jump tuck clearances (including warehouse window pass-through) without triggering SPEED_TAMPER.
  */
 export function clampAndResolvePlayerPos(pos, arenaOrBoxes, radius = PLAYER_RADIUS, flags = 0) {
   const isArr = Array.isArray(arenaOrBoxes);
@@ -181,30 +294,35 @@ export function clampAndResolvePlayerPos(pos, arenaOrBoxes, radius = PLAYER_RADI
 
   let x = Math.max(bounds.minX + radius, Math.min(bounds.maxX - radius, pos.x));
   let z = Math.max(bounds.minZ + radius, Math.min(bounds.maxZ - radius, pos.z));
+  // Clamp y to arena bounds. The actual floor ceiling is enforced below via propFloor+2.2.
+  // Keep the upper bound generous (8m) so watchtower slabs at y≈4m are never clamped out.
   let y = Math.max(0, Math.min(8, pos.y));
 
-  if (slabs.length || ladders.length) {
-    let supportY = 0;
-    for (const s of slabs) {
-      if (x >= s.x0 - 0.3 && x <= s.x1 + 0.3 && z >= s.z0 - 0.3 && z <= s.z1 + 0.3 && y >= s.y1 - 0.5) {
-        if (s.y1 > supportY) supportY = s.y1;
-      }
-    }
-    const nearLadder = ladders.some(
-      (l) => Math.hypot(x - l.x, z - l.z) <= (l.radius || 0.75) + 0.4 && y <= l.maxY + 0.35,
-    );
-    if (!nearLadder && y > supportY + 2.2) {
-      y = supportY + 2.2;
-    }
-    if (y < supportY) y = supportY;
-  }
+  // Compute the highest surface below the player: walkableSlabs + walkable prop tops.
+  const propFloor = computePropSupportFloorY(x, z, y, slabs, boxes, obbs);
+  const isCrouched = Boolean(flags & FLAG_CROUCH);
+  const isProne = Boolean(flags & FLAG_PRONE);
+  const isAir = Boolean(flags & FLAG_AIR);
+  const isAirCrouch = isAir && isCrouched && !isProne;
 
-  const pHeight = flags & FLAG_PRONE
-    ? COLLIDER_HEIGHT_PRONE
-    : flags & FLAG_CROUCH
-      ? COLLIDER_HEIGHT_CROUCH
-      : COLLIDER_HEIGHT_STAND;
-  const minFootClear = y + 0.36;
+  const nearLadder = ladders.length > 0 && ladders.some(
+    (l) => Math.hypot(x - l.x, z - l.z) <= (l.radius || 0.75) + 0.4 && y <= l.maxY + 0.35,
+  );
+
+  // Legacy slab-only ceiling (now also covers prop surfaces).
+  if (!nearLadder && y > propFloor + 2.2) {
+    y = propFloor + 2.2;
+  }
+  const canSnapPropFloor = !isAir || isCrouched || y >= propFloor - 0.14 || propFloor <= 1.32;
+  if (canSnapPropFloor && y < propFloor) y = propFloor;
+
+  const { pHeight, footOffset } = getColliderProfile({
+    crouched: isCrouched,
+    prone: isProne,
+    grounded: !isAir,
+    airCrouched: isAirCrouch,
+  });
+  const minFootClear = y + footOffset;
   const maxHeadY = y + pHeight;
 
   for (let pass = 0; pass < 2; pass++) {

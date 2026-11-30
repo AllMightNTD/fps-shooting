@@ -113,6 +113,7 @@ export const CROUCH_DIR_KEYS = Object.freeze([
 
 export const SOLDIER_CLIP_KEYS = Object.freeze([
   "idle",
+  "showcase_idle",
   "run",
   "crouch",
   "crouch_forward",
@@ -126,6 +127,7 @@ export const SOLDIER_CLIP_KEYS = Object.freeze([
 ]);
 
 const CLIP_MATCH_EXCLUSIONS = Object.freeze({
+  idle: Object.freeze(["showcase"]),
   run: Object.freeze(["crouch"]),
   crouch: Object.freeze(["move", "walk", "run", "forward", "backward", "left", "right"]),
   prone: Object.freeze(["move", "crawl", "forward"]),

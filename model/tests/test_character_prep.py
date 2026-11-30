@@ -20,6 +20,7 @@ DIST_FEMALE_GLB = REPO_ROOT / "model" / "dist" / "soldier_female.glb"
 DIST_FEMALE_BUNDLE = REPO_ROOT / "model" / "dist" / "soldier_female.bundle.js"
 EXPECTED_FEMALE_CLIPS = {
     "idle",
+    "showcase_idle",
     "run",
     "crouch",
     "crouch_forward",
@@ -105,7 +106,7 @@ class TestFemaleCharacterPrep(unittest.TestCase):
 
     def test_built_soldier_female_glb_and_bundle_complete(self) -> None:
         summary = inspect_glb_summary(DIST_FEMALE_GLB)
-        self.assertGreaterEqual(summary["skin_joints"], 41)
+        self.assertGreaterEqual(summary["skin_joints"], 60)
         self.assertTrue(EXPECTED_FEMALE_CLIPS.issubset(set(summary["animations"])), summary["animations"])
         self.assertIn("weapon_mount", summary["nodes"])
         self.assertIn("team_armband_L", summary["nodes"])
