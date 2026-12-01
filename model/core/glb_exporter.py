@@ -142,9 +142,12 @@ class GLBMaterial:
     roughness: float = 0.5
     opacity: float = 1.0
     transparent: bool = False
+    alpha_mode: str | None = None
+    alpha_cutoff: float = 0.5
     double_sided: bool = False
     emissive: int | None = None
     emissive_intensity: float = 1.0
+    emissive_png: bytes | None = None
     base_color_png: bytes | None = None
     metallic_roughness_png: bytes | None = None
     normal_png: bytes | None = None
@@ -253,12 +256,20 @@ def export_glb(root_nodes: list[GLBNode], scene_name: str = "Scene") -> bytes:
         if mat.normal_png is not None:
             norm_tex = get_texture_index(mat.normal_png, f"{mat.name}_normal")
             mat_dict["normalTexture"] = {"index": norm_tex, "scale": round(mat.normal_scale, 4)}
-        if mat.transparent:
+        if mat.alpha_mode == "MASK":
+            mat_dict["alphaMode"] = "MASK"
+            mat_dict["alphaCutoff"] = round(mat.alpha_cutoff, 4)
+        elif mat.transparent:
             mat_dict["alphaMode"] = "BLEND"
         if mat.double_sided:
             mat_dict["doubleSided"] = True
         if mat.emissive is not None:
             mat_dict["emissiveFactor"] = _hex_to_rgb(mat.emissive)
+        if mat.emissive_png is not None:
+            em_tex = get_texture_index(mat.emissive_png, f"{mat.name}_emissive")
+            mat_dict["emissiveTexture"] = {"index": em_tex}
+            if mat.emissive is None:
+                mat_dict["emissiveFactor"] = [1.0, 1.0, 1.0]
 
         phys_extras: dict[str, Any] = {}
         if mat.clearcoat > 0.0:

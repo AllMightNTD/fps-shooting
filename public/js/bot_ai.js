@@ -117,6 +117,55 @@ const DEFAULT_WAYPOINT_SEEDS = Object.freeze([
   [14, -9],
 ]);
 
+const BIOLAB_WAYPOINT_SEEDS = Object.freeze([
+  // Atrium N/S cover & flank avenues around Reactor Core (0, 0)
+  [-5.2, -13.5],
+  [5.2, -13.5],
+  [-5.2, 13.5],
+  [5.2, 13.5],
+  [0, -14.8],
+  [0, 14.8],
+  [-5.8, -6.5],
+  [5.8, -6.5],
+  [-5.8, 6.5],
+  [5.8, 6.5],
+  [-5.5, 0],
+  [5.5, 0],
+  // BIO LAB 01 (West wing) & SERVER ROOM (East wing) interiors
+  [-15.2, -11.5],
+  [-15.2, 0],
+  [-15.2, 11.5],
+  [-18.2, -3.5],
+  [-18.2, 3.5],
+  [15.2, -11.5],
+  [15.2, 0],
+  [15.2, 11.5],
+  [18.8, -3.0],
+  [18.8, 3.0],
+  // Spawn connector lanes (North & South)
+  [0, -21.5],
+  [0, 21.5],
+  [-10.5, -22.5],
+  [10.5, -22.5],
+  [-10.5, 22.5],
+  [10.5, 22.5],
+  [-18.5, -20.5],
+  [18.5, -20.5],
+  [-18.5, 20.5],
+  [18.5, 20.5],
+  // Staircase entries & upper CATWALK loop (walkable via auto-step-up)
+  [-3.8, -10.2],
+  [3.8, -10.2],
+  [-3.8, 10.2],
+  [3.8, 10.2],
+  [-10.2, -10.2],
+  [10.2, -10.2],
+  [-10.2, 10.2],
+  [10.2, 10.2],
+  [-10.2, 0],
+  [10.2, 0],
+]);
+
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -135,7 +184,7 @@ function stepAngleToward(cur, target, maxStep) {
 
 export function normalizeBotConfig(raw = {}) {
   const mode = raw.mode === "FFA" ? "FFA" : "TDM";
-  const mapId = raw.mapId === "harbor" ? "harbor" : "military";
+  const mapId = raw.mapId === "harbor" ? "harbor" : raw.mapId === "biolab" ? "biolab" : "military";
   const difficulty = BOT_DIFFICULTY_PRESETS[raw.difficulty] ? raw.difficulty : "medium";
   const rawCount = Number(raw.botCount);
   let botCount = Number.isFinite(rawCount) ? Math.round(rawCount) : 15;
@@ -172,7 +221,8 @@ export function buildArenaWaypoints(arena) {
       if (p && Number.isFinite(p.x) && Number.isFinite(p.z)) tryAdd(p.x, p.z);
     }
   }
-  for (const [x, z] of DEFAULT_WAYPOINT_SEEDS) tryAdd(x, z);
+  const seedList = arena && arena.mapId === "biolab" ? BIOLAB_WAYPOINT_SEEDS : DEFAULT_WAYPOINT_SEEDS;
+  for (const [x, z] of seedList) tryAdd(x, z);
   if (pts.length === 0) pts.push({ x: 0, y: 0, z: 0 });
   return pts;
 }

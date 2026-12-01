@@ -6,8 +6,8 @@ import {
   computeRoomPreviewPlacement,
 } from "../../public/js/room_preview_math.js";
 
-test("computeRoomPreviewPlacement positions podium cleanly in front-left of camera for military and harbor", () => {
-  for (const mapId of ["military", "harbor"]) {
+test("computeRoomPreviewPlacement positions podium cleanly in front-left of camera for all maps", () => {
+  for (const mapId of ["military", "harbor", "biolab"]) {
     const preset = ROOM_PREVIEW_STAGE_PRESETS[mapId];
     assert.ok(preset, `Missing room preview preset for ${mapId}`);
 

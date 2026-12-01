@@ -431,9 +431,9 @@ def _normalize_hierarchy_and_sockets(gltf: dict[str, Any]) -> None:
 
     sock_hg_idx = make_metric_socket(
         "socket_handguard",
-        pos=(-0.028, -0.044, -0.275),
-        distal=(-0.20, -0.18, -0.963),
-        palm=(0.64, 0.77, -0.04),
+        pos=(-0.018, -0.058, -0.256),
+        distal=(0.05, -0.09, -0.995),
+        palm=(0.34, 0.94, -0.06),
         is_right=False,
     )
     sock_grip_idx = make_metric_socket(

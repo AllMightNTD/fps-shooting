@@ -72,6 +72,9 @@ export function createRemotePlayersManager({
   const _targetRightP = new THREE.Vector3();
   const _fromDir = new THREE.Vector3();
   const _toDir = new THREE.Vector3();
+  const _bendDir = new THREE.Vector3();
+  const _elbowTarget = new THREE.Vector3();
+  const _poleWorld = new THREE.Vector3();
   const _pivotLocal = new THREE.Vector3();
   const _poseScratch = {
     x: 0,
@@ -328,12 +331,20 @@ export function createRemotePlayersManager({
       }
       const { hitMeshes, headBone, spineBone } = buildSkinnedHitboxes(root, playerId);
       const hipsBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.hips);
+      const lowerSpineBone = resolveRigBone(root, ["mixamorig:Spine", "Spine", "mixamorig:Spine1", "Spine1"]);
       const weaponMount = resolveRigBone(root, SOLDIER_BONE_ALIASES.rightHand);
+      const rightHandBone = resolveRigBone(root, ["mixamorig:RightHand", "RightHand", "hand_r", "Hand_R", "CC_Base_R_Hand"]);
       const leftHandBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.leftHand);
       const leftArmBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.leftArm);
       const leftForeArmBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.leftForeArm);
       const rightArmBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.rightArm);
       const rightForeArmBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.rightForeArm);
+      const leftUpLegBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.leftUpLeg);
+      const leftLegBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.leftLeg);
+      const rightUpLegBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.rightUpLeg);
+      const rightLegBone = resolveRigBone(root, SOLDIER_BONE_ALIASES.rightLeg);
+      const leftFootBone = resolveRigBone(root, ["mixamorig:LeftFoot", "LeftFoot", "foot_l", "CC_Base_L_Foot"]);
+      const rightFootBone = resolveRigBone(root, ["mixamorig:RightFoot", "RightFoot", "foot_r", "CC_Base_R_Foot"]);
       const rig = {
         root,
         characterId: resolvedCharId,
@@ -349,14 +360,22 @@ export function createRemotePlayersManager({
         activeState: initialKey,
         lastBlendDur: 0.11,
         hipsBone,
+        lowerSpineBone,
         headBone,
         spineBone,
         weaponMount,
+        rightHandBone,
         leftHandBone,
         leftArmBone,
         leftForeArmBone,
         rightArmBone,
         rightForeArmBone,
+        leftUpLegBone,
+        leftLegBone,
+        rightUpLegBone,
+        rightLegBone,
+        leftFootBone,
+        rightFootBone,
         bodyMeshes,
         teamPatchMeshes,
         hitMeshes,
@@ -570,6 +589,154 @@ export function createRemotePlayersManager({
       .normalize();
     bone.quaternion.copy(_boneLocalQuat);
     if (typeof bone.updateMatrixWorld === "function") bone.updateMatrixWorld(true);
+  }
+
+  function rotateBoneAroundWorldAxis(bone, worldAxis, angleRad) {
+    if (
+      !bone ||
+      !bone.parent ||
+      !bone.quaternion ||
+      !_deltaWorldQuat ||
+      !_boneParentQuat ||
+      !_boneLocalQuat ||
+      Math.abs(angleRad) < 1e-5 ||
+      typeof _deltaWorldQuat.setFromAxisAngle !== "function" ||
+      typeof bone.parent.getWorldQuaternion !== "function"
+    ) {
+      return;
+    }
+    _deltaWorldQuat.setFromAxisAngle(worldAxis, angleRad);
+    bone.parent.getWorldQuaternion(_boneParentQuat);
+    _boneLocalQuat
+      .copy(_boneParentQuat)
+      .invert()
+      .multiply(_deltaWorldQuat)
+      .multiply(_boneParentQuat)
+      .multiply(bone.quaternion)
+      .normalize();
+    bone.quaternion.copy(_boneLocalQuat);
+    if (typeof bone.updateMatrixWorld === "function") bone.updateMatrixWorld(true);
+  }
+
+  function solveRigTwoBoneArm(armBone, foreArmBone, handBone, targetWorldPos, elbowPoleWorldDir) {
+    if (
+      !armBone ||
+      !foreArmBone ||
+      !handBone ||
+      typeof armBone.getWorldPosition !== "function" ||
+      typeof foreArmBone.getWorldPosition !== "function" ||
+      typeof handBone.getWorldPosition !== "function" ||
+      typeof _armP.distanceTo !== "function" ||
+      typeof _bendDir.dot !== "function"
+    ) {
+      return;
+    }
+    armBone.getWorldPosition(_armP);
+    foreArmBone.getWorldPosition(_elbowP);
+    handBone.getWorldPosition(_handP);
+    const l1 = _armP.distanceTo(_elbowP);
+    const l2 = _elbowP.distanceTo(_handP);
+    if (l1 < 0.05 || l2 < 0.05) return;
+
+    _toDir.subVectors(targetWorldPos, _armP);
+    const rawDist = Math.sqrt(_toDir.lengthSq());
+    if (rawDist < 1e-5) return;
+    _toDir.multiplyScalar(1 / rawDist);
+
+    const minDist = Math.abs(l1 - l2) + 0.025;
+    const maxDist = (l1 + l2) * 0.982;
+    const d = Math.max(minDist, Math.min(maxDist, rawDist));
+    const cosA = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)));
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+
+    _bendDir.copy(elbowPoleWorldDir).addScaledVector(_toDir, -elbowPoleWorldDir.dot(_toDir));
+    if (_bendDir.lengthSq() < 1e-6) return;
+    _bendDir.normalize();
+
+    _elbowTarget.copy(_armP).addScaledVector(_toDir, l1 * cosA).addScaledVector(_bendDir, l1 * sinA);
+    swingBoneTowardWorldPoint(armBone, foreArmBone, _elbowTarget);
+    swingBoneTowardWorldPoint(foreArmBone, handBone, targetWorldPos);
+  }
+
+  function applyTacticalRifleStance(rig, contQuat, desiredState, aimPitch = 0) {
+    if (
+      !rig ||
+      !rig.root ||
+      !rig.weaponMount ||
+      !contQuat ||
+      typeof rig.weaponMount.getWorldPosition !== "function"
+    ) {
+      return;
+    }
+    const isRun = desiredState === "run";
+    const lowerK = isRun ? 0.16 : 1.0;
+    const upperK = isRun ? 0.78 : 1.0;
+
+    if (typeof rig.root.updateMatrixWorld === "function") {
+      rig.root.updateMatrixWorld(true);
+    }
+    _charFwd.set(0, 0, -1).applyQuaternion(contQuat).normalize();
+    _charUp.set(0, 1, 0).applyQuaternion(contQuat).normalize();
+    _charRight.set(1, 0, 0).applyQuaternion(contQuat).normalize();
+
+    // 1. Athletic center-of-gravity stance: natural knee flex + planted boots + gentle forward torso lean
+    if (lowerK > 0.01) {
+      const kneeTheta = 0.135 * lowerK;
+      rotateBoneAroundWorldAxis(rig.leftUpLegBone, _charRight, kneeTheta);
+      rotateBoneAroundWorldAxis(rig.rightUpLegBone, _charRight, kneeTheta);
+      rotateBoneAroundWorldAxis(rig.leftLegBone, _charRight, -2 * kneeTheta);
+      rotateBoneAroundWorldAxis(rig.rightLegBone, _charRight, -2 * kneeTheta);
+      rotateBoneAroundWorldAxis(rig.leftFootBone, _charRight, kneeTheta);
+      rotateBoneAroundWorldAxis(rig.rightFootBone, _charRight, kneeTheta);
+      rig.root.position.y -= 0.012 * lowerK;
+    }
+    rotateBoneAroundWorldAxis(rig.lowerSpineBone || rig.spineBone, _charRight, -0.125 * upperK);
+    // Keep eyes level into optic while tilting head subtly right for natural cheek-weld on stock
+    rotateBoneAroundWorldAxis(rig.headBone, _charRight, 0.175 * upperK);
+    rotateBoneAroundWorldAxis(rig.headBone, _charFwd, 0.155 * upperK);
+    if (typeof rig.root.updateMatrixWorld === "function") {
+      rig.root.updateMatrixWorld(true);
+    }
+
+    // 2. Tuck shooting hand slightly back toward right shoulder pocket so M4/AWM stock seats solidly
+    const rightTip = rig.rightHandBone || rig.weaponMount;
+    if (rig.rightArmBone && rig.rightForeArmBone && rightTip) {
+      rightTip.getWorldPosition(_rhWorld);
+      _targetRightP
+        .copy(_rhWorld)
+        .addScaledVector(_charFwd, -0.052 * upperK)
+        .addScaledVector(_charUp, -0.012 * upperK)
+        .addScaledVector(_charRight, 0.012 * upperK);
+      _poleWorld
+        .copy(_charUp)
+        .multiplyScalar(-0.84)
+        .addScaledVector(_charRight, 0.48)
+        .addScaledVector(_charFwd, -0.24);
+      solveRigTwoBoneArm(rig.rightArmBone, rig.rightForeArmBone, rightTip, _targetRightP, _poleWorld);
+      if (typeof rig.root.updateMatrixWorld === "function") {
+        rig.root.updateMatrixWorld(true);
+      }
+    }
+
+    // 3. Drop left elbow downward and pull support hand back to mid-handguard / near magwell
+    if (rig.leftArmBone && rig.leftForeArmBone && rig.leftHandBone) {
+      rig.weaponMount.getWorldPosition(_rhWorld);
+      _aimDir
+        .copy(_charFwd)
+        .addScaledVector(_charUp, Math.sin(aimPitch) * 0.65)
+        .normalize();
+      _targetP
+        .copy(_rhWorld)
+        .addScaledVector(_aimDir, 0.215)
+        .addScaledVector(_charUp, 0.004)
+        .addScaledVector(_charRight, -0.014);
+      _poleWorld
+        .copy(_charUp)
+        .multiplyScalar(-0.94)
+        .addScaledVector(_charRight, -0.28)
+        .addScaledVector(_charFwd, 0.18);
+      solveRigTwoBoneArm(rig.leftArmBone, rig.leftForeArmBone, rig.leftHandBone, _targetP, _poleWorld);
+    }
   }
 
   function applyTwoHandedPistolPose(rig, contQuat, isProne, aimPitch = 0) {
@@ -866,10 +1033,13 @@ export function createRemotePlayersManager({
 
       if (av.weaponPivot && typeof av.container.worldToLocal === "function") {
         const isShowcase = desiredState === "showcase_idle";
+        const isPistol = av.weaponId === "pistol";
+        const fwdOff = isShowcase ? 0.068 : isPistol ? 0.024 : isProne ? -0.018 : -0.036;
+        const upOff = isShowcase ? -0.024 : isPistol ? -0.012 : -0.004;
         _pivotLocal
           .copy(_rhWorld)
-          .addScaledVector(_aimDir, isShowcase ? 0.068 : 0.024)
-          .addScaledVector(_charUp, isShowcase ? -0.024 : -0.012);
+          .addScaledVector(_aimDir, fwdOff)
+          .addScaledVector(_charUp, upOff);
         av.container.worldToLocal(_pivotLocal);
         av.weaponPivot.position.copy(_pivotLocal);
         av.weaponPivot.quaternion.copy(_contQuat).invert().multiply(_desiredWorldQuat);
@@ -1343,10 +1513,15 @@ export function createRemotePlayersManager({
         if (rig.spineBone) rig.spineBone.rotation.x += pose.pitch * 0.28 * pitchScale;
         if (rig.headBone) rig.headBone.rotation.x += pose.pitch * 0.52 * pitchScale;
 
-        // Pull both arms into chest-forward two-handed pistol hold when Glock-17 is active
-        if (av.weaponId === "pistol" && !isProne && _contQuat) {
+        // Pull both arms into chest-forward two-handed pistol hold when Glock-17 is active,
+        // or seat M416/AWM stock into right shoulder with athletic combat stance & bent support arm
+        if (_contQuat && !isProne) {
           _contQuat.copy(av.container.quaternion);
-          applyTwoHandedPistolPose(rig, _contQuat, isProne, pose.pitch);
+          if (av.weaponId === "pistol") {
+            applyTwoHandedPistolPose(rig, _contQuat, isProne, pose.pitch);
+          } else if (desiredState === "idle" || desiredState === "run") {
+            applyTacticalRifleStance(rig, _contQuat, desiredState, pose.pitch);
+          }
         }
 
         // Align un-sheared weaponPivot (plus weaponMount telemetry bone) squarely into palm-to-palm sightline

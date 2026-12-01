@@ -323,6 +323,7 @@ test("IFF preference normalizers enforce 2B defaults and reject invalid/maliciou
 
 test("computeIffUniformValues converts military sRGB highlight to deep linear RGB and calibrates harbor", () => {
   const milRed = computeIffUniformValues({ enemyColor: "red", rimStrength: "strong", mapId: "military" });
+  const biolabRed = computeIffUniformValues({ enemyColor: "red", rimStrength: "strong", mapId: "biolab" });
   const harborRed = computeIffUniformValues({ enemyColor: "red", rimStrength: "strong", mapId: "harbor" });
   const offCfg = computeIffUniformValues({ enemyColor: "red", rimStrength: "off", mapId: "military" });
 
@@ -330,6 +331,7 @@ test("computeIffUniformValues converts military sRGB highlight to deep linear RG
   assert.ok(milRed.rgb[0] > 0.99);
   assert.ok(milRed.rgb[1] < 0.03, `Expected deep linear red green channel <0.03, got ${milRed.rgb[1]}`);
   assert.ok(milRed.hdrBoost > harborRed.hdrBoost, "Daylight military should have higher HDR rim gain than dark harbor");
+  assert.ok(milRed.hdrBoost > biolabRed.hdrBoost && biolabRed.hdrBoost > harborRed.hdrBoost, "Biolab dark-facility HDR boost calibrates between harbor and daylight military");
   assert.equal(offCfg.intensity, 0);
 });
 

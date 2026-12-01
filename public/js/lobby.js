@@ -68,8 +68,10 @@ export function createLobbyController({
   const createMapCards = Array.from(document.querySelectorAll("#createMapPicker .createMapThumb"));
   const milReadyChip = document.getElementById("milReadyChip");
   const harborReadyChip = document.getElementById("harborReadyChip");
+  const biolabReadyChip = document.getElementById("biolabReadyChip");
   const botMilReadyChip = document.getElementById("botMilReadyChip");
   const botHarborReadyChip = document.getElementById("botHarborReadyChip");
+  const botBiolabReadyChip = document.getElementById("botBiolabReadyChip");
 
   const botModeBtns = Array.from(document.querySelectorAll("[data-bot-mode]"));
   const botDiffBtns = Array.from(document.querySelectorAll("[data-bot-diff]"));
@@ -118,9 +120,17 @@ export function createLobbyController({
   let pendingJoinRoomId = null;
   let currentRooms = [];
 
+  const normalizeSelectableMap = (m) => (m === "harbor" ? "harbor" : m === "biolab" ? "biolab" : "military");
+  const syncSecondaryChip = (chipEl, isSelected, cached) => {
+    if (!chipEl) return;
+    chipEl.textContent = isSelected
+      ? (cached ? "ĐANG CHỌN • SẴN SÀNG" : "ĐANG NẠP...")
+      : (cached ? "ĐÃ SẴN SÀNG" : "CHỌN ĐỂ NẠP");
+  };
+
   try {
     const qpMap = new URLSearchParams(location.search).get("map");
-    if (qpMap === "harbor" || qpMap === "military") {
+    if (qpMap === "harbor" || qpMap === "biolab" || qpMap === "military") {
       selectedPracticeMap = qpMap;
       botConfig.mapId = qpMap;
       if (soloMapEl) soloMapEl.value = qpMap;
@@ -130,6 +140,7 @@ export function createLobbyController({
 
   function syncPracticeCardUI() {
     const harborCached = typeof isMapCachedFn === "function" ? isMapCachedFn("harbor") : false;
+    const biolabCached = typeof isMapCachedFn === "function" ? isMapCachedFn("biolab") : false;
     for (const card of practiceCards) {
       const mId = card.dataset.map;
       const isSel = mId === selectedPracticeMap;
@@ -139,12 +150,8 @@ export function createLobbyController({
     if (milReadyChip) {
       milReadyChip.textContent = selectedPracticeMap === "military" ? "ĐANG CHỌN • SẴN SÀNG" : "SẴN SÀNG";
     }
-    if (harborReadyChip) {
-      harborReadyChip.textContent =
-        selectedPracticeMap === "harbor"
-          ? (harborCached ? "ĐANG CHỌN • SẴN SÀNG" : "ĐANG NẠP...")
-          : (harborCached ? "ĐÃ SẴN SÀNG" : "CHỌN ĐỂ NẠP");
-    }
+    syncSecondaryChip(harborReadyChip, selectedPracticeMap === "harbor", harborCached);
+    syncSecondaryChip(biolabReadyChip, selectedPracticeMap === "biolab", biolabCached);
     if (soloMapEl && soloMapEl.value !== selectedPracticeMap) {
       soloMapEl.value = selectedPracticeMap;
     }
@@ -152,6 +159,7 @@ export function createLobbyController({
 
   function syncBotSetupUI() {
     const harborCached = typeof isMapCachedFn === "function" ? isMapCachedFn("harbor") : false;
+    const biolabCached = typeof isMapCachedFn === "function" ? isMapCachedFn("biolab") : false;
     for (const btn of botModeBtns) {
       const isSel = btn.dataset.botMode === botConfig.mode;
       btn.classList.toggle("selected", isSel);
@@ -170,12 +178,8 @@ export function createLobbyController({
     if (botMilReadyChip) {
       botMilReadyChip.textContent = botConfig.mapId === "military" ? "ĐANG CHỌN • SẴN SÀNG" : "SẴN SÀNG";
     }
-    if (botHarborReadyChip) {
-      botHarborReadyChip.textContent =
-        botConfig.mapId === "harbor"
-          ? (harborCached ? "ĐANG CHỌN • SẴN SÀNG" : "ĐANG NẠP...")
-          : (harborCached ? "ĐÃ SẴN SÀNG" : "CHỌN ĐỂ NẠP");
-    }
+    syncSecondaryChip(botHarborReadyChip, botConfig.mapId === "harbor", harborCached);
+    syncSecondaryChip(botBiolabReadyChip, botConfig.mapId === "biolab", biolabCached);
     if (botCountEl) botCountEl.value = String(botConfig.botCount);
     if (botKillsEl) botKillsEl.value = String(botConfig.killLimit);
     if (botTeamSummaryEl) {
@@ -185,7 +189,7 @@ export function createLobbyController({
   }
 
   function syncCreateMapUI(mapId) {
-    const safeMap = mapId === "harbor" ? "harbor" : "military";
+    const safeMap = normalizeSelectableMap(mapId);
     if (createMapEl) createMapEl.value = safeMap;
     for (const btn of createMapCards) {
       const isSel = btn.dataset.createMap === safeMap;
@@ -195,7 +199,9 @@ export function createLobbyController({
         span.textContent =
           btn.dataset.createMap === "military"
             ? `${isSel ? "✓ " : ""}Khu Quân Sự Cũ (5v5)`
-            : `${isSel ? "✓ " : ""}Bến Cảng Mưa`;
+            : btn.dataset.createMap === "biolab"
+              ? `${isSel ? "✓ " : ""}Phòng Thí Nghiệm`
+              : `${isSel ? "✓ " : ""}Bến Cảng Mưa`;
       }
     }
   }
@@ -286,7 +292,17 @@ export function createLobbyController({
       const tr = document.createElement("tr");
       const nameTd = makeEl("td", "", (r.hasPassword ? "[Khóa] " : "") + r.name);
       const modeTd = makeEl("td", "", r.mode === "FFA" ? "Đấu Đơn (FFA)" : "Đấu Đội (TDM)");
-      const mapTd = makeEl("td", "", r.map === "harbor" ? "Bến Cảng Mưa" : r.map === "military" ? "Khu Quân Sự Cũ" : r.map);
+      const mapTd = makeEl(
+        "td",
+        "",
+        r.map === "harbor"
+          ? "Bến Cảng Mưa"
+          : r.map === "biolab"
+            ? "Phòng Thí Nghiệm"
+            : r.map === "military"
+              ? "Khu Quân Sự Cũ"
+              : r.map,
+      );
       const countTd = makeEl("td", "", `${r.playerCount}/${r.maxPlayers}`);
       const stTd = makeEl("td", "", STATE_LABEL[r.state] || r.state);
       stTd.style.color = r.state === "WAITING" ? "#4ec3b0" : "#f0b429";
@@ -362,7 +378,7 @@ export function createLobbyController({
   let isSwitchingSoloMap = false;
 
   function selectPracticeMap(targetMap, triggerLaunch = false) {
-    const safeMap = targetMap === "harbor" ? "harbor" : "military";
+    const safeMap = normalizeSelectableMap(targetMap);
     const alreadySelected = selectedPracticeMap === safeMap;
     selectedPracticeMap = safeMap;
     syncPracticeCardUI();
@@ -425,7 +441,7 @@ export function createLobbyController({
   let isSwitchingBotMap = false;
 
   function selectBotMap(targetMap, triggerLaunch = false) {
-    const safeMap = targetMap === "harbor" ? "harbor" : "military";
+    const safeMap = normalizeSelectableMap(targetMap);
     const alreadySelected = botConfig.mapId === safeMap;
     botConfig.mapId = safeMap;
     syncBotSetupUI();

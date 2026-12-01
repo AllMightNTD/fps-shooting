@@ -187,33 +187,35 @@ export function computeIffUniformValues({
   const charMeta = getCharacterMeta(characterId);
   const allowClothRecolor = !isShowcase && Boolean(charMeta && charMeta.clothRecolor);
   const isHarbor = mapId === "harbor";
+  const isBiolab = mapId === "biolab";
+  const isDarkMap = isHarbor || isBiolab;
   const [sr, sg, sb] = colorPreset.rimRgbSrgb;
   const [cr, cg, cb] = clothPreset.clothRgbSrgb;
 
   const toMapLinear = (v) =>
-    isHarbor ? Math.pow(Math.max(0, v), 1.35) : srgbChannelToLinear(v);
+    isDarkMap ? Math.pow(Math.max(0, v), 1.35) : srgbChannelToLinear(v);
 
   const rgb = [toMapLinear(sr), toMapLinear(sg), toMapLinear(sb)];
   const clothRgb = [toMapLinear(cr), toMapLinear(cg), toMapLinear(cb)];
 
-  const mapGain = isHarbor ? 0.88 : 1.08;
+  const mapGain = isHarbor ? 0.88 : isBiolab ? 0.94 : 1.08;
   const intensity = isAlly || isShowcase ? 0 : rimPreset.intensity;
-  const heroFillLift = isShowcase ? 0.06 : isHarbor ? 0.145 : 0.105;
-  const fogAtten = isShowcase ? 0.10 : isHarbor ? 0.46 : 0.42;
+  const heroFillLift = isShowcase ? 0.06 : isHarbor ? 0.145 : isBiolab ? 0.132 : 0.105;
+  const fogAtten = isShowcase ? 0.10 : isHarbor ? 0.46 : isBiolab ? 0.40 : 0.42;
   const coolRimStrength = isShowcase
     ? 0.34
     : isAlly
-      ? isHarbor
+      ? isDarkMap
         ? 0.22
         : 0.18
       : intensity > 0
-        ? isHarbor
+        ? isDarkMap
           ? 0.14
           : 0.12
-        : isHarbor
+        : isDarkMap
           ? 0.20
           : 0.18;
-  const clothLumaGain = clothPreset.lumaGain * (isHarbor ? 1.12 : 1.0);
+  const clothLumaGain = clothPreset.lumaGain * (isDarkMap ? 1.12 : 1.0);
 
   return {
     relation: normRelation,

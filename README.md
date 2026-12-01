@@ -31,9 +31,10 @@ Trò chơi bắn súng góc nhìn thứ nhất (FPS) trên nền WebGL sử dụ
 │   │   ├── test_military_map.mjs    # Unit & integration test cho Triangle-BVH, thang tháp canh 4m & đồng bộ map Khu Quân Sự Cũ
 │   │   ├── test_jump_physics.mjs    # Unit & integration test nhảy lên vật thể, Crouch-Jump, Auto Step-Up & vượt cửa sổ kho
 │   │   ├── test_graphics_quality.mjs # Unit test AAA cho 3 mức đồ họa Thấp/Vừa/Cao & tự động nhận diện máy yếu
-│   │   └── test_loading_manager.mjs # Unit test AAA cho yieldToUI, tracker tiến độ, nạp VRAM theo lô & cache chuyển map 0ms
+│   │   ├── test_loading_manager.mjs # Unit test AAA cho yieldToUI, tracker tiến độ, nạp VRAM theo lô & cache chuyển map 0ms
+│   │   └── test_biolab_map.mjs      # Unit & integration test Map 3 Phòng Thí Nghiệm (spawns Bắc–Nam, Bot AI, static routes)
 ├── shared/
-│   └── maps/               # military_layout.json & military_colliders.json dùng chung Client/Server (A:9, B:9, FFA:16 spawns)
+│   └── maps/               # military_*.json & biolab_*.json dùng chung Client/Server (layout + colliders)
 ├── public/                 # Giao diện & Engine phía Client (ES Modules)
 │   ├── FPS.html            # Loading 4 bước, Lobby Luyện tập, Phòng chờ 3D Showcase theo demo, HUD & Cài đặt
 │   ├── assets/             # Tài nguyên WebP/PNG (loading_bg, map thumbs, avatar_{swat,female}.webp, fps_arms_female_*.png)
@@ -56,6 +57,8 @@ Trò chơi bắn súng góc nhìn thứ nhất (FPS) trên nền WebGL sử dụ
 │       ├── arm_rig.js      # Bộ giải IK 2 xương giải tích, SKINNED_ARM_POSES (M416/Pistol/Sniper+Bolt) & gập ngón bóp cò
 │       ├── map_collision.js # Triangle-BVH raycast, trượt tường AABB/OBB, sàn nâng 4m & leo thang tháp canh
 │       ├── map_loader.js   # Nạp bất đồng bộ map Khu Quân Sự Cũ (yieldToUI, Sky Dome, vũng nước PBR, InstancedMesh, cây/núi & FogExp2)
+│       ├── biolab_map.js   # Builder 3D & đổ bóng đa nguồn 60 FPS cho Map 3 Phòng Thí Nghiệm (Bio Lab 01)
+│       ├── biolab_map_data.js # Dữ liệu layout & colliders export tự động từ Python cho Bio Lab 01
 │       └── game.js         # Engine Three.js r128 hỗ trợ LAN PvP, Đấu với Máy (TDM/FFA), Sinh tồn Drone, Death Cam & VFX nhấp nháy bảo vệ
 ├── FPS.html                # Trang chuyển hướng trỏ về public/FPS.html
 ├── GEMINI.md               # Quy chuẩn kỹ thuật và quy trình làm việc của dự án
@@ -84,8 +87,9 @@ Trò chơi bắn súng góc nhìn thứ nhất (FPS) trên nền WebGL sử dụ
 ### Build model 3D bằng Python (khi chỉnh sửa trong `model/`)
 
 ```bash
-python3 -m model.build            # Build toàn bộ vũ khí + fps_arms + texture tay Nữ
-python3 -m model.build --arms-only # Chỉ build lại fps_arms + fps_arms_female_*.png (không ghi đè soldier.glb từ Blender)
+python3 -m model.build --arms-only   # Build lại riêng fps_arms + texture tay Nữ
+python3 -m model.build --biolab-only --tex-size 256  # Build riêng 7 .glb + 12 PNG cho Map 3 Bio Lab 01 (không ghi đè soldier*.glb)
+python3 -m model.maps.biolab_spec    # Xuất lại shared/maps/biolab_*.json và public/js/biolab_map_data.js
 ```
 
 Lệnh trên dựng/chuyển đổi và tạo mới các cặp asset `m416`, `pistol`, `awm` (chuẩn hóa trục `-Z`/mét với 4 socket IK), `fps_arms` (SWAT áo tay dài **Urban Digital Camo** + găng carbon đen nhám) kèm bộ texture `public/assets/fps_arms_female_{albedo,mr,normal,occ}.png` cho `VALKYRIE` (cánh tay trần tự nhiên + vòng cổ tay đen nhám + găng hở ngón) trong `model/dist/` và `public/assets/`. Xem chi tiết tại [model/README.md](model/README.md).
@@ -162,7 +166,11 @@ _(Có thể đổi phím, độ nhạy chuột, độ nhạy ADS, đảo trục 
   - **Marker Đồng đội Xuyên tường Thông minh (PUBG + Valorant):** Đồng đội sau tường hiện mũi tên Cyan + mét khoảng cách (`depthTest: false`), tự mờ xuống `~0.15` khi tâm ngắm đi sát (`Crosshair Proximity Fade`) hoặc khi ngắm `ADS/AWM` để không che kẻ địch đứng phía trước; nhìn trực tiếp mới hiện tên + thanh máu mảnh. Radar 2D hiển thị đồng đội dạng mũi tên xoay đúng hướng nhìn.
 
 - **Luyện tập Offline — Đấu với Máy (TDM & FFA `8v8`/`9v9`) & Sinh tồn Drone (`public/js/bot_ai.js`, `lobby.js`, `lobby_utils.js`, `FPS.html`):**
-  - Từ Sảnh chính bấm **Luyện tập** để chọn **Đấu với Máy** (chọn chế độ **Đấu Đơn FFA** hoặc **Đấu Đội TDM**, bản đồ 3D `Khu Quân Sự Cũ` / `Bến Cảng Mưa`, 3 mức độ khó `Dễ` / `Trung bình` / `Khó`, số Bot `5/9/11/13/15/17` — mặc định `15` Bot = `8v8`, tối đa `9v9`, mục tiêu mạng `15–50`) hoặc **Sinh tồn (Drone)**. Phòng LAN hỗ trợ `4–18` người chơi (mặc định `16` = `8v8`, tối đa `9v9`), tận dụng trọn bộ `9` điểm spawn/phe TDM & `16` điểm FFA. Bot dùng chung nhân vật SWAT/Nữ `11` clips (`idle/showcase_idle/run/crouch/crouch_forward/crouch_backward/crouch_left/crouch_right/jump/prone/prone_move`) và 3 vũ khí (`M416`, `Glock-17`, `AWM`).
+  - Từ Sảnh chính bấm **Luyện tập** để chọn **Đấu với Máy** (chọn chế độ **Đấu Đơn FFA** hoặc **Đấu Đội TDM**, bản đồ 3D `Khu Quân Sự Cũ` / `Bến Cảng Mưa` / `Phòng Thí Nghiệm`, 3 mức độ khó `Dễ` / `Trung bình` / `Khó`, số Bot `5/9/11/13/15/17` — mặc định `15` Bot = `8v8`, tối đa `9v9`, mục tiêu mạng `15–50`) hoặc **Sinh tồn (Drone)**. Phòng LAN hỗ trợ `4–18` người chơi (mặc định `16` = `8v8`, tối đa `9v9`), tận dụng trọn bộ `9` điểm spawn/phe TDM & `16` điểm FFA. Bot dùng chung nhân vật SWAT/Nữ `11` clips (`idle/showcase_idle/run/crouch/crouch_forward/crouch_backward/crouch_left/crouch_right/jump/prone/prone_move`) và 3 vũ khí (`M416`, `Glock-17`, `AWM`).
+- **Map 3 — Phòng Thí Nghiệm (`biolab`, `model/maps/biolab_*.py`, `public/js/biolab_map.js`):**
+  - Tổ hợp hầm ngầm công nghiệp đối xứng **Bắc–Nam** (`52m × 64m × 8.4m`) xoay quanh lõi **Lò Phản Ứng Sinh Học** đa tầng trung tâm (`(0,0,0)`), cánh Tây **`BIO LAB 01`** (buồng ủ mẫu cyan + máy trạm CRT) và cánh Đông **`SERVER ROOM`** (dàn tủ server LED đỏ/cyan).
+  - Bổ sung tầng 2 **`CATWALK`** (`y = 3.80m`) dạng sàn lưới thép đục lỗ (`alphaTest + MeshDepthMaterial`) kết nối bằng **4 cầu thang thép** `16` bậc (`0.2375m/bậc <= 0.44m Auto Step-Up`) và lan can `0.75m` (`moveOnly`, chặn rơi nhưng bắn xuyên và nhảy qua được).
+  - Ánh sáng tối công nghiệp kết hợp **đổ bóng đa nguồn mượt 60 FPS**: `1` DirectionalLight + `3` SpotLight có shadow map (`biolab` trần, cửa `BIO LAB 01` cyan, cửa `SERVER ROOM` xanh mát) giữ `castShadow` bất biến (`16px` ở mức Thấp, `256/512/1024px` ở Vừa/Cao) cho `0` shader recompile kèm bóng tiếp xúc AO và `4` đèn điểm phụ không đổ bóng.
 - **Nhảy lên Vật thể, Crouch-Jump & Vượt cửa sổ (`public/js/spawn_rules.js`, `map_collision.js`, `bot_ai.js`, `game.js`):**
   - Áp dụng va chạm bề mặt trên kiểu Truy Kích / CS: nhảy thường (`vy = 7.7 m/s`) leo được `tire_stack` (`0.62m`), `oil_barrel` (`0.88m`), `sandbag` (`1.10m`) và `wood_crate` (`1.20m`); nhấn **Crouch-Jump (`Space + C`)** thu gọn chân để trèo lên `truck_hood` (`1.38m`) và `truck_bed` (`1.56m`) cũng như nhảy **qua bệ cửa sổ nhà kho** (`warehouse_sill` `1.05m`, gầm lanh tô `2.15m`); tự động bước bậc **Auto Step-Up** (`≤ 0.44m`) giữa các bề mặt kề nhau; **chặn leo container (`≥ 2.575m`) và tường cao**. Server `clampAndResolvePlayerPos` & Bot AI đồng bộ cùng nguồn `computePropSupportFloorY` và `getColliderProfile`.
 - **Spawn Protection nhấp nháy kiểu CS2, Invulnerability Frames & Hồi sinh TDM/FFA (`public/js/spawn_rules.js`, `server/lag_comp.js`, `server/Match.js`, `public/js/remote_players.js`, `public/js/hud_ui.js`):**
@@ -173,8 +181,8 @@ _(Có thể đổi phím, độ nhạy chuột, độ nhạy ADS, đảo trục 
 
 ## Kiểm thử
 
-- **Python Unit Tests (`uv run --offline --with numpy --with pillow python -m unittest discover -s model/tests`):** **37/37 PASS** (`test_arms_model.py`, `test_awm_model.py`, `test_character_prep.py`, `test_m416_model.py`, `test_military_assets.py`, `test_pistol_model.py`, `test_soldier_model.py`, `test_swat_tactical_textures.py`).
-- **Node.js Tests (`node --test server/tests/test_*.mjs` & `test_lan_v2.js`):** **114/114 unit + 6/6 LAN PASS** (gồm `test_fps_arms_sync.mjs`, `test_room_3d_preview.mjs`, `test_room_ui_state.mjs`, `test_iff_system.mjs`, `test_character_sync.mjs`, `test_jump_physics.mjs`, `test_spawn_protection.mjs`, `damage_model`, `server_hitreg_anticheat`, `lan_v2`, `arm_rig`, `soldier_anim`, `weapon_audio`, `military_map`, `graphics_quality`, `loading_manager`, `net_utils`, `defeat_screen`, `build_static`).
+- **Python Unit Tests (`python3 -m unittest discover -s model/tests -v`):** **40/40 PASS** (`test_arms_model.py`, `test_awm_model.py`, `test_biolab_model.py`, `test_character_prep.py`, `test_m416_model.py`, `test_military_assets.py`, `test_pistol_model.py`, `test_soldier_model.py`, `test_swat_tactical_textures.py`).
+- **Node.js Tests (`node --test server/tests/*.js server/tests/*.mjs`):** **126/126 PASS** (gồm `test_biolab_map.mjs`, `test_fps_arms_sync.mjs`, `test_room_3d_preview.mjs`, `test_room_ui_state.mjs`, `test_iff_system.mjs`, `test_character_sync.mjs`, `test_jump_physics.mjs`, `test_spawn_protection.mjs`, `damage_model`, `server_hitreg_anticheat`, `lan_v2`, `arm_rig`, `soldier_anim`, `weapon_audio`, `military_map`, `graphics_quality`, `loading_manager`, `net_utils`, `defeat_screen`, `build_static`).
 - **Trình duyệt Headless (Chrome/Playwright):**
   - `verify_practice_bots_protection_e2e.py` (**PASS**): Điều hướng Lobby `home → practice → survival/bot` (TDM & FFA `8v8` với `15` Bot SWAT `soldier.glb`, AWM double-zoom `10.47 ms/frame` ~`95.5 FPS`), nhấp nháy Spawn Protection (`#spawnProtectBar` + `#shieldVignette`), bắn trúng khiên (`0` damage + `hmShield`), hủy khiên khi bắn, Death Cam / `#respawnBanner` và hồi sinh lại với `i-frames` + giáp mới (`0` console/pageerror/HTTP>=400).
   - `verify_lan_v2_e2e.py` (**PASS**): 3-tab Lobby → Phòng chờ → Mật khẩu → Chat → Kick → Host Cài đặt → `STARTING` → `PLAYING` → Headshot → `ENDING` → `"Về phòng ngay"` → Reconnect tab → Solo Drone (`0` console/pageerror).

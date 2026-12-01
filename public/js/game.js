@@ -33,6 +33,8 @@ import {
   getSpawnRuleForMode,
 } from "/js/spawn_rules.js";
 import { createMilitaryMapLoader } from "/js/map_loader.js";
+import { createBiolabMapLoader, sampleBiolabPuddle } from "/js/biolab_map.js";
+import { BIOLAB_COLLIDERS } from "/js/biolab_map_data.js";
 import {
   collectSceneTextures,
   compileScenePass,
@@ -380,8 +382,12 @@ export function createGameEngine({
   let loopStarted = false;
 
   function buildBotArenaForMap(mapId) {
-    const safeId = mapId === "harbor" ? "harbor" : "military";
+    const safeId = normalizeMapId(mapId);
     if (botArenaCache[safeId]) return botArenaCache[safeId];
+    if (safeId === "biolab" && BIOLAB_COLLIDERS) {
+      botArenaCache[safeId] = BIOLAB_COLLIDERS;
+      return botArenaCache[safeId];
+    }
     if (safeId === "military" && MILITARY_COLLIDERS) {
       botArenaCache[safeId] = MILITARY_COLLIDERS;
       return botArenaCache[safeId];
@@ -549,6 +555,7 @@ export function createGameEngine({
   });
 
   const militaryLoader = createMilitaryMapLoader({ renderer: R, THREE });
+  const biolabLoader = createBiolabMapLoader({ renderer: R, THREE });
   sceneMgr = createSceneManager({
     THREE,
     $,
@@ -579,6 +586,7 @@ export function createGameEngine({
     audioEngine,
     buildHarborSceneAsync,
     militaryLoader,
+    biolabLoader,
     detectHardwareTier,
     resolveQualityPreset,
     computeEffectivePixelRatio,
@@ -1334,11 +1342,13 @@ export function createGameEngine({
       if (stepIdx !== lastStepIdx) {
         lastStepIdx = stepIdx;
         if (activeState === "play") {
+          const curMap = sceneMgr.getActiveMapId();
           const militaryData = sceneMgr.getMilitaryData();
           let surface = "concrete";
-          if (onLadder || P.y > 2.5) surface = "metal";
-          else if (P.y > 0.1 && sceneMgr.getActiveMapId() !== "harbor") surface = "metal"; // standing on a prop
-          else if (sceneMgr.getActiveMapId() === "harbor") surface = "puddle";
+          if (onLadder || P.y > (curMap === "biolab" ? 0.45 : 2.5)) surface = "metal";
+          else if (P.y > 0.1 && curMap === "military") surface = "metal"; // standing on a military prop
+          else if (curMap === "harbor") surface = "puddle";
+          else if (curMap === "biolab") surface = sampleBiolabPuddle(P.x, P.z) > 0.38 ? "puddle" : "concrete";
           else if (militaryData && militaryData.samplePuddle && militaryData.samplePuddle(P.x, P.z) > 0.35) {
             surface = "puddle";
           }
@@ -1955,6 +1965,9 @@ export function createGameEngine({
     if (targetMap === "military") {
       P.set(0, 0, -40);
       yaw = Math.PI;
+    } else if (targetMap === "biolab") {
+      P.set(0, 0, 12.6);
+      yaw = 0;
     } else {
       P.set(0, 0, 0);
       yaw = 0;
@@ -2023,7 +2036,12 @@ export function createGameEngine({
 
   async function bootstrapInitialScene(defaultMapId = sceneMgr.getInitialDefaultMap()) {
     const target = normalizeMapId(defaultMapId);
-    const mapLabel = target === "harbor" ? "Bến Cảng Mưa" : "Khu Quân Sự Cũ";
+    const mapLabel =
+      target === "harbor"
+        ? "Bến Cảng Mưa"
+        : target === "biolab"
+          ? "Phòng Thí Nghiệm"
+          : "Khu Quân Sự Cũ";
     const tracker = createLoadingTracker((st) => {
       sceneMgr.emitLoading({
         visible: true,
@@ -2058,7 +2076,7 @@ export function createGameEngine({
       await yieldToUI();
     } catch (err) {
       console.error("Startup bootstrap encountered an error, applying fallback:", err);
-      if (target === "military" && !sceneMgr.getMilitaryData()) {
+      if (target !== "harbor" && !sceneMgr.getCachedMapData(target)) {
         try {
           await sceneMgr.buildMapAssetsAsync("harbor");
           sceneMgr.activateCachedMap("harbor");
@@ -2121,8 +2139,12 @@ export function createGameEngine({
         vmCam.quaternion.copy(cam.quaternion);
         vmCam.updateMatrixWorld(true);
         const mil = sceneMgr.getMilitaryData();
-        if (sceneMgr.getActiveMapId() === "military" && mil && mil.updateAtmosphere) {
+        const bio = sceneMgr.getBiolabData ? sceneMgr.getBiolabData() : null;
+        const activeM = sceneMgr.getActiveMapId();
+        if (activeM === "military" && mil && mil.updateAtmosphere) {
           mil.updateAtmosphere(sceneMgr.getGt(), cam.position, sceneMgr.getActiveQuality().preset);
+        } else if (activeM === "biolab" && bio && bio.updateAtmosphere) {
+          bio.updateAtmosphere(sceneMgr.getGt(), cam.position, sceneMgr.getActiveQuality().preset);
         }
         sceneMgr.markShadowDirty();
       },

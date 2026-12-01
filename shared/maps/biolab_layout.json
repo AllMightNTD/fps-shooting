@@ -1,0 +1,1369 @@
+{
+  "mapId": "biolab",
+  "name": "Phòng Thí Nghiệm",
+  "bounds": {
+    "minX": -26.0,
+    "maxX": 26.0,
+    "minZ": -32.0,
+    "maxZ": 32.0,
+    "wallHeight": 8.4
+  },
+  "spawns": {
+    "A": [
+      {
+        "x": -3.2,
+        "y": 0.0,
+        "z": -28.0,
+        "yaw": 3.141593
+      },
+      {
+        "x": -1.6,
+        "y": 0.0,
+        "z": -28.5,
+        "yaw": 3.141593
+      },
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": -28.0,
+        "yaw": 3.141593
+      },
+      {
+        "x": 1.6,
+        "y": 0.0,
+        "z": -28.5,
+        "yaw": 3.141593
+      },
+      {
+        "x": 3.2,
+        "y": 0.0,
+        "z": -28.0,
+        "yaw": 3.141593
+      },
+      {
+        "x": -9.2,
+        "y": 0.0,
+        "z": -26.5,
+        "yaw": 3.021593
+      },
+      {
+        "x": 9.2,
+        "y": 0.0,
+        "z": -26.5,
+        "yaw": 3.261593
+      },
+      {
+        "x": -18.5,
+        "y": 0.0,
+        "z": -27.2,
+        "yaw": 2.991593
+      },
+      {
+        "x": 18.5,
+        "y": 0.0,
+        "z": -27.2,
+        "yaw": 3.291593
+      }
+    ],
+    "B": [
+      {
+        "x": -3.2,
+        "y": 0.0,
+        "z": 28.0,
+        "yaw": 0.0
+      },
+      {
+        "x": -1.6,
+        "y": 0.0,
+        "z": 28.5,
+        "yaw": 0.0
+      },
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 28.0,
+        "yaw": 0.0
+      },
+      {
+        "x": 1.6,
+        "y": 0.0,
+        "z": 28.5,
+        "yaw": 0.0
+      },
+      {
+        "x": 3.2,
+        "y": 0.0,
+        "z": 28.0,
+        "yaw": 0.0
+      },
+      {
+        "x": -9.2,
+        "y": 0.0,
+        "z": 26.5,
+        "yaw": 0.12
+      },
+      {
+        "x": 9.2,
+        "y": 0.0,
+        "z": 26.5,
+        "yaw": -0.12
+      },
+      {
+        "x": -18.5,
+        "y": 0.0,
+        "z": 27.2,
+        "yaw": 0.15
+      },
+      {
+        "x": 18.5,
+        "y": 0.0,
+        "z": 27.2,
+        "yaw": -0.15
+      }
+    ],
+    "FFA": [
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": -27.5,
+        "yaw": 3.141593
+      },
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 27.5,
+        "yaw": 0.0
+      },
+      {
+        "x": -18.5,
+        "y": 0.0,
+        "z": -22.5,
+        "yaw": 2.891593
+      },
+      {
+        "x": 18.5,
+        "y": 0.0,
+        "z": 22.5,
+        "yaw": -0.25
+      },
+      {
+        "x": -15.5,
+        "y": 0.0,
+        "z": 0.0,
+        "yaw": -1.570796
+      },
+      {
+        "x": 15.5,
+        "y": 0.0,
+        "z": 0.0,
+        "yaw": 1.570796
+      },
+      {
+        "x": -10.2,
+        "y": 3.8,
+        "z": -4.0,
+        "yaw": -1.099557
+      },
+      {
+        "x": 10.2,
+        "y": 3.8,
+        "z": 4.0,
+        "yaw": 2.042035
+      },
+      {
+        "x": -18.5,
+        "y": 0.0,
+        "z": 22.5,
+        "yaw": 0.25
+      },
+      {
+        "x": 18.5,
+        "y": 0.0,
+        "z": -22.5,
+        "yaw": -2.891593
+      }
+    ]
+  },
+  "objects": [
+    {
+      "id": "bio_core_center",
+      "asset": "bio_core",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationY": 0.0,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "door_west_lab_n",
+      "asset": "bio_blast_door",
+      "position": [
+        -11.5,
+        0.0,
+        -12.0
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "door_west_lab_c",
+      "asset": "bio_blast_door",
+      "position": [
+        -11.5,
+        0.0,
+        0.0
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "door_west_lab_s",
+      "asset": "bio_blast_door",
+      "position": [
+        -11.5,
+        0.0,
+        12.0
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "door_east_srv_n",
+      "asset": "bio_blast_door",
+      "position": [
+        11.5,
+        0.0,
+        -12.0
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "door_east_srv_c",
+      "asset": "bio_blast_door",
+      "position": [
+        11.5,
+        0.0,
+        0.0
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "door_east_srv_s",
+      "asset": "bio_blast_door",
+      "position": [
+        11.5,
+        0.0,
+        12.0
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "wing_door_n_w",
+      "asset": "bio_blast_door",
+      "position": [
+        -18.5,
+        0.0,
+        -17.5
+      ],
+      "rotationY": 3.141593,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "wing_door_n_e",
+      "asset": "bio_blast_door",
+      "position": [
+        18.5,
+        0.0,
+        -17.5
+      ],
+      "rotationY": 3.141593,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "wing_door_s_w",
+      "asset": "bio_blast_door",
+      "position": [
+        -18.5,
+        0.0,
+        17.5
+      ],
+      "rotationY": 0.0,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "wing_door_s_e",
+      "asset": "bio_blast_door",
+      "position": [
+        18.5,
+        0.0,
+        17.5
+      ],
+      "rotationY": 0.0,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "stair_nw",
+      "asset": "bio_stair",
+      "position": [
+        -4.6,
+        0.0,
+        -10.2
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "stair_sw",
+      "asset": "bio_stair",
+      "position": [
+        -4.6,
+        0.0,
+        10.2
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "stair_ne",
+      "asset": "bio_stair",
+      "position": [
+        4.6,
+        0.0,
+        -10.2
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "stair_se",
+      "asset": "bio_stair",
+      "position": [
+        4.6,
+        0.0,
+        10.2
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": true
+    },
+    {
+      "id": "stasis_pod_0",
+      "asset": "bio_stasis_pod",
+      "position": [
+        -21.8,
+        0.0,
+        -6.4
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "stasis_pod_1",
+      "asset": "bio_stasis_pod",
+      "position": [
+        -21.8,
+        0.0,
+        0.0
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "stasis_pod_2",
+      "asset": "bio_stasis_pod",
+      "position": [
+        -21.8,
+        0.0,
+        6.4
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "server_rack_0",
+      "asset": "bio_server_rack",
+      "position": [
+        16.8,
+        0.0,
+        -6.2
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "server_rack_1",
+      "asset": "bio_server_rack",
+      "position": [
+        16.8,
+        0.0,
+        -4.9
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "server_rack_2",
+      "asset": "bio_server_rack",
+      "position": [
+        16.8,
+        0.0,
+        4.9
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "server_rack_3",
+      "asset": "bio_server_rack",
+      "position": [
+        16.8,
+        0.0,
+        6.2
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "server_rack_4",
+      "asset": "bio_server_rack",
+      "position": [
+        21.6,
+        0.0,
+        -6.2
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "server_rack_5",
+      "asset": "bio_server_rack",
+      "position": [
+        21.6,
+        0.0,
+        -4.9
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "server_rack_6",
+      "asset": "bio_server_rack",
+      "position": [
+        21.6,
+        0.0,
+        -0.65
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "server_rack_7",
+      "asset": "bio_server_rack",
+      "position": [
+        21.6,
+        0.0,
+        0.65
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "server_rack_8",
+      "asset": "bio_server_rack",
+      "position": [
+        21.6,
+        0.0,
+        4.9
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "server_rack_9",
+      "asset": "bio_server_rack",
+      "position": [
+        21.6,
+        0.0,
+        6.2
+      ],
+      "rotationY": -1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "desk_atr_sw",
+      "asset": "bio_desk_crt",
+      "position": [
+        -8.8,
+        0.0,
+        4.4
+      ],
+      "rotationY": 1.822124,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "desk_atr_nw",
+      "asset": "bio_desk_crt",
+      "position": [
+        -8.8,
+        0.0,
+        -4.4
+      ],
+      "rotationY": 1.319469,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "desk_atr_se",
+      "asset": "bio_desk_crt",
+      "position": [
+        8.8,
+        0.0,
+        4.4
+      ],
+      "rotationY": -1.822124,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "desk_atr_ne",
+      "asset": "bio_desk_crt",
+      "position": [
+        8.8,
+        0.0,
+        -4.4
+      ],
+      "rotationY": -1.319469,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "desk_lab_w1",
+      "asset": "bio_desk_crt",
+      "position": [
+        -15.6,
+        0.0,
+        -4.5
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "desk_lab_w2",
+      "asset": "bio_desk_crt",
+      "position": [
+        -15.6,
+        0.0,
+        4.5
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "desk_spawn_nw",
+      "asset": "bio_desk_crt",
+      "position": [
+        -13.0,
+        0.0,
+        -22.8
+      ],
+      "rotationY": 0.0,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "desk_spawn_sw",
+      "asset": "bio_desk_crt",
+      "position": [
+        -13.0,
+        0.0,
+        22.8
+      ],
+      "rotationY": 3.141593,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_atr_sw1",
+      "asset": "bio_pelican_case",
+      "position": [
+        -7.1,
+        0.0,
+        6.0
+      ],
+      "rotationY": -0.35,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_atr_sw2",
+      "asset": "bio_pelican_case",
+      "position": [
+        -4.8,
+        0.0,
+        12.8
+      ],
+      "rotationY": 0.22,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_atr_nw1",
+      "asset": "bio_pelican_case",
+      "position": [
+        -7.1,
+        0.0,
+        -6.0
+      ],
+      "rotationY": 0.35,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_atr_nw2",
+      "asset": "bio_pelican_case",
+      "position": [
+        -4.8,
+        0.0,
+        -12.8
+      ],
+      "rotationY": -0.22,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_atr_se1",
+      "asset": "bio_pelican_case",
+      "position": [
+        7.1,
+        0.0,
+        6.0
+      ],
+      "rotationY": 0.35,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_atr_se2",
+      "asset": "bio_pelican_case",
+      "position": [
+        4.8,
+        0.0,
+        12.8
+      ],
+      "rotationY": -0.22,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_atr_ne1",
+      "asset": "bio_pelican_case",
+      "position": [
+        7.1,
+        0.0,
+        -6.0
+      ],
+      "rotationY": -0.35,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_atr_ne2",
+      "asset": "bio_pelican_case",
+      "position": [
+        4.8,
+        0.0,
+        -12.8
+      ],
+      "rotationY": 0.22,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_mid_w",
+      "asset": "bio_pelican_case",
+      "position": [
+        -4.0,
+        0.0,
+        0.0
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_mid_e",
+      "asset": "bio_pelican_case",
+      "position": [
+        4.0,
+        0.0,
+        0.0
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_lab_w1",
+      "asset": "bio_pelican_case",
+      "position": [
+        -16.2,
+        0.0,
+        -9.2
+      ],
+      "rotationY": 0.45,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_lab_w2",
+      "asset": "bio_pelican_case",
+      "position": [
+        -16.2,
+        0.0,
+        9.2
+      ],
+      "rotationY": -0.45,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_srv_e1",
+      "asset": "bio_pelican_case",
+      "position": [
+        15.8,
+        0.0,
+        -9.2
+      ],
+      "rotationY": -0.4,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_srv_e2",
+      "asset": "bio_pelican_case",
+      "position": [
+        15.8,
+        0.0,
+        9.2
+      ],
+      "rotationY": 0.4,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_srv_mid",
+      "asset": "bio_pelican_case",
+      "position": [
+        16.8,
+        0.0,
+        0.0
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_spn_a1",
+      "asset": "bio_pelican_case",
+      "position": [
+        -4.5,
+        0.0,
+        -22.5
+      ],
+      "rotationY": 0.0,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_spn_a2",
+      "asset": "bio_pelican_case",
+      "position": [
+        4.5,
+        0.0,
+        -22.5
+      ],
+      "rotationY": 0.0,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_spn_b1",
+      "asset": "bio_pelican_case",
+      "position": [
+        -4.5,
+        0.0,
+        22.5
+      ],
+      "rotationY": 0.0,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_spn_b2",
+      "asset": "bio_pelican_case",
+      "position": [
+        4.5,
+        0.0,
+        22.5
+      ],
+      "rotationY": 0.0,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_cat_w",
+      "asset": "bio_pelican_case",
+      "position": [
+        -10.2,
+        3.8,
+        -2.5
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    },
+    {
+      "id": "case_cat_e",
+      "asset": "bio_pelican_case",
+      "position": [
+        10.2,
+        3.8,
+        2.5
+      ],
+      "rotationY": 1.570796,
+      "castShadow": true,
+      "bvhCollision": false
+    }
+  ],
+  "walls": [
+    {
+      "id": "wing_w_pier_0",
+      "x0": -11.76,
+      "x1": -11.24,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": -17.5,
+      "z1": -13.85,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "wing_w_pier_1",
+      "x0": -11.76,
+      "x1": -11.24,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": -10.15,
+      "z1": -1.85,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "wing_w_pier_2",
+      "x0": -11.76,
+      "x1": -11.24,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": 1.85,
+      "z1": 10.15,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "wing_w_pier_3",
+      "x0": -11.76,
+      "x1": -11.24,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": 13.85,
+      "z1": 17.5,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "wing_w_lintel_0",
+      "x0": -11.76,
+      "x1": -11.24,
+      "y0": 2.85,
+      "y1": 8.4,
+      "z0": -13.85,
+      "z1": -10.15,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "wing_w_lintel_1",
+      "x0": -11.76,
+      "x1": -11.24,
+      "y0": 2.85,
+      "y1": 8.4,
+      "z0": -1.85,
+      "z1": 1.85,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "wing_w_lintel_2",
+      "x0": -11.76,
+      "x1": -11.24,
+      "y0": 2.85,
+      "y1": 8.4,
+      "z0": 10.15,
+      "z1": 13.85,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "wing_e_pier_0",
+      "x0": 11.24,
+      "x1": 11.76,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": -17.5,
+      "z1": -13.85,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "wing_e_pier_1",
+      "x0": 11.24,
+      "x1": 11.76,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": -10.15,
+      "z1": -1.85,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "wing_e_pier_2",
+      "x0": 11.24,
+      "x1": 11.76,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": 1.85,
+      "z1": 10.15,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "wing_e_pier_3",
+      "x0": 11.24,
+      "x1": 11.76,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": 13.85,
+      "z1": 17.5,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "wing_e_lintel_0",
+      "x0": 11.24,
+      "x1": 11.76,
+      "y0": 2.85,
+      "y1": 8.4,
+      "z0": -13.85,
+      "z1": -10.15,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "wing_e_lintel_1",
+      "x0": 11.24,
+      "x1": 11.76,
+      "y0": 2.85,
+      "y1": 8.4,
+      "z0": -1.85,
+      "z1": 1.85,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "wing_e_lintel_2",
+      "x0": 11.24,
+      "x1": 11.76,
+      "y0": 2.85,
+      "y1": 8.4,
+      "z0": 10.15,
+      "z1": 13.85,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "bulkhead_n_pier_0",
+      "x0": -26.0,
+      "x1": -20.35,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": -17.78,
+      "z1": -17.22,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "bulkhead_n_pier_1",
+      "x0": -16.65,
+      "x1": -5.0,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": -17.78,
+      "z1": -17.22,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "bulkhead_n_pier_2",
+      "x0": 5.0,
+      "x1": 16.65,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": -17.78,
+      "z1": -17.22,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "bulkhead_n_pier_3",
+      "x0": 20.35,
+      "x1": 26.0,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": -17.78,
+      "z1": -17.22,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "bulkhead_n_lintel_0",
+      "x0": -20.35,
+      "x1": -16.65,
+      "y0": 2.85,
+      "y1": 8.4,
+      "z0": -17.78,
+      "z1": -17.22,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "bulkhead_n_lintel_1",
+      "x0": -5.0,
+      "x1": 5.0,
+      "y0": 4.1,
+      "y1": 8.4,
+      "z0": -17.78,
+      "z1": -17.22,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "bulkhead_n_lintel_2",
+      "x0": 16.65,
+      "x1": 20.35,
+      "y0": 2.85,
+      "y1": 8.4,
+      "z0": -17.78,
+      "z1": -17.22,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "bulkhead_s_pier_0",
+      "x0": -26.0,
+      "x1": -20.35,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": 17.22,
+      "z1": 17.78,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "bulkhead_s_pier_1",
+      "x0": -16.65,
+      "x1": -5.0,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": 17.22,
+      "z1": 17.78,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "bulkhead_s_pier_2",
+      "x0": 5.0,
+      "x1": 16.65,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": 17.22,
+      "z1": 17.78,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "bulkhead_s_pier_3",
+      "x0": 20.35,
+      "x1": 26.0,
+      "y0": 0.0,
+      "y1": 8.4,
+      "z0": 17.22,
+      "z1": 17.78,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "bulkhead_s_lintel_0",
+      "x0": -20.35,
+      "x1": -16.65,
+      "y0": 2.85,
+      "y1": 8.4,
+      "z0": 17.22,
+      "z1": 17.78,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "bulkhead_s_lintel_1",
+      "x0": -5.0,
+      "x1": 5.0,
+      "y0": 4.1,
+      "y1": 8.4,
+      "z0": 17.22,
+      "z1": 17.78,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "bulkhead_s_lintel_2",
+      "x0": 16.65,
+      "x1": 20.35,
+      "y0": 2.85,
+      "y1": 8.4,
+      "z0": 17.22,
+      "z1": 17.78,
+      "tag": "wall_lintel"
+    },
+    {
+      "id": "baffle_n_center",
+      "x0": -2.4,
+      "x1": 2.4,
+      "y0": 0.0,
+      "y1": 2.45,
+      "z0": -24.439999999999998,
+      "z1": -23.96,
+      "tag": "concrete_wall"
+    },
+    {
+      "id": "baffle_s_center",
+      "x0": -2.4,
+      "x1": 2.4,
+      "y0": 0.0,
+      "y1": 2.45,
+      "z0": 23.96,
+      "z1": 24.439999999999998,
+      "tag": "concrete_wall"
+    }
+  ],
+  "catwalkDecks": [
+    {
+      "id": "catwalk_west_gallery",
+      "x0": -11.24,
+      "x1": -9.0,
+      "y0": 3.58,
+      "y1": 3.8,
+      "z0": -11.25,
+      "z1": 11.25
+    },
+    {
+      "id": "catwalk_east_gallery",
+      "x0": 9.0,
+      "x1": 11.24,
+      "y0": 3.58,
+      "y1": 3.8,
+      "z0": -11.25,
+      "z1": 11.25
+    },
+    {
+      "id": "catwalk_north_bridge",
+      "x0": -9.0,
+      "x1": 9.0,
+      "y0": 3.58,
+      "y1": 3.8,
+      "z0": -5.15,
+      "z1": -2.75
+    },
+    {
+      "id": "catwalk_south_bridge",
+      "x0": -9.0,
+      "x1": 9.0,
+      "y0": 3.58,
+      "y1": 3.8,
+      "z0": 2.75,
+      "z1": 5.15
+    }
+  ],
+  "stairs": [
+    {
+      "id": "stair_nw",
+      "startX": -4.6,
+      "endX": -9.4,
+      "z": -10.2,
+      "width": 2.1,
+      "topY": 3.8
+    },
+    {
+      "id": "stair_sw",
+      "startX": -4.6,
+      "endX": -9.4,
+      "z": 10.2,
+      "width": 2.1,
+      "topY": 3.8
+    },
+    {
+      "id": "stair_ne",
+      "startX": 4.6,
+      "endX": 9.4,
+      "z": -10.2,
+      "width": 2.1,
+      "topY": 3.8
+    },
+    {
+      "id": "stair_se",
+      "startX": 4.6,
+      "endX": 9.4,
+      "z": 10.2,
+      "width": 2.1,
+      "topY": 3.8
+    }
+  ],
+  "signage": [
+    {
+      "id": "sign_biolab_w_c",
+      "text": "BIO LAB 01",
+      "pos": [
+        -11.2,
+        3.14,
+        0.0
+      ],
+      "rotY": 1.570796,
+      "w": 3.3,
+      "h": 0.62
+    },
+    {
+      "id": "sign_biolab_w_n",
+      "text": "BIO LAB 01",
+      "pos": [
+        -11.2,
+        3.24,
+        -12.0
+      ],
+      "rotY": 1.570796,
+      "w": 3.55,
+      "h": 0.7
+    },
+    {
+      "id": "sign_biolab_w_s",
+      "text": "BIO LAB 01",
+      "pos": [
+        -11.2,
+        3.24,
+        12.0
+      ],
+      "rotY": 1.570796,
+      "w": 3.55,
+      "h": 0.7
+    },
+    {
+      "id": "sign_server_e_c",
+      "text": "SERVER ROOM",
+      "pos": [
+        11.2,
+        3.14,
+        0.0
+      ],
+      "rotY": -1.570796,
+      "w": 3.5,
+      "h": 0.62
+    },
+    {
+      "id": "sign_server_e_n",
+      "text": "SERVER ROOM",
+      "pos": [
+        11.2,
+        3.24,
+        -12.0
+      ],
+      "rotY": -1.570796,
+      "w": 3.75,
+      "h": 0.7
+    },
+    {
+      "id": "sign_server_e_s",
+      "text": "SERVER ROOM",
+      "pos": [
+        11.2,
+        3.24,
+        12.0
+      ],
+      "rotY": -1.570796,
+      "w": 3.75,
+      "h": 0.7
+    },
+    {
+      "id": "sign_catwalk_nw",
+      "text": "CATWALK",
+      "pos": [
+        -11.2,
+        5.1,
+        -5.8
+      ],
+      "rotY": 1.570796,
+      "w": 2.35,
+      "h": 0.55
+    },
+    {
+      "id": "sign_catwalk_ne",
+      "text": "CATWALK",
+      "pos": [
+        11.2,
+        5.1,
+        -5.8
+      ],
+      "rotY": -1.570796,
+      "w": 2.35,
+      "h": 0.55
+    },
+    {
+      "id": "sign_catwalk_sw",
+      "text": "CATWALK",
+      "pos": [
+        -11.2,
+        5.1,
+        5.8
+      ],
+      "rotY": 1.570796,
+      "w": 2.35,
+      "h": 0.55
+    },
+    {
+      "id": "sign_catwalk_se",
+      "text": "CATWALK",
+      "pos": [
+        11.2,
+        5.1,
+        5.8
+      ],
+      "rotY": -1.570796,
+      "w": 2.35,
+      "h": 0.55
+    }
+  ]
+}

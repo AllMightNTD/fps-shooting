@@ -89,9 +89,9 @@ export function createAssetLoader({
 
   const sniperSockHandguard = makeSocketNode(
     "socket_handguard",
-    [-0.028, -0.044, -0.275],
-    [-0.20, -0.18, -0.963],
-    [0.64, 0.77, -0.04],
+    [-0.018, -0.058, -0.256],
+    [0.05, -0.09, -0.995],
+    [0.34, 0.94, -0.06],
     false,
   );
   const sniperSockGrip = makeSocketNode(

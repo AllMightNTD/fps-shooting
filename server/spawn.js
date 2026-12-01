@@ -55,6 +55,30 @@ export function loadMilitaryArena(collidersPath = null) {
   return arena;
 }
 
+let cachedBiolabArena = null;
+
+/**
+ * Load shared arena colliders and N-S symmetrical spawns for Map 3 ("biolab").
+ * @param {string|null} [collidersPath]
+ */
+export function loadBiolabArena(collidersPath = null) {
+  if (!collidersPath && cachedBiolabArena) return cachedBiolabArena;
+  const resolved =
+    collidersPath || path.resolve(__dirname, "..", "shared", "maps", "biolab_colliders.json");
+  const raw = JSON.parse(fs.readFileSync(resolved, "utf8"));
+  const arena = {
+    mapId: "biolab",
+    bounds: raw.bounds || { minX: -26, maxX: 26, minZ: -32, maxZ: 32, wallHeight: 8.4 },
+    boxes: Array.isArray(raw.boxes) ? raw.boxes : [],
+    obbs: Array.isArray(raw.obbs) ? raw.obbs : [],
+    walkableSlabs: Array.isArray(raw.walkableSlabs) ? raw.walkableSlabs : [],
+    ladders: Array.isArray(raw.ladders) ? raw.ladders : [],
+    spawns: raw.spawns || { A: [], B: [], FFA: [] },
+  };
+  if (!collidersPath) cachedBiolabArena = arena;
+  return arena;
+}
+
 /**
  * Deterministic 31-bit Park-Miller PRNG matching public/js/harbor_map.js container layout.
  */

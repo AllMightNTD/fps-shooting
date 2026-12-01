@@ -207,6 +207,8 @@ test("createMapSwitchGuard achieves 0ms cache hit, prevents stale dropdown races
 
   // Act 1 (Happy path - Step 2): same active map -> 0ms no-op (activateCached NOT called again!)
   assert.equal(normalizeMapId("unknown"), "military");
+  assert.equal(normalizeMapId("biolab"), "biolab");
+  assert.equal(normalizeMapId("harbor"), "harbor");
   const sameRes = await guard.ensureMapReady("military");
   assert.equal(sameRes.status, "already-active");
   assert.equal(sameRes.sync, true);

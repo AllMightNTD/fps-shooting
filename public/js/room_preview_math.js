@@ -21,10 +21,19 @@ export const ROOM_PREVIEW_STAGE_PRESETS = Object.freeze({
     fovDeg: 38,
     heroYawBias: 0.16,
   }),
+  biolab: Object.freeze({
+    mapId: "biolab",
+    camPos: Object.freeze({ x: 0.45, y: 1.24, z: 14.2 }),
+    lookAt: Object.freeze({ x: -0.35, y: 1.85, z: -2.0 }),
+    forwardDist: 3.95,
+    leftShift: -1.35,
+    fovDeg: 38,
+    heroYawBias: 0.16,
+  }),
 });
 
 export function computeRoomPreviewPlacement({ mapId = "military", fovDeg } = {}) {
-  const safeMap = mapId === "harbor" ? "harbor" : "military";
+  const safeMap = mapId === "harbor" ? "harbor" : mapId === "biolab" ? "biolab" : "military";
   const preset = ROOM_PREVIEW_STAGE_PRESETS[safeMap];
   const safeFov = Number.isFinite(fovDeg) && fovDeg >= 30 && fovDeg <= 90 ? fovDeg : preset.fovDeg;
 

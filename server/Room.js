@@ -31,11 +31,19 @@ export class Room {
     this.id = id;
     this.now = nowFn;
     if (sharedArenaOrArenas && sharedArenaOrArenas.boxes) {
-      this.arenas = { harbor: sharedArenaOrArenas, military: sharedArenaOrArenas };
+      this.arenas = {
+        harbor: sharedArenaOrArenas,
+        military: sharedArenaOrArenas,
+        biolab: sharedArenaOrArenas,
+      };
       this.defaultArena = sharedArenaOrArenas;
     } else {
       this.arenas = sharedArenaOrArenas || {};
-      this.defaultArena = this.arenas.military || this.arenas.harbor || { boxes: [], spawns: { A: [], B: [], FFA: [] } };
+      this.defaultArena =
+        this.arenas.military ||
+        this.arenas.harbor ||
+        this.arenas.biolab ||
+        { boxes: [], spawns: { A: [], B: [], FFA: [] } };
     }
 
     this.name = sanitizeText(options.name, `Phòng ${id}`, 24);

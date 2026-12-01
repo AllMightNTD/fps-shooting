@@ -227,9 +227,14 @@ export function createRoomController({
     const canEdit = isHost && inWaiting;
     const me = room.players.find((p) => p.id === net.playerId);
 
-    const safeMap = room.map === "harbor" ? "harbor" : "military";
+    const safeMap = room.map === "harbor" ? "harbor" : room.map === "biolab" ? "biolab" : "military";
     const mapAsset = ROOM_MAP_ASSETS[safeMap] || ROOM_MAP_ASSETS.military;
-    const mapLabel = safeMap === "harbor" ? "Bến Cảng Mưa" : "Khu Quân Sự Cũ";
+    const mapLabel =
+      safeMap === "harbor"
+        ? "Bến Cảng Mưa"
+        : safeMap === "biolab"
+          ? "Phòng Thí Nghiệm"
+          : "Khu Quân Sự Cũ";
     titleEl.textContent = (room.hasPassword ? "🔐 " : "") + room.name;
     metaEl.textContent =
       `${isTdm ? "Đấu Đội (TDM)" : "Đấu Đơn (FFA)"} • ${mapLabel} • ` +

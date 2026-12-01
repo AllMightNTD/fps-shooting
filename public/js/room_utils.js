@@ -11,6 +11,11 @@ export const ROOM_MAP_ASSETS = Object.freeze({
     name: "BẾN CẢNG MƯA",
     thumb: "/assets/map_harbor_thumb.webp",
   },
+  biolab: {
+    id: "biolab",
+    name: "PHÒNG THÍ NGHIỆM",
+    thumb: "/assets/map_biolab_thumb.webp",
+  },
 });
 
 const ROOM_SIZE_PRESETS = Object.freeze({

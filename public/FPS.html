@@ -663,10 +663,10 @@
         text-shadow: 0 4px 18px rgba(0, 0, 0, 0.85);
       }
       .mapSelectGrid {
-        width: min(920px, 94vw);
+        width: min(1080px, 95vw);
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: clamp(16px, 2.5vw, 28px);
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: clamp(14px, 2vw, 22px);
       }
       .mapThumbCard {
         --accent: #f0b429;
@@ -678,7 +678,7 @@
         background: transparent;
         outline: none;
         aspect-ratio: 16 / 10;
-        min-height: 235px;
+        min-height: 205px;
         text-align: left;
       }
       .mapThumbFace {
@@ -873,8 +873,8 @@
       }
       .createMapGrid {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
         margin-bottom: 10px;
       }
       .createMapThumb {
@@ -954,7 +954,8 @@
           min-height: 145px;
           padding: 16px;
         }
-        .mapSelectGrid {
+        .mapSelectGrid,
+        .createMapGrid {
           grid-template-columns: 1fr;
         }
       }
@@ -3043,7 +3044,7 @@
           aria-label="Chọn chế độ chơi"
         >
           <div class="lobbyHeroHeader">
-            <div class="lobbyEyebrow">TRUY KÍCH ONLINE &amp; LAN • KHU QUÂN SỰ CŨ</div>
+            <div class="lobbyEyebrow">TRUY KÍCH ONLINE &amp; LAN • ĐẤU TRƯỜNG 3D</div>
             <h1 class="lobbyHeroTitle">CHỌN CHẾ ĐỘ CHIẾN ĐẤU</h1>
           </div>
           <div class="modeCardGrid">
@@ -3293,6 +3294,28 @@
                 </div>
               </span>
             </button>
+
+            <button
+              type="button"
+              class="mapThumbCard"
+              data-bot-map="biolab"
+              aria-pressed="false"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span><span class="tacCorner br"></span>
+                <img src="/assets/map_biolab_thumb.webp" alt="Phòng Thí Nghiệm" />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">HẦM NGẦM • ĐA NGUỒN</span>
+                    <span id="botBiolabReadyChip" class="mapStatusPill">CHỌN ĐỂ NẠP</span>
+                  </div>
+                  <h3 class="mapThumbTitle">PHÒNG THÍ NGHIỆM</h3>
+                  <p class="mapThumbDesc">Bio Lab 01 đối xứng Bắc–Nam • Lò phản ứng, cầu Catwalk &amp; Server Room.</p>
+                </div>
+              </span>
+            </button>
           </div>
 
           <div class="botQuickBar">
@@ -3417,6 +3440,38 @@
                 </div>
               </span>
             </button>
+
+            <button
+              type="button"
+              class="mapThumbCard"
+              data-map="biolab"
+              aria-pressed="false"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <img
+                  src="/assets/map_biolab_thumb.webp"
+                  alt="Phòng Thí Nghiệm"
+                />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">HẦM NGẦM • ĐA NGUỒN</span>
+                    <span id="biolabReadyChip" class="mapStatusPill"
+                      >CHỌN ĐỂ NẠP</span
+                    >
+                  </div>
+                  <h3 class="mapThumbTitle">PHÒNG THÍ NGHIỆM</h3>
+                  <p class="mapThumbDesc">
+                    Bio Lab 01 đối xứng Bắc–Nam • Lò phản ứng trung tâm, tầng
+                    Catwalk &amp; Server Room.
+                  </p>
+                </div>
+              </span>
+            </button>
           </div>
 
           <select
@@ -3427,6 +3482,7 @@
           >
             <option value="military" selected>Khu Quân Sự Cũ</option>
             <option value="harbor">Bến Cảng Mưa</option>
+            <option value="biolab">Phòng Thí Nghiệm</option>
           </select>
 
           <div class="practiceActionBar">
@@ -3532,6 +3588,17 @@
                   <img src="/assets/map_harbor_thumb.webp" alt="Bến Cảng Mưa" />
                   <span>BEFORE THE BREACH</span>
                 </button>
+                <button
+                  type="button"
+                  class="createMapThumb"
+                  data-create-map="biolab"
+                >
+                  <img
+                    src="/assets/map_biolab_thumb.webp"
+                    alt="Phòng Thí Nghiệm"
+                  />
+                  <span>Phòng Thí Nghiệm</span>
+                </button>
               </div>
               <select
                 id="createMap"
@@ -3541,6 +3608,7 @@
               >
                 <option value="military" selected>Khu Quân Sự Cũ (5v5)</option>
                 <option value="harbor">Bến Cảng Mưa</option>
+                <option value="biolab">Phòng Thí Nghiệm</option>
               </select>
               <div class="row" style="margin-bottom: 8px">
                 <input
@@ -3640,7 +3708,7 @@
 
       <footer class="lobbyBottomFoot">
         <span
-          >SẢNH 3D TRỰC TIẾP • KHU QUÂN SỰ CŨ 5v5 & BẾN CẢNG MƯA • F3 HIỆN
+          >SẢNH 3D TRỰC TIẾP • KHU QUÂN SỰ CŨ, BẾN CẢNG MƯA &amp; PHÒNG THÍ NGHIỆM • F3 HIỆN
           FPS</span
         >
       </footer>
@@ -3752,6 +3820,7 @@
             <select id="roomSetMap" aria-label="Bản đồ">
               <option value="military">Khu Quân Sự Cũ</option>
               <option value="harbor">Bến Cảng Mưa</option>
+              <option value="biolab">Phòng Thí Nghiệm</option>
             </select>
             <select id="roomSetMode" aria-label="Chế độ">
               <option value="TDM">Đấu Đội (TDM)</option>

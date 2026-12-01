@@ -79,11 +79,11 @@ const WEAPON_FINGER_PROFILES = Object.freeze({
   }),
   sniper: Object.freeze({
     leftSupport: Object.freeze({
-      thumb: [[-0.38, -0.22, -0.16], [-0.24, 0.0, 0.0], [-0.12, 0.0, 0.0]],
-      point: [[-0.52, 0.04, 0.0], [-0.60, 0.0, 0.0], [-0.42, 0.0, 0.0]],
-      middle: [[-0.34, 0.0, 0.0], [-0.38, 0.0, 0.0], [-0.26, 0.0, 0.0]],
-      ring: [[-0.30, 0.0, 0.0], [-0.32, 0.0, 0.0], [-0.22, 0.0, 0.0]],
-      pink: [[-0.24, 0.0, 0.0], [-0.24, 0.0, 0.0], [-0.18, 0.0, 0.0]],
+      thumb: [[-0.08, 0.42, 0.20], [0.18, -0.08, 0.0], [0.08, 0.0, 0.0]],
+      point: [[0.44, 0.06, 0.06], [0.04, 0.0, 0.0], [-0.04, 0.0, 0.0]],
+      middle: [[0.34, 0.04, 0.04], [-0.10, 0.0, 0.0], [-0.12, 0.0, 0.0]],
+      ring: [[0.32, 0.02, 0.02], [-0.14, 0.0, 0.0], [-0.14, 0.0, 0.0]],
+      pink: [[0.34, 0.0, 0.0], [-0.14, 0.0, 0.0], [-0.12, 0.0, 0.0]],
     }),
     rightGrip: Object.freeze({
       thumb: [[-0.24, 0.28, 0.08], [-0.30, 0.0, 0.0], [-0.20, 0.0, 0.0]],
@@ -355,7 +355,15 @@ export function createSkinnedArmsController(root, MathApi) {
 
     // 2. Torso-space shoulders behind/below vmCam -> short natural exposed forearms + clavicle protraction
     const adsK = Math.max(0, Math.min(1, ads));
-    _lShoulder.set(-0.21 + 0.03 * adsK, -0.26 + 0.02 * adsK, -0.10 + 0.04 * adsK);
+    const isSniperSupport = weaponId === "sniper" && leftAction === "support";
+    if (isSniperSupport) {
+      // Drop left elbow and tuck shoulder deeper beneath AWM forend for natural foreshortened arm depth
+      _lShoulder.set(-0.235 + 0.03 * adsK, -0.325 + 0.02 * adsK, -0.145 + 0.04 * adsK);
+      _lPole.set(-0.26, -0.95, -0.14);
+    } else {
+      _lShoulder.set(-0.21 + 0.03 * adsK, -0.26 + 0.02 * adsK, -0.10 + 0.04 * adsK);
+      _lPole.set(-0.36, -0.86, -0.06);
+    }
     _rShoulder.set(0.22 - 0.05 * adsK, -0.26 + 0.03 * adsK, -0.04 + 0.05 * adsK);
     applyClavicleProtraction(_lShoulder, _lWristPos, MAX_COMFORT_REACH);
     applyClavicleProtraction(_rShoulder, _rWristPos, MAX_COMFORT_REACH);

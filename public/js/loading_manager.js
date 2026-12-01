@@ -30,7 +30,9 @@ function clamp(v, lo, hi) {
 }
 
 export function normalizeMapId(mapId) {
-  return mapId === "harbor" ? "harbor" : "military";
+  if (mapId === "harbor") return "harbor";
+  if (mapId === "biolab") return "biolab";
+  return "military";
 }
 
 /**

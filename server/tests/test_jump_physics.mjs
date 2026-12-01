@@ -15,7 +15,7 @@ import { createBotMatchController, normalizeBotConfig } from "../../public/js/bo
 import { createMapCollision } from "../../public/js/map_collision.js";
 import { RoomManager } from "../RoomManager.js";
 import { GAME_MODE, ROOM_STATE } from "../protocol.js";
-import { buildHarborMap, loadMilitaryArena } from "../spawn.js";
+import { buildHarborMap, loadBiolabArena, loadMilitaryArena } from "../spawn.js";
 import {
   MAX_WALKABLE_PROP_Y,
   WALKABLE_PROP_TAGS,
@@ -286,4 +286,37 @@ test("Server clampAndResolvePlayerPos & Match.handleState accept prop landings &
   }
   assert.equal(bot.grounded, true);
   assert.equal(bot.y, 1.2);
+});
+
+test("Bio Lab 01 staircase Auto Step-Up reaches 3.80m CATWALK & guardrails stop walking off while bullets shoot over", () => {
+  // Arrange
+  const arena = loadBiolabArena();
+  const collision = createMapCollision(arena);
+
+  // Act 1: Walk smoothly from ground atrium (-4.3, 0, 10.2) west up stair_sw onto CATWALK gallery (-9.8, 3.80, 10.2)
+  const climber = { x: -4.3, y: 0, z: 10.2, vy: 0, grounded: true, onLadder: false };
+  for (let i = 0; i < 95; i++) {
+    climber.x -= 4.2 * (1 / 60);
+    collision.stepPlayerMovement(climber, { moveForward: 1, isMoving: true, crouched: false, radius: 0.45 }, 1 / 60);
+  }
+  assert.ok(climber.x <= -9.5, `Expected climber to reach West gallery x <= -9.5, got x=${climber.x}`);
+  assert.equal(climber.y, 3.8);
+  assert.equal(climber.grounded, true);
+
+  // Act 2: Walk onto South cross-bridge (0, 3.80, 3.95) toward South guardrail at z=5.15 (0.75m tall)
+  const walker = { x: 0, y: 3.8, z: 4.1, vy: 0, grounded: true, onLadder: false };
+  for (let i = 0; i < 40; i++) {
+    walker.z += 4.5 * (1 / 60);
+    collision.stepPlayerMovement(walker, { moveForward: 1, isMoving: true, crouched: false, radius: 0.45 }, 1 / 60);
+  }
+  assert.ok(walker.z <= 5.12, `CATWALK 0.75m guardrail must stop walking off edge, got z=${walker.z}`);
+  assert.equal(walker.y, 3.8);
+
+  // Bullets pass freely above deck through moveOnly guardrail
+  const shotThroughRail = collision.raycastShot(0, 4.15, 4.1, 0, 0, 1, 4.0);
+  assert.equal(shotThroughRail, null, "moveOnly catwalk_curb must not block gunfire over waist-high railing");
+
+  // Act 3: Server clampAndResolvePlayerPos preserves player elevation on CATWALK deck y=3.80
+  const srvClamped = clampAndResolvePlayerPos({ x: 0, y: 3.8, z: 3.95 }, arena, 0.45, 0);
+  assert.equal(srvClamped.y, 3.8);
 });

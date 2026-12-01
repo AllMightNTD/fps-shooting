@@ -690,21 +690,59 @@ test("Real built awm.glb + fps_arms.glb sockets position left forend, right grip
   const sockGrip = worldTRS(awmRoot.getObjectByName("socket_grip"));
   const sockBolt = worldTRS(awmRoot.getObjectByName("socket_bolt_right"));
 
-  // Act 1: Sniper hipfire grip
+  // Act 1: Sniper hipfire grip (in vmCam metric space matching SNIPER_HIP_POS)
+  const sniperGunOff = new Vec3(0.166, -0.140, -0.455);
   ctrl.update({
     weaponId: "sniper",
-    leftSocketPos: sockHg.p,
+    leftSocketPos: sockHg.p.clone().add(sniperGunOff),
     leftSocketQuat: sockHg.q,
-    rightSocketPos: sockGrip.p,
+    rightSocketPos: sockGrip.p.clone().add(sniperGunOff),
     rightSocketQuat: sockGrip.q,
     triggerPull: 0,
     ads: 0,
     rightAction: "grip",
   });
-  const lThumb4 = worldTRS(armsRoot.getObjectByName("L_thumb4_07")).p;
-  const rMid1 = worldTRS(armsRoot.getObjectByName("R_middle1_034")).p;
+  const lThumb4 = worldTRS(armsRoot.getObjectByName("L_thumb4_07")).p.sub(sniperGunOff);
+  const rMid1 = worldTRS(armsRoot.getObjectByName("R_middle1_034")).p.sub(sniperGunOff);
+  const sniperElbowY = worldTRS(armsRoot.getObjectByName("L_elbow_02")).p.y;
   assert.ok(lThumb4.z < -0.22, `Expected left hand on AWM forend, got z=${lThumb4.z}`);
   assert.ok(rMid1.z > 0.02, `Expected right hand on AWM grip, got z=${rMid1.z}`);
+
+  // Assert zero clipping of all left-hand wrist/thumb/finger bones inside AWM forend (x=[-0.0224,0.0224], y=[-0.030,-0.008])
+  const leftHandBones = [
+    "L_wrist_03",
+    "L_thumb1_04", "L_thumb2_05", "L_thumb3_06", "L_thumb4_07",
+    "L_point1_08", "L_point2_09", "L_point3_010", "L_point4_011",
+    "L_middle1_012", "L_middle2_00", "L_middle3_013", "L_middle4_014",
+    "L_ring1_015", "L_ring2_016", "L_ring4_018",
+    "L_pink1_019", "L_pink2_020", "L_pink4_022",
+  ];
+  for (const bName of leftHandBones) {
+    const p = worldTRS(armsRoot.getObjectByName(bName)).p.sub(sniperGunOff);
+    const clipsForend = p.x > -0.0224 && p.x < 0.0224 && p.y > -0.030 && p.y < -0.002;
+    assert.equal(
+      clipsForend,
+      false,
+      `Bone ${bName} clips into AWM forend at (${p.x.toFixed(4)}, ${p.y.toFixed(4)}, ${p.z.toFixed(4)})`,
+    );
+  }
+
+  // Assert sniper support pole drops left elbow lower than default m416 shoulder/pole for natural arm depth
+  ctrl.update({
+    weaponId: "m416",
+    leftSocketPos: sockHg.p.clone().add(sniperGunOff),
+    leftSocketQuat: sockHg.q,
+    rightSocketPos: sockGrip.p.clone().add(sniperGunOff),
+    rightSocketQuat: sockGrip.q,
+    triggerPull: 0,
+    ads: 0,
+    rightAction: "grip",
+  });
+  const m416ElbowY = worldTRS(armsRoot.getObjectByName("L_elbow_02")).p.y;
+  assert.ok(
+    sniperElbowY < m416ElbowY - 0.015,
+    `Expected sniper left elbow lower than m416 for arm depth, sniperY=${sniperElbowY.toFixed(4)} vs m416Y=${m416ElbowY.toFixed(4)}`,
+  );
 
   // Act 2: Bolt-action right hand cycling
   ctrl.update({

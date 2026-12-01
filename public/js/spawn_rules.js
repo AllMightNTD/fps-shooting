@@ -30,6 +30,7 @@ export const WALKABLE_PROP_TAGS = new Set([
   "wood_crate",        // 1.20 m — normal jump
   "truck_hood",        // 1.38 m — Crouch-Jump (OBB)
   "truck_bed",         // 1.56 m — Crouch-Jump (OBB)
+  "bio_pelican_case",  // 0.62 m — normal jump (Bio Lab 01 tactical crate)
 ]);
 // Tags whose OBB top surface (cy+hy) replaces the matching box AABB so we don't double-count.
 // These props have both a bounding AABB and a precise rotated OBB in military_colliders.json.

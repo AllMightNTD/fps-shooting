@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 
 import { Room } from "./Room.js";
 import { ERR, GAME_MODE, MSG, ROOM_STATE, normalizeCharacterId, sanitizeText } from "./protocol.js";
-import { buildHarborMap, generateSpawnPoints, loadMilitaryArena } from "./spawn.js";
+import { buildHarborMap, generateSpawnPoints, loadBiolabArena, loadMilitaryArena } from "./spawn.js";
 
 export const PING_INTERVAL_MS = 5000;
 export const HEARTBEAT_TIMEOUT_MS = 15000;
@@ -28,6 +28,7 @@ export class RoomManager {
         spawns: generateSpawnPoints(harborBase.boxes),
       },
       military: loadMilitaryArena(),
+      biolab: loadBiolabArena(),
     };
     this.sharedArena = this.arenas.military;
     this.rooms = new Map();
