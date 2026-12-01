@@ -837,7 +837,7 @@ export function createSceneManager({
     const texResult = await warmupTexturesChunked({
       renderer: R,
       textures,
-      batchSize: 3,
+      batchSize: 8,
       yieldFn: yieldToUI,
       uploadedSet: uploadedTextures,
       onProgress: (f, info) => {

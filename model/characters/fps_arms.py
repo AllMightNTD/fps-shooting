@@ -128,7 +128,7 @@ def _resize_image(img_bytes: bytes, texture_size: int, target_mode: str) -> Imag
 
 def _encode_png(image: Image.Image) -> bytes:
     buf = io.BytesIO()
-    image.save(buf, format="PNG", optimize=True)
+    image.save(buf, format="PNG", compress_level=3)
     return buf.getvalue()
 
 
@@ -281,23 +281,31 @@ def _validate_arms_variant(variant: str) -> str:
 
 
 def _urban_digital_camo_pattern(u_grid: np.ndarray, v_grid: np.ndarray) -> np.ndarray:
-    """Generate matte charcoal urban digital camo swatches matched to VANGUARD uniform."""
-    cu = np.floor(u_grid * 38.0).astype(np.int64)
-    cv = np.floor(v_grid * 26.0).astype(np.int64)
-    fu = np.floor(u_grid * 76.0).astype(np.int64)
-    fv = np.floor(v_grid * 52.0).astype(np.int64)
+    """Generate crisp fine-grain matte charcoal urban digital camo matched to VANGUARD uniform."""
+    cu = np.floor(u_grid * 56.0).astype(np.int64)
+    cv = np.floor(v_grid * 38.0).astype(np.int64)
+    fu = np.floor(u_grid * 112.0).astype(np.int64)
+    fv = np.floor(v_grid * 76.0).astype(np.int64)
     h_coarse = ((cu * 73856093) ^ (cv * 19349663) ^ ((cu >> 1) * 83492791)) & 255
     h_fine = ((fu * 2654435761) ^ (fv * 2246822519)) & 255
 
     camo_rgb = np.empty((*u_grid.shape, 3), dtype=np.float32)
     camo_rgb[...] = np.array([40.0, 44.0, 50.0], dtype=np.float32)
     m_dark = (h_coarse < 68) | ((h_coarse < 105) & (h_fine < 110))
-    camo_rgb[m_dark] = np.array([27.0, 30.0, 35.0], dtype=np.float32)
+    camo_rgb[m_dark] = np.array([28.0, 31.0, 36.0], dtype=np.float32)
     m_mid = (~m_dark) & ((h_coarse > 152) | ((h_coarse > 125) & (h_fine > 158)))
-    camo_rgb[m_mid] = np.array([58.0, 64.0, 72.0], dtype=np.float32)
+    camo_rgb[m_mid] = np.array([56.0, 62.0, 70.0], dtype=np.float32)
     m_light = (h_coarse > 214) & (h_fine > 96)
-    camo_rgb[m_light] = np.array([82.0, 90.0, 100.0], dtype=np.float32)
-    return camo_rgb
+    camo_rgb[m_light] = np.array([78.0, 86.0, 96.0], dtype=np.float32)
+    # Soft 1-tap neighbor blend removes harsh blocky stair-stepping when viewed close up in FPP
+    camo_smooth = (
+        camo_rgb * 0.56
+        + np.roll(camo_rgb, 1, axis=1) * 0.11
+        + np.roll(camo_rgb, -1, axis=1) * 0.11
+        + np.roll(camo_rgb, 1, axis=0) * 0.11
+        + np.roll(camo_rgb, -1, axis=0) * 0.11
+    )
+    return camo_smooth
 
 
 def _soften_normal_for_bare_skin(norm_out: np.ndarray, mask: np.ndarray) -> np.ndarray:
@@ -364,25 +372,28 @@ def _paint_arms_sleeve(
             occ_out[m_sleeve] * (0.86 + 0.14 * rib_wave[m_sleeve]),
         )
     else:
-        step = max(2, round(4.0 * size / 512.0))
-        rip_grid = (((xx.astype(np.int32) % step) == 0) | ((yy.astype(np.int32) % step) == 0)).astype(np.float32)
-        rip_fine = (((xx.astype(np.int32) + yy.astype(np.int32)) % 2) == 0).astype(np.float32) * 0.025
-        camo_base = _urban_digital_camo_pattern(u_grid, yy / max(1.0, float(size - 1)))
+        v_grid_sl = yy / max(1.0, float(size - 1))
+        # Smooth continuous ripstop twill fabric micro-weave (zero binary pixel aliasing)
+        twill_u = 0.5 + 0.5 * np.sin(u_grid * (2.0 * np.pi * 190.0))
+        twill_v = 0.5 + 0.5 * np.sin(v_grid_sl * (2.0 * np.pi * 190.0))
+        rip_grid = np.clip((twill_u * 0.5 + twill_v * 0.5) ** 2.0, 0.0, 1.0).astype(np.float32)
+        rip_fine = (0.5 + 0.5 * np.sin((u_grid + v_grid_sl) * (2.0 * np.pi * 240.0))) * 0.024
+        camo_base = _urban_digital_camo_pattern(u_grid, v_grid_sl)
         cuff_base = np.array([25.0, 28.0, 32.0], dtype=np.float32)  # matte dark charcoal cuff
 
-        sleeve_factor = (0.64 + 0.38 * crest_t) * (1.0 - 0.09 * rip_grid - rip_fine)
+        sleeve_factor = (0.66 + 0.36 * crest_t) * (1.0 - 0.065 * rip_grid - rip_fine)
         sleeve_rgb = camo_base * sleeve_factor[..., None]
         cuff_rgb = cuff_base[None, None, :] * (0.86 + 0.14 * rib_wave)[..., None] * (0.74 + 0.28 * crest_t)[..., None]
         sleeve_final_rgb = sleeve_rgb * (1.0 - cuff_t[..., None]) + cuff_rgb * cuff_t[..., None]
-        sleeve_final_rgb[cuff_stitch] = np.array([72.0, 76.0, 82.0], dtype=np.float32)
+        sleeve_final_rgb[cuff_stitch] = np.array([68.0, 72.0, 78.0], dtype=np.float32)
 
         sleeve_rough = 0.96 - 0.28 * (crest_t ** 1.45)
         cuff_rough = 0.88 - 0.06 * rib_wave
         sleeve_final_rough = sleeve_rough * (1.0 - cuff_t) + cuff_rough * cuff_t
         sleeve_final_rough[cuff_stitch] = 0.90
 
-        sleeve_height = (0.22 * rip_grid) * (1.0 - cuff_t) + (0.28 * rib_wave) * cuff_t
-        norm_out = _height_delta_to_normal_rgb(norm_out, sleeve_height, m_sleeve, strength=2.2)
+        sleeve_height = (0.16 * rip_grid) * (1.0 - cuff_t) + (0.26 * rib_wave) * cuff_t
+        norm_out = _height_delta_to_normal_rgb(norm_out, sleeve_height, m_sleeve, strength=1.8)
         occ_out[m_sleeve] *= np.where(cuff_t[m_sleeve] > 0.2, 0.86 + 0.14 * rib_wave[m_sleeve], 1.0)
 
     diff_out[m_sleeve] = sleeve_final_rgb[m_sleeve]
@@ -497,24 +508,35 @@ def _stylize_fps_arms_textures(
         occ_out=occ_out,
     )
 
-    # --- F2: Dark Charcoal / Worn Leather Gloves, Contrast Stitching & Matte Carbon Knuckles ---
+    # --- F2: High-Res Anti-Aliased Tactical Leather, Smooth Kevlar Carbon Knuckles & Clean Wrist Seam ---
     sg_lum = orig_sg[..., :3].mean(axis=2)
-    knuck_w = np.clip((sg_lum - 78.0) / 28.0, 0.0, 1.0)
-    leather_w = np.clip((sg_lum - 36.0) / 24.0, 0.0, 1.0) * (1.0 - knuck_w)
+    knuck_w = np.clip((sg_lum - 78.0) / 30.0, 0.0, 1.0)
+    leather_w = np.clip((sg_lum - 36.0) / 26.0, 0.0, 1.0) * (1.0 - knuck_w)
     fabric_w = np.clip(1.0 - knuck_w - leather_w, 0.0, 1.0)
 
-    carbon_weave = (((xx.astype(np.int32) + yy.astype(np.int32)) % max(2, round(4.0 * size / 512.0))) == 0).astype(np.float32)
-    knuck_rgb = np.array([30.0, 34.0, 40.0], dtype=np.float32)[None, None, :] * (0.86 + 0.20 * carbon_weave)[..., None]
+    # Continuous UV-space anti-aliased Kevlar twill weave (eliminates blocky pixel squares close to vmCam)
+    diag_a = np.sin((u_grid + v_grid) * (2.0 * np.pi * 175.0))
+    diag_b = np.sin((u_grid - v_grid) * (2.0 * np.pi * 175.0))
+    carbon_weave = (0.5 + 0.5 * diag_a * diag_b).astype(np.float32)
+    cordura_weave = (0.5 + 0.5 * np.sin(u_grid * (2.0 * np.pi * 220.0)) * np.sin(v_grid * (2.0 * np.pi * 220.0))).astype(np.float32)
 
-    # Worn leather (#25292F..#333840) with subtle crest wear (#3D434C)
+    # Fine tactile leather micro-grain (subtle pore noise, zero harsh blotches)
+    rng_gl = np.random.default_rng(819)
+    leather_grain = rng_gl.normal(0.0, 0.022, (size, size)).astype(np.float32)
     glove_crest = np.clip((orig_occ - 224.0) / 30.0, 0.0, 1.0)
-    leather_base = np.array([37.0, 41.0, 47.0], dtype=np.float32)
-    leather_worn = np.array([56.0, 61.0, 69.0], dtype=np.float32)
+
+    knuck_rgb = np.array([32.0, 36.0, 42.0], dtype=np.float32)[None, None, :] * (0.90 + 0.14 * carbon_weave)[..., None]
+    leather_base = np.array([36.0, 40.0, 46.0], dtype=np.float32)
+    leather_worn = np.array([54.0, 59.0, 67.0], dtype=np.float32)
     leather_rgb = (
-        leather_base[None, None, :] * (1.0 - 0.55 * glove_crest[..., None])
-        + leather_worn[None, None, :] * (0.55 * glove_crest[..., None])
+        leather_base[None, None, :] * (1.0 - 0.52 * glove_crest[..., None])
+        + leather_worn[None, None, :] * (0.52 * glove_crest[..., None])
+    ) * np.clip(1.0 + leather_grain, 0.92, 1.08)[..., None]
+    fabric_rgb = (
+        np.array([27.0, 30.0, 35.0], dtype=np.float32)[None, None, :]
+        * (0.90 + 0.14 * glove_crest)[..., None]
+        * (0.95 + 0.08 * cordura_weave)[..., None]
     )
-    fabric_rgb = np.array([26.0, 29.0, 34.0], dtype=np.float32)[None, None, :] * (0.88 + 0.18 * glove_crest)[..., None]
 
     glove_rgb = (
         knuck_rgb * knuck_w[..., None]
@@ -522,28 +544,26 @@ def _stylize_fps_arms_textures(
         + fabric_rgb * fabric_w[..., None]
     )
 
-    # Contrast stitching along material borders & wrist cuff opening
-    stitch_col = np.array([72.0, 76.0, 82.0], dtype=np.float32)
-    gx = np.abs(np.roll(sg_lum, -1, axis=1) - np.roll(sg_lum, 1, axis=1))
-    gy = np.abs(np.roll(sg_lum, -1, axis=0) - np.roll(sg_lum, 1, axis=0))
-    panel_edge = (np.hypot(gx, gy) > 22.0) | (d_gl_wrist < 0.012)
-    diag_dash = (((xx.astype(np.int32) + yy.astype(np.int32)) % max(3, round(5.0 * size / 512.0))) < max(2, round(3.0 * size / 512.0)))
-    glove_stitch = m_glove & panel_edge & diag_dash
-    glove_rgb[glove_stitch] = stitch_col
+    # Clean, thin anti-aliased wrist cuff seam stitching ONLY (no noisy specular-gradient blotches!)
+    wrist_seam_band = np.exp(-(((d_gl_wrist - 0.011) / 0.0022) ** 2))
+    stitch_wave = np.clip(0.5 + 0.5 * np.sin((u_grid + v_grid) * (2.0 * np.pi * 92.0)), 0.0, 1.0) ** 2.0
+    glove_stitch_w = np.where(m_glove, wrist_seam_band * stitch_wave * 0.72, 0.0).astype(np.float32)
+    stitch_col = np.array([68.0, 73.0, 80.0], dtype=np.float32)
+    glove_rgb = glove_rgb * (1.0 - glove_stitch_w[..., None]) + stitch_col[None, None, :] * glove_stitch_w[..., None]
 
     glove_rough = (
-        (0.41 - 0.04 * carbon_weave) * knuck_w
-        + (0.64 - 0.09 * glove_crest) * leather_w
-        + (0.85 - 0.04 * glove_crest) * fabric_w
+        (0.42 - 0.04 * carbon_weave) * knuck_w
+        + np.clip(0.62 - 0.08 * glove_crest + leather_grain * 1.4, 0.48, 0.78) * leather_w
+        + (0.84 - 0.04 * glove_crest) * fabric_w
     )
-    glove_rough[glove_stitch] = 0.85
-
-    glove_metal = (0.06 * knuck_w) * (~glove_stitch)
+    glove_rough = glove_rough * (1.0 - glove_stitch_w) + 0.86 * glove_stitch_w
+    glove_metal = (0.06 * knuck_w) * (1.0 - glove_stitch_w)
 
     diff_out[m_glove] = glove_rgb[m_glove]
     mr_out[m_glove, 1] = np.clip(glove_rough[m_glove] * 255.0, 92, 228).astype(np.uint8)
     mr_out[m_glove, 2] = np.clip(glove_metal[m_glove] * 255.0, 0, 28).astype(np.uint8)
-    norm_out = _height_delta_to_normal_rgb(norm_out, 0.14 * carbon_weave * knuck_w, m_glove, strength=1.5)
+    glove_h = 0.09 * carbon_weave * knuck_w + 0.045 * cordura_weave * fabric_w + 0.14 * leather_grain * leather_w
+    norm_out = _height_delta_to_normal_rgb(norm_out, glove_h, m_glove, strength=1.15)
 
     # --- F3: Character-Matched Exposed Skin + Contact AO ---
     diff_out, mr_out = _paint_arms_skin(

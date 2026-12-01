@@ -1250,79 +1250,79 @@ export const BIOLAB_LAYOUT = {
       "id": "sign_biolab_w_c",
       "text": "BIO LAB 01",
       "pos": [
-        -11.2,
-        3.14,
+        -11.18,
+        3.24,
         0.0
       ],
       "rotY": 1.570796,
-      "w": 3.3,
-      "h": 0.62
+      "w": 3.05,
+      "h": 0.6
     },
     {
       "id": "sign_biolab_w_n",
       "text": "BIO LAB 01",
       "pos": [
-        -11.2,
-        3.24,
+        -11.18,
+        3.3,
         -12.0
       ],
       "rotY": 1.570796,
-      "w": 3.55,
-      "h": 0.7
+      "w": 3.15,
+      "h": 0.64
     },
     {
       "id": "sign_biolab_w_s",
       "text": "BIO LAB 01",
       "pos": [
-        -11.2,
-        3.24,
+        -11.18,
+        3.3,
         12.0
       ],
       "rotY": 1.570796,
-      "w": 3.55,
-      "h": 0.7
+      "w": 3.15,
+      "h": 0.64
     },
     {
       "id": "sign_server_e_c",
       "text": "SERVER ROOM",
       "pos": [
-        11.2,
-        3.14,
+        11.18,
+        3.24,
         0.0
       ],
       "rotY": -1.570796,
-      "w": 3.5,
-      "h": 0.62
+      "w": 3.1,
+      "h": 0.6
     },
     {
       "id": "sign_server_e_n",
       "text": "SERVER ROOM",
       "pos": [
-        11.2,
-        3.24,
+        11.18,
+        3.3,
         -12.0
       ],
       "rotY": -1.570796,
-      "w": 3.75,
-      "h": 0.7
+      "w": 3.2,
+      "h": 0.64
     },
     {
       "id": "sign_server_e_s",
       "text": "SERVER ROOM",
       "pos": [
-        11.2,
-        3.24,
+        11.18,
+        3.3,
         12.0
       ],
       "rotY": -1.570796,
-      "w": 3.75,
-      "h": 0.7
+      "w": 3.2,
+      "h": 0.64
     },
     {
       "id": "sign_catwalk_nw",
       "text": "CATWALK",
       "pos": [
-        -11.2,
+        -11.18,
         5.1,
         -5.8
       ],
@@ -1334,7 +1334,7 @@ export const BIOLAB_LAYOUT = {
       "id": "sign_catwalk_ne",
       "text": "CATWALK",
       "pos": [
-        11.2,
+        11.18,
         5.1,
         -5.8
       ],
@@ -1346,7 +1346,7 @@ export const BIOLAB_LAYOUT = {
       "id": "sign_catwalk_sw",
       "text": "CATWALK",
       "pos": [
-        -11.2,
+        -11.18,
         5.1,
         5.8
       ],
@@ -1358,7 +1358,7 @@ export const BIOLAB_LAYOUT = {
       "id": "sign_catwalk_se",
       "text": "CATWALK",
       "pos": [
-        11.2,
+        11.18,
         5.1,
         5.8
       ],

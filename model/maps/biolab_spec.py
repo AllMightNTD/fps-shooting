@@ -344,16 +344,16 @@ def build_biolab_layout() -> dict[str, Any]:
             for sid, sx, sz, _ in stair_specs
         ],
         "signage": [
-            {"id": "sign_biolab_w_c", "text": "BIO LAB 01", "pos": [-11.20, 3.14, 0.0], "rotY": round(math.pi * 0.5, 6), "w": 3.30, "h": 0.62},
-            {"id": "sign_biolab_w_n", "text": "BIO LAB 01", "pos": [-11.20, 3.24, -12.0], "rotY": round(math.pi * 0.5, 6), "w": 3.55, "h": 0.70},
-            {"id": "sign_biolab_w_s", "text": "BIO LAB 01", "pos": [-11.20, 3.24, 12.0], "rotY": round(math.pi * 0.5, 6), "w": 3.55, "h": 0.70},
-            {"id": "sign_server_e_c", "text": "SERVER ROOM", "pos": [11.20, 3.14, 0.0], "rotY": round(-math.pi * 0.5, 6), "w": 3.50, "h": 0.62},
-            {"id": "sign_server_e_n", "text": "SERVER ROOM", "pos": [11.20, 3.24, -12.0], "rotY": round(-math.pi * 0.5, 6), "w": 3.75, "h": 0.70},
-            {"id": "sign_server_e_s", "text": "SERVER ROOM", "pos": [11.20, 3.24, 12.0], "rotY": round(-math.pi * 0.5, 6), "w": 3.75, "h": 0.70},
-            {"id": "sign_catwalk_nw", "text": "CATWALK", "pos": [-11.20, 5.10, -5.8], "rotY": round(math.pi * 0.5, 6), "w": 2.35, "h": 0.55},
-            {"id": "sign_catwalk_ne", "text": "CATWALK", "pos": [11.20, 5.10, -5.8], "rotY": round(-math.pi * 0.5, 6), "w": 2.35, "h": 0.55},
-            {"id": "sign_catwalk_sw", "text": "CATWALK", "pos": [-11.20, 5.10, 5.8], "rotY": round(math.pi * 0.5, 6), "w": 2.35, "h": 0.55},
-            {"id": "sign_catwalk_se", "text": "CATWALK", "pos": [11.20, 5.10, 5.8], "rotY": round(-math.pi * 0.5, 6), "w": 2.35, "h": 0.55},
+            {"id": "sign_biolab_w_c", "text": "BIO LAB 01", "pos": [-11.18, 3.24, 0.0], "rotY": round(math.pi * 0.5, 6), "w": 3.05, "h": 0.60},
+            {"id": "sign_biolab_w_n", "text": "BIO LAB 01", "pos": [-11.18, 3.30, -12.0], "rotY": round(math.pi * 0.5, 6), "w": 3.15, "h": 0.64},
+            {"id": "sign_biolab_w_s", "text": "BIO LAB 01", "pos": [-11.18, 3.30, 12.0], "rotY": round(math.pi * 0.5, 6), "w": 3.15, "h": 0.64},
+            {"id": "sign_server_e_c", "text": "SERVER ROOM", "pos": [11.18, 3.24, 0.0], "rotY": round(-math.pi * 0.5, 6), "w": 3.10, "h": 0.60},
+            {"id": "sign_server_e_n", "text": "SERVER ROOM", "pos": [11.18, 3.30, -12.0], "rotY": round(-math.pi * 0.5, 6), "w": 3.20, "h": 0.64},
+            {"id": "sign_server_e_s", "text": "SERVER ROOM", "pos": [11.18, 3.30, 12.0], "rotY": round(-math.pi * 0.5, 6), "w": 3.20, "h": 0.64},
+            {"id": "sign_catwalk_nw", "text": "CATWALK", "pos": [-11.18, 5.10, -5.8], "rotY": round(math.pi * 0.5, 6), "w": 2.35, "h": 0.55},
+            {"id": "sign_catwalk_ne", "text": "CATWALK", "pos": [11.18, 5.10, -5.8], "rotY": round(-math.pi * 0.5, 6), "w": 2.35, "h": 0.55},
+            {"id": "sign_catwalk_sw", "text": "CATWALK", "pos": [-11.18, 5.10, 5.8], "rotY": round(math.pi * 0.5, 6), "w": 2.35, "h": 0.55},
+            {"id": "sign_catwalk_se", "text": "CATWALK", "pos": [11.18, 5.10, 5.8], "rotY": round(-math.pi * 0.5, 6), "w": 2.35, "h": 0.55},
         ],
     }
 

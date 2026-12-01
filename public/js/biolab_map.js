@@ -11,6 +11,7 @@
  *   crisp grid shadows across the wet stained concrete floor.
  */
 
+import { attachBiolabAtmosphereDetails } from "/js/biolab_details.js";
 import { BIOLAB_COLLIDERS, BIOLAB_LAYOUT } from "/js/biolab_map_data.js";
 import { QUALITY_PRESETS, updateTexturesAnisotropyInPlace } from "/js/graphics_quality.js";
 import { yieldToUI } from "/js/loading_manager.js";
@@ -69,43 +70,40 @@ function smoothstep(e0, e1, x) {
   return t * t * (3 - 2 * t);
 }
 
-/** Deterministic puddle wetness [0..1] for wet concrete reflections & puddle footsteps. */
+/** Deterministic puddle wetness [0..1] for localized drain/condensation sheen & puddle footsteps. */
 export function sampleBiolabPuddle(x, z) {
   const rCore = Math.hypot(x, z);
-  const halo = rCore > 2.4 && rCore < 7.8 ? smoothstep(7.8, 4.0, rCore) * 0.22 : 0.0;
-  const f = fbm2Lab(x * 0.14 + 4.2, z * 0.14 - 3.1, 3) + halo;
-  return smoothstep(0.50, 0.66, f);
+  const halo = rCore > 2.4 && rCore < 6.4 ? smoothstep(6.4, 3.6, rCore) * 0.16 : 0.0;
+  const f = fbm2Lab(x * 0.14 + 4.2, z * 0.14 - 3.1, 2) + halo;
+  return smoothstep(0.58, 0.74, f);
 }
 
 async function buildBiolabGroundMaskAsync(THREE, yieldFn) {
-  const size = 512;
+  // 256x256 with LinearFilter builds 4x faster on CPU while keeping smooth large-scale grime/wetness variation
+  const size = 256;
   const data = new Uint8Array(size * size * 4);
   for (let py = 0; py < size; py++) {
-    if (py > 0 && py % 128 === 0 && yieldFn) await yieldFn();
+    if (py === 128 && yieldFn) await yieldFn();
     const wz = ((py / (size - 1)) * 2 - 1) * LAB_HALF_Z;
     for (let px = 0; px < size; px++) {
       const wx = ((px / (size - 1)) * 2 - 1) * LAB_HALF_X;
       const idx = (py * size + px) * 4;
 
       const wet = sampleBiolabPuddle(wx, wz);
-      const grimeNoise = fbm2Lab(wx * 0.19 - 8.3, wz * 0.19 + 5.7, 3);
-      const grime = smoothstep(0.42, 0.74, grimeNoise);
+      const grimeNoise = fbm2Lab(wx * 0.17 - 8.3, wz * 0.17 + 5.7, 2);
+      const grime = smoothstep(0.46, 0.78, grimeNoise);
       // Curved wheel/cart scuff arcs curving through the central atrium toward BIO LAB 01 & SERVER ROOM
       const arcR = Math.hypot(wx + 4.5, wz - 6.0);
       const arcS = Math.hypot(wx - 4.5, wz + 6.0);
       const scuff = Math.max(
         Math.exp(-Math.pow((arcR - 9.2) / 0.35, 2)),
         Math.exp(-Math.pow((arcS - 9.2) / 0.35, 2)),
-      ) * 0.65;
-      // Floor slab tile joint grid (3.2m bays)
-      const gx = Math.abs(((wx % 3.2) + 3.2) % 3.2 - 1.6);
-      const gz = Math.abs(((wz % 3.2) + 3.2) % 3.2 - 1.6);
-      const seam = gx < 0.035 || gz < 0.035 ? 1.0 : 0.0;
+      ) * 0.55;
 
       data[idx] = Math.round(Math.min(1, wet) * 255);
       data[idx + 1] = Math.round(Math.min(1, grime) * 255);
       data[idx + 2] = Math.round(Math.min(1, scuff) * 255);
-      data[idx + 3] = Math.round(seam * 255);
+      data[idx + 3] = 0;
     }
   }
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
@@ -244,12 +242,13 @@ async function buildBiolabEnvMapAsync(renderer, THREE, yieldFn) {
   return rt.texture;
 }
 
-function loadTextureWithCache(THREE, url, { srgb = false, repeatX = 1, repeatY = 1, aniso = 8 } = {}) {
-  const loader = new THREE.TextureLoader();
+function loadTextureWithCache(loader, THREE, url, { srgb = false, repeatX = 1, repeatY = 1, aniso = 8, clamp = false } = {}) {
   const tex = loader.load(url);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.wrapS = tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = aniso;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   if (srgb && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
   return tex;
 }
@@ -257,6 +256,7 @@ function loadTextureWithCache(THREE, url, { srgb = false, repeatX = 1, repeatY =
 export function createBiolabMapLoader({ renderer, THREE }) {
   const protoCache = new Map();
   const bvhCache = new WeakMap();
+  const sharedTexLoader = new THREE.TextureLoader();
   let maskCache = null;
   let envCache = null;
 
@@ -317,11 +317,7 @@ export function createBiolabMapLoader({ renderer, THREE }) {
     const hwMaxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 16);
     const startAniso = Math.min(hwMaxAniso, initialPreset.maxAnisotropy || 8);
 
-    emit(0.04, "Dựng phản chiếu bunker PMREM & mặt sàn bê tông ẩm...");
-    if (!envCache) envCache = await buildBiolabEnvMapAsync(renderer, THREE, stepYield);
-    if (!maskCache) maskCache = await buildBiolabGroundMaskAsync(THREE, stepYield);
-    await stepYield();
-
+    emit(0.06, "Dựng phản chiếu bunker PMREM & tải song song mô hình...");
     const layout = BIOLAB_LAYOUT;
     const colliders = BIOLAB_COLLIDERS;
     const assetNames = [
@@ -333,13 +329,21 @@ export function createBiolabMapLoader({ renderer, THREE }) {
       "bio_stair",
       "bio_blast_door",
     ];
-    const protos = {};
-    for (let i = 0; i < assetNames.length; i++) {
-      const name = assetNames[i];
-      emit(0.14 + (i / assetNames.length) * 0.42, `Nạp mô hình Phòng Thí Nghiệm (${i + 1}/${assetNames.length}): ${name}`);
-      protos[name] = await loadAssetProto(name);
-      await stepYield();
-    }
+
+    // Kick off all 7 GLB fetches/parses in parallel while building PMREM & 256px ground mask
+    let loadedAssets = 0;
+    const protoPromises = assetNames.map((name) =>
+      loadAssetProto(name).then((proto) => {
+        loadedAssets += 1;
+        emit(0.18 + (loadedAssets / assetNames.length) * 0.40, `Nạp mô hình Phòng Thí Nghiệm (${loadedAssets}/${assetNames.length})`);
+        return [name, proto];
+      }),
+    );
+
+    if (!envCache) envCache = await buildBiolabEnvMapAsync(renderer, THREE, stepYield);
+    if (!maskCache) maskCache = await buildBiolabGroundMaskAsync(THREE, stepYield);
+    const protoEntries = await Promise.all(protoPromises);
+    const protos = Object.fromEntries(protoEntries);
 
     emit(0.62, "Dựng kết cấu tường hầm, cầu thang & sàn lưới CATWALK...");
     const group = new THREE.Group();
@@ -351,32 +355,35 @@ export function createBiolabMapLoader({ renderer, THREE }) {
       managedTextures.add(t);
       return t;
     };
+    const loadTex = (url, opts = {}) => trackTex(loadTextureWithCache(sharedTexLoader, THREE, url, opts));
 
-    const concreteAlbedo = trackTex(loadTextureWithCache(THREE, "/assets/biolab_concrete_albedo.png", { srgb: true, repeatX: 1, repeatY: 1, aniso: startAniso }));
-    const concreteMr = trackTex(loadTextureWithCache(THREE, "/assets/biolab_concrete_mr.png", { srgb: false, repeatX: 1, repeatY: 1, aniso: startAniso }));
-    const concreteNormal = trackTex(loadTextureWithCache(THREE, "/assets/biolab_concrete_normal.png", { srgb: false, repeatX: 1, repeatY: 1, aniso: startAniso }));
-    const floorAlbedo = trackTex(loadTextureWithCache(THREE, "/assets/biolab_concrete_albedo.png", { srgb: true, repeatX: 14, repeatY: 17, aniso: startAniso }));
-    const floorMr = trackTex(loadTextureWithCache(THREE, "/assets/biolab_concrete_mr.png", { srgb: false, repeatX: 14, repeatY: 17, aniso: startAniso }));
-    const floorNormal = trackTex(loadTextureWithCache(THREE, "/assets/biolab_concrete_normal.png", { srgb: false, repeatX: 14, repeatY: 17, aniso: startAniso }));
-    const steelAlbedo = trackTex(loadTextureWithCache(THREE, "/assets/biolab_steel_albedo.png", { srgb: true, repeatX: 2, repeatY: 2, aniso: startAniso }));
-    const steelMr = trackTex(loadTextureWithCache(THREE, "/assets/biolab_steel_mr.png", { srgb: false, repeatX: 2, repeatY: 2, aniso: startAniso }));
-    const steelNormal = trackTex(loadTextureWithCache(THREE, "/assets/biolab_steel_normal.png", { srgb: false, repeatX: 2, repeatY: 2, aniso: startAniso }));
-    const grateRgba = trackTex(loadTextureWithCache(THREE, "/assets/biolab_grate_rgba.png", { srgb: true, repeatX: 4, repeatY: 4, aniso: startAniso }));
-    const grateMr = trackTex(loadTextureWithCache(THREE, "/assets/biolab_grate_mr.png", { srgb: false, repeatX: 4, repeatY: 4, aniso: startAniso }));
-    const grateNormal = trackTex(loadTextureWithCache(THREE, "/assets/biolab_grate_normal.png", { srgb: false, repeatX: 4, repeatY: 4, aniso: startAniso }));
+    const concreteAlbedo = loadTex("/assets/biolab_concrete_albedo.png", { srgb: true, repeatX: 1, repeatY: 1, aniso: startAniso });
+    const concreteMr = loadTex("/assets/biolab_concrete_mr.png", { srgb: false, repeatX: 1, repeatY: 1, aniso: startAniso });
+    const concreteNormal = loadTex("/assets/biolab_concrete_normal.png", { srgb: false, repeatX: 1, repeatY: 1, aniso: startAniso });
+    const floorAlbedo = loadTex("/assets/biolab_floor_albedo.png", { srgb: true, repeatX: 9, repeatY: 11, aniso: startAniso });
+    const floorMr = loadTex("/assets/biolab_floor_mr.png", { srgb: false, repeatX: 9, repeatY: 11, aniso: startAniso });
+    const floorNormal = loadTex("/assets/biolab_floor_normal.png", { srgb: false, repeatX: 9, repeatY: 11, aniso: startAniso });
+    const steelAlbedo = loadTex("/assets/biolab_steel_albedo.png", { srgb: true, repeatX: 2, repeatY: 2, aniso: startAniso });
+    const steelMr = loadTex("/assets/biolab_steel_mr.png", { srgb: false, repeatX: 2, repeatY: 2, aniso: startAniso });
+    const steelNormal = loadTex("/assets/biolab_steel_normal.png", { srgb: false, repeatX: 2, repeatY: 2, aniso: startAniso });
+    const grateRgba = loadTex("/assets/biolab_grate_rgba.png", { srgb: true, repeatX: 4, repeatY: 4, aniso: startAniso });
+    const grateMr = loadTex("/assets/biolab_grate_mr.png", { srgb: false, repeatX: 4, repeatY: 4, aniso: startAniso });
+    const grateNormal = loadTex("/assets/biolab_grate_normal.png", { srgb: false, repeatX: 4, repeatY: 4, aniso: startAniso });
 
-    // 1. Wet stained concrete floor with world-space puddles & crisp specular cyan/fluorescent reflections
+    // 1. Cast-concrete industrial bunker floor slabs (crisp joints & anchor plates, subtle localized dampness)
     const floorMat = new THREE.MeshStandardMaterial({
+      color: 0xd8e0e6,
       map: floorAlbedo,
       roughnessMap: floorMr,
+      metalnessMap: floorMr,
       normalMap: floorNormal,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(1.05, 1.05),
       roughness: 1.0,
-      metalness: 0.08,
+      metalness: 1.0,
       envMap: envCache,
-      envMapIntensity: 0.92,
+      envMapIntensity: 0.88,
     });
-    floorMat.customProgramCacheKey = () => "biolab_wet_ground_v1";
+    floorMat.customProgramCacheKey = () => "biolab_wet_ground_v2";
     floorMat.onBeforeCompile = (shader) => {
       shader.uniforms.uBioMask = { value: maskCache };
       shader.vertexShader = shader.vertexShader
@@ -395,26 +402,24 @@ export function createBiolabMapLoader({ renderer, THREE }) {
           float bWet = bMask.r;
           float bGrime = bMask.g;
           float bScuff = bMask.b;
-          float bSeam = bMask.a;
-          diffuseColor.rgb *= mix(1.0, 0.72, bGrime * 0.55);
-          diffuseColor.rgb *= (1.0 - bSeam * 0.36);
-          diffuseColor.rgb *= (1.0 - bScuff * 0.25);
-          diffuseColor.rgb *= mix(1.0, 0.62, bWet);`,
+          diffuseColor.rgb *= mix(1.0, 0.78, bGrime * 0.45);
+          diffuseColor.rgb *= (1.0 - bScuff * 0.22);
+          diffuseColor.rgb *= mix(1.0, 0.76, bWet);`,
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor, 0.14, bWet);`,
+          roughnessFactor = mix(roughnessFactor, 0.26, bWet * 0.82);`,
         )
         .replace(
           "vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;\n\tmapN.xy *= normalScale;",
           `vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;
-          mapN.xy *= normalScale * mix(1.0, 0.08, bWet);`,
+          mapN.xy *= normalScale * mix(1.0, 0.35, bWet);`,
         )
         .replace(
           "#include <lights_fragment_end>",
           `#include <lights_fragment_end>
-          reflectedLight.indirectSpecular *= mix(1.0, 1.85, bWet);`,
+          reflectedLight.indirectSpecular *= mix(1.0, 1.38, bWet);`,
         );
     };
     const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(54, 66), floorMat);
@@ -426,22 +431,23 @@ export function createBiolabMapLoader({ renderer, THREE }) {
     group.add(groundMesh);
 
     const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xb6c0c8,
+      color: 0xd0d9e0,
       map: concreteAlbedo,
       roughnessMap: concreteMr,
+      metalnessMap: concreteMr,
       normalMap: concreteNormal,
-      normalScale: new THREE.Vector2(1.15, 1.15),
-      roughness: 0.88,
-      metalness: 0.06,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughness: 1.0,
+      metalness: 1.0,
       envMap: envCache,
-      envMapIntensity: 0.64,
+      envMapIntensity: 0.72,
     });
     const steelMat = new THREE.MeshStandardMaterial({
       map: steelAlbedo,
       roughnessMap: steelMr,
       normalMap: steelNormal,
-      roughness: 0.46,
-      metalness: 0.80,
+      roughness: 0.44,
+      metalness: 0.82,
       envMap: envCache,
       envMapIntensity: 1.05,
     });
@@ -575,14 +581,10 @@ export function createBiolabMapLoader({ renderer, THREE }) {
 
     // 4. Stenciled Concrete Wall Signage ("BIO LAB 01", "SERVER ROOM", "CATWALK")
     const signTextures = {
-      "BIO LAB 01": trackTex(loadTextureWithCache(THREE, "/assets/biolab_sign_biolab.png", { srgb: true, aniso: startAniso })),
-      "SERVER ROOM": trackTex(loadTextureWithCache(THREE, "/assets/biolab_sign_server.png", { srgb: true, aniso: startAniso })),
-      "CATWALK": trackTex(loadTextureWithCache(THREE, "/assets/biolab_sign_catwalk.png", { srgb: true, aniso: startAniso })),
+      "BIO LAB 01": loadTex("/assets/biolab_sign_biolab.png", { srgb: true, aniso: startAniso, clamp: true }),
+      "SERVER ROOM": loadTex("/assets/biolab_sign_server.png", { srgb: true, aniso: startAniso, clamp: true }),
+      "CATWALK": loadTex("/assets/biolab_sign_catwalk.png", { srgb: true, aniso: startAniso, clamp: true }),
     };
-    for (const st of Object.values(signTextures)) {
-      st.wrapS = st.wrapT = THREE.ClampToEdgeWrapping;
-      st.repeat.set(1, 1);
-    }
     for (const s of layout.signage) {
       const sTex = signTextures[s.text];
       if (!sTex) continue;
@@ -602,28 +604,8 @@ export function createBiolabMapLoader({ renderer, THREE }) {
       group.add(sMesh);
     }
 
-    // 5. Ceiling Cool-White Fluorescent Strips, Volumetric Light Cones, & Warm Amber Wall Sconces
-    const fixtureSpots = [
-      [-6.5, -12.0], [6.5, -12.0], [-6.5, 0.0], [6.5, 0.0], [-6.5, 12.0], [6.5, 12.0],
-      [0.0, -22.5], [0.0, 22.5], [-18.5, -6.5], [-18.5, 6.5], [18.5, -6.5], [18.5, 6.5],
-      [-18.5, -24.5], [18.5, -24.5], [-18.5, 24.5], [18.5, 24.5],
-    ];
-    const lampTubeGeo = new THREE.BoxGeometry(2.6, 0.07, 0.24);
-    const lampTubeMat = new THREE.MeshBasicMaterial({ color: 0xdff5ff });
-    const lampInst = new THREE.InstancedMesh(lampTubeGeo, lampTubeMat, fixtureSpots.length);
-    lampInst.name = "biolab_ceiling_lights";
+    // 5. Recessed Ceiling Fixtures, Fake Bloom/Bounce Lightmaps, Red Beacons, Baked AO, Decals & Props
     const dummy = new THREE.Object3D();
-    fixtureSpots.forEach(([fx, fz], i) => {
-      dummy.position.set(fx, CEILING_Y - 0.16, fz);
-      dummy.rotation.set(0, Math.abs(fx) > 12 ? Math.PI * 0.5 : 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      lampInst.setMatrixAt(i, dummy.matrix);
-    });
-    lampInst.instanceMatrix.needsUpdate = true;
-    lampInst.matrixAutoUpdate = false;
-    lampInst.updateMatrix();
-    group.add(lampInst);
 
     // Soft faded additive light shafts descending from Atrium & Lab fixtures (zero dynamic light cost & no hard polygon edges)
     const shaftTexCanvas = document.createElement("canvas");
@@ -632,8 +614,8 @@ export function createBiolabMapLoader({ renderer, THREE }) {
     const sg = shaftTexCanvas.getContext("2d");
     const sGrad = sg.createLinearGradient(0, 0, 0, 64);
     sGrad.addColorStop(0.0, "rgba(185, 244, 255, 0.0)");
-    sGrad.addColorStop(0.18, "rgba(185, 244, 255, 0.55)");
-    sGrad.addColorStop(0.70, "rgba(165, 232, 245, 0.22)");
+    sGrad.addColorStop(0.16, "rgba(195, 246, 255, 0.62)");
+    sGrad.addColorStop(0.68, "rgba(165, 232, 245, 0.24)");
     sGrad.addColorStop(1.0, "rgba(165, 232, 245, 0.0)");
     sg.fillStyle = sGrad;
     sg.fillRect(0, 0, 64, 64);
@@ -643,7 +625,7 @@ export function createBiolabMapLoader({ renderer, THREE }) {
       color: 0x9ce8f2,
       map: shaftTex,
       transparent: true,
-      opacity: 0.045,
+      opacity: 0.095,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -693,6 +675,18 @@ export function createBiolabMapLoader({ renderer, THREE }) {
     sconceInst.updateMatrix();
     group.add(sconceInst);
 
+    const detailsRig = attachBiolabAtmosphereDetails({
+      THREE,
+      group,
+      steelMat,
+      envMap: envCache,
+      ceilingY: CEILING_Y,
+      sconceSpots,
+      loadTex,
+      trackTex,
+      startAniso,
+    });
+
     // 6. Hydrate GLB Props (Instanced + BVH-Exact Meshes) & Ground Contact Shadows
     emit(0.78, "Bố trí Lò Sinh Học, Tủ Server, Phòng Lab & Bóng tiếp xúc...");
     const hydratedMats = new Map();
@@ -732,6 +726,7 @@ export function createBiolabMapLoader({ renderer, THREE }) {
         cont.name = obj.id;
         cont.position.set(obj.position[0], obj.position[1], obj.position[2]);
         cont.rotation.y = obj.rotationY || 0;
+        const partMeshes = [];
         for (const part of proto.parts) {
           const mMat = getMat(part.material);
           const mesh = new THREE.Mesh(part.geometry, mMat);
@@ -747,12 +742,15 @@ export function createBiolabMapLoader({ renderer, THREE }) {
           }
           if (mMat.transparent) mesh.renderOrder = 2;
           mesh.matrixAutoUpdate = false;
+          mesh.updateMatrix();
           mesh.name = `${obj.id}_${part.name}`;
           cont.add(mesh);
           solidMeshes.push(mesh);
-
-          cont.updateMatrixWorld(true);
-          mesh.updateMatrixWorld(true);
+          partMeshes.push({ mesh, part });
+        }
+        cont.updateMatrixWorld(true);
+        for (let pi = 0; pi < partMeshes.length; pi++) {
+          const { mesh, part } = partMeshes[pi];
           const wb = new THREE.Box3().setFromObject(mesh);
           bvhEntries.push({
             id: mesh.name,
@@ -767,7 +765,6 @@ export function createBiolabMapLoader({ renderer, THREE }) {
           });
         }
         cont.matrixAutoUpdate = false;
-        cont.updateMatrix();
         group.add(cont);
       } else {
         if (!instancedBuckets.has(obj.asset)) instancedBuckets.set(obj.asset, []);
@@ -842,68 +839,35 @@ export function createBiolabMapLoader({ renderer, THREE }) {
     csInst.updateMatrix();
     group.add(csInst);
 
-    // 7. Multi-Source Industrial Lighting & Shader-Invariant Dynamic Shadows (60 FPS safe!)
-    emit(0.90, "Cân chỉnh ánh sáng công nghiệp & đổ bóng đa nguồn...");
-    const hemi = new THREE.HemisphereLight(0x3a627a, 0x0d141b, 0.42);
+    // 7. Fast-Compiling Industrial Lighting & Shader-Invariant Shadow (60 FPS + fast ANGLE D3D11 compile!)
+    // Using 1 shadow-casting DirectionalLight (steep overhead angle for crisp CATWALK grate shadows) + 0 SpotLights
+    // + 4 zero-shadow PointLights (Bio Core cyan/amber + BIO LAB 01 cyan spill + SERVER ROOM blue spill)
+    // eliminates heavy multi-SpotLight PCF shadow shader permutations while preserving dramatic multi-zone lighting.
+    emit(0.90, "Cân chỉnh ánh sáng công nghiệp & đổ bóng...");
+    const hemi = new THREE.HemisphereLight(0x5e92ac, 0x1e2c36, 0.78);
     hemi.layers.enableAll();
     group.add(hemi);
 
-    const dirLight = new THREE.DirectionalLight(0xc2e0f4, 0.52);
-    dirLight.position.set(-7, 22, 6);
+    const dirLight = new THREE.DirectionalLight(0xd8f0ff, 0.92);
+    dirLight.position.set(-6, 26, 6);
     dirLight.castShadow = true;
     dirLight.shadow.bias = -0.0005;
     dirLight.shadow.normalBias = 0.022;
     dirLight.layers.enableAll();
     group.add(dirLight, dirLight.target);
 
-    // 3 Targeted SpotLights casting directional multi-angle industrial shadows:
-    //  1) Central overhead fluorescent onto CATWALK steel grate bridges + reactor frame
-    //  2) BIO LAB 01 cyan interior doorway spill onto West Atrium desks/crates
-    //  3) SERVER ROOM cool blue interior doorway spill onto East Atrium crates
-    const spotCenter = new THREE.SpotLight(0xd4f0ff, 1.48, 25, 0.94, 0.84, 1.35);
-    spotCenter.position.set(0, CEILING_Y - 0.18, 0);
-    spotCenter.target.position.set(0, 0, 0);
-    spotCenter.castShadow = true;
-    spotCenter.shadow.bias = -0.0006;
-    spotCenter.shadow.normalBias = 0.022;
-
-    const spotWestLab = new THREE.SpotLight(0x28ecec, 4.1, 24, 0.68, 0.62, 1.35);
-    spotWestLab.position.set(-14.6, 2.65, 0);
-    spotWestLab.target.position.set(1.5, 0.2, 0);
-    spotWestLab.castShadow = true;
-    spotWestLab.shadow.bias = -0.0006;
-    spotWestLab.shadow.normalBias = 0.02;
-
-    const spotEastSrv = new THREE.SpotLight(0x64b2ff, 3.4, 24, 0.68, 0.62, 1.35);
-    spotEastSrv.position.set(14.6, 2.65, 0);
-    spotEastSrv.target.position.set(-1.5, 0.2, 0);
-    spotEastSrv.castShadow = true;
-    spotEastSrv.shadow.bias = -0.0006;
-    spotEastSrv.shadow.normalBias = 0.02;
-
-    const shadowSpots = [
-      { light: spotCenter, basePos: [0, CEILING_Y - 0.18, 0], target: [0, 0, 0], near: 0.8, far: 18, baseSize: 512 },
-      { light: spotWestLab, basePos: [-14.6, 2.65, 0], target: [1.5, 0.2, 0], near: 1.0, far: 21, baseSize: 512 },
-      { light: spotEastSrv, basePos: [14.6, 2.65, 0], target: [-1.5, 0.2, 0], near: 1.0, far: 21, baseSize: 512 },
-    ];
-    for (const s of shadowSpots) {
-      s.light.layers.enableAll();
-      group.add(s.light, s.light.target);
-    }
-
-    // Zero-shadow accent PointLights for Reactor core glow & North/South wing visibility
-    const ptCoreCyan = new THREE.PointLight(0x28f2e4, 2.0, 15, 1.7);
-    ptCoreCyan.position.set(0, 2.6, 0);
-    const ptCoreAmber = new THREE.PointLight(0xff842e, 1.8, 9, 1.8);
+    // 4 Zero-shadow PointLights (Layer 0 only -> vmCam weapons/arms compile instantaneously!)
+    const ptCoreCyan = new THREE.PointLight(0x28f2e4, 2.25, 17, 1.6);
+    ptCoreCyan.position.set(0, 2.7, 0);
+    const ptCoreAmber = new THREE.PointLight(0xff8630, 1.9, 10, 1.75);
     ptCoreAmber.position.set(0, 1.15, 0);
-    const ptSpawnN = new THREE.PointLight(0xcbe8ff, 1.25, 22, 1.6);
-    ptSpawnN.position.set(0, 6.2, -24.5);
-    const ptSpawnS = new THREE.PointLight(0xcbe8ff, 1.25, 22, 1.6);
-    ptSpawnS.position.set(0, 6.2, 24.5);
-    group.add(ptCoreCyan, ptCoreAmber, ptSpawnN, ptSpawnS);
+    const ptWestLab = new THREE.PointLight(0x2cf0ee, 2.6, 20, 1.55);
+    ptWestLab.position.set(-12.2, 2.65, 0);
+    const ptEastSrv = new THREE.PointLight(0x66b8ff, 2.3, 20, 1.55);
+    ptEastSrv.position.set(12.2, 2.65, 0);
+    group.add(ptCoreCyan, ptCoreAmber, ptWestLab, ptEastSrv);
 
     let currentDirSize = -1;
-    let currentSpotSize = -1;
 
     const resizeLightShadow = (light, nextSize) => {
       if (light.shadow.mapSize.x === nextSize) return;
@@ -916,37 +880,19 @@ export function createBiolabMapLoader({ renderer, THREE }) {
 
     const applyShadowFrustums = (useActive) => {
       if (useActive) {
-        const ext = 22;
+        const ext = 23;
         dirLight.target.position.set(0, 0, 0);
         dirLight.target.updateMatrixWorld();
-        dirLight.position.set(-7, 22, 6);
-        Object.assign(dirLight.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 4, far: 48 });
+        dirLight.position.set(-6, 26, 6);
+        Object.assign(dirLight.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 4, far: 52 });
         dirLight.shadow.camera.updateProjectionMatrix();
-
-        for (const sp of shadowSpots) {
-          sp.light.position.set(sp.basePos[0], sp.basePos[1], sp.basePos[2]);
-          sp.light.target.position.set(sp.target[0], sp.target[1], sp.target[2]);
-          sp.light.target.updateMatrixWorld();
-          sp.light.shadow.camera.near = sp.near;
-          sp.light.shadow.camera.far = sp.far;
-          sp.light.shadow.camera.updateProjectionMatrix();
-        }
       } else {
-        // Park tiny 16x16 shadow frustums cleanly above geometry -> ~0ms GPU shadow cost on Low!
+        // Park tiny 16x16 shadow frustum cleanly above geometry -> ~0ms GPU shadow cost on Low!
         dirLight.target.position.set(0, 500, 0);
         dirLight.target.updateMatrixWorld();
-        dirLight.position.set(-7, 522, 6);
+        dirLight.position.set(-6, 526, 6);
         Object.assign(dirLight.shadow.camera, { left: -0.05, right: 0.05, top: 0.05, bottom: -0.05, near: 0.1, far: 1.0 });
         dirLight.shadow.camera.updateProjectionMatrix();
-
-        for (const sp of shadowSpots) {
-          sp.light.position.set(sp.basePos[0], 500 + sp.basePos[1], sp.basePos[2]);
-          sp.light.target.position.set(sp.target[0], 500 + sp.target[1], sp.target[2]);
-          sp.light.target.updateMatrixWorld();
-          sp.light.shadow.camera.near = 0.1;
-          sp.light.shadow.camera.far = 0.4;
-          sp.light.shadow.camera.updateProjectionMatrix();
-        }
       }
     };
 
@@ -955,19 +901,15 @@ export function createBiolabMapLoader({ renderer, THREE }) {
       // Keep castShadow = true strictly invariant across Low/Med/High so shaders NEVER recompile!
       dirLight.castShadow = true;
       const nextDirSize = shEnabled ? (preset.id === "high" ? 1024 : 512) : 16;
-      const nextSpotSize = shEnabled ? (preset.id === "high" ? 512 : 256) : 16;
 
       if (nextDirSize !== currentDirSize) {
         currentDirSize = nextDirSize;
         resizeLightShadow(dirLight, nextDirSize);
       }
-      if (nextSpotSize !== currentSpotSize) {
-        currentSpotSize = nextSpotSize;
-        for (const sp of shadowSpots) resizeLightShadow(sp.light, nextSpotSize);
-      }
 
       applyShadowFrustums(shEnabled);
       shaftInst.visible = preset.id !== "low";
+      detailsRig.applyDetailQuality(preset.id);
       const nextAniso = Math.min(hwMaxAniso, preset.maxAnisotropy || 4);
       updateTexturesAnisotropyInPlace(renderer, managedTextures, nextAniso);
     };
@@ -983,10 +925,11 @@ export function createBiolabMapLoader({ renderer, THREE }) {
     };
 
     const updateAtmosphere = (tSec) => {
-      // Gentle living pulse on central cyan reactor & warm amber core (zero allocations)
+      // Gentle living pulse on central cyan reactor, flickering fluorescents, red beacons & steam (zero GC)
       const pulse = Math.sin(tSec * 2.1);
       ptCoreCyan.intensity = 1.95 + pulse * 0.22;
       ptCoreAmber.intensity = 1.72 - pulse * 0.16;
+      detailsRig.updateDetails(tSec);
       return false;
     };
 
@@ -1026,7 +969,7 @@ export function createBiolabMapLoader({ renderer, THREE }) {
       updateAtmosphere,
       samplePuddle: sampleBiolabPuddle,
       sampleDirt: () => 0,
-      shadowLightCount: 4,
+      shadowLightCount: 1,
       isRainy: false,
     };
   }

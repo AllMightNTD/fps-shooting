@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from model.build import build_biolab_assets, inspect_glb_stats
+from model.build import build_biolab_assets, inspect_glb_stats, write_biolab_surface_pngs
 from model.maps.biolab_spec import (
     BIOLAB_BOUNDS,
     build_biolab_colliders,
@@ -47,14 +47,20 @@ class TestBiolabMapAssets(unittest.TestCase):
         # Arrange & Act
         tex = build_biolab_textures(tex_size=128, seed=707)
 
-        # Assert solid textures have non-zero bytes, grate has transparent cutouts, and signage PNGs exist
+        # Assert solid textures have non-zero bytes, dedicated floor + decals + grate cutouts & signage PNGs exist
         self.assertGreater(len(tex.concrete_albedo), 512)
+        self.assertGreater(len(tex.floor_albedo), 512)
+        self.assertGreater(len(tex.floor_mr), 256)
+        self.assertGreater(len(tex.floor_normal), 512)
         self.assertGreater(len(tex.steel_albedo), 256)
         self.assertGreater(len(tex.server_emissive), 256)
         self.assertGreater(len(tex.grate_rgba), 256)
         self.assertGreater(len(tex.sign_biolab_rgba), 256)
         self.assertGreater(len(tex.sign_server_rgba), 256)
         self.assertGreater(len(tex.sign_catwalk_rgba), 256)
+        self.assertGreater(len(tex.decal_oil_rgba), 256)
+        self.assertGreater(len(tex.decal_crack_rgba), 128)
+        self.assertGreater(len(tex.decal_hazard_rgba), 256)
 
         from PIL import Image
         import io
@@ -63,6 +69,23 @@ class TestBiolabMapAssets(unittest.TestCase):
         alpha = np.asarray(grate_img)[:, :, 3]
         self.assertLess(int(alpha.min()), 20, "Steel grate texture must have alpha holes")
         self.assertGreater(int(alpha.max()), 230, "Steel grate texture must have solid opaque bars")
+
+        for decal_name, payload in (
+            ("oil", tex.decal_oil_rgba),
+            ("crack", tex.decal_crack_rgba),
+            ("hazard", tex.decal_hazard_rgba),
+        ):
+            d_alpha = np.asarray(Image.open(io.BytesIO(payload)).convert("RGBA"))[:, :, 3]
+            self.assertLess(int(d_alpha.min()), 10, f"{decal_name} decal must have transparent background")
+            self.assertGreater(int(d_alpha.max()), 150, f"{decal_name} decal must contain visible pigment")
+
+        # Separate surface_size upgrade path (256px props + 512px floor/wall surfaces) & invalid surface_size rejection
+        tex_hi = build_biolab_textures(tex_size=128, surface_size=256, seed=707)
+        self.assertEqual(Image.open(io.BytesIO(tex_hi.floor_albedo)).size, (256, 256))
+        self.assertEqual(Image.open(io.BytesIO(tex_hi.concrete_albedo)).size, (256, 256))
+        self.assertEqual(Image.open(io.BytesIO(tex_hi.steel_albedo)).size, (128, 128))
+        with self.assertRaises(ValueError):
+            build_biolab_textures(tex_size=128, surface_size=300)
 
     def test_build_biolab_assets_valid_glb_budget_and_materials(self) -> None:
         # Arrange
@@ -109,6 +132,33 @@ class TestBiolabMapAssets(unittest.TestCase):
                 any(m.get("alphaMode") == "MASK" for m in stair_gltf["materials"]),
                 "bio_stair treads should use alphaMode=MASK perforated grate",
             )
+            self.assertGreaterEqual(
+                len(stair_gltf["materials"]),
+                3,
+                "bio_stair should include steel frame, alpha grate treads, and yellow-black safety nosing",
+            )
+
+    def test_biolab_build_reuses_shared_textures_without_double_generation(self) -> None:
+        # Arrange
+        from unittest import mock
+
+        tex = build_biolab_textures(tex_size=128, seed=707)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_dir = Path(tmpdir) / "dist"
+            assets_dir = Path(tmpdir) / "assets"
+
+            # Act: pass precomputed textures into both builders and verify build_biolab_textures is NOT re-invoked
+            with mock.patch("model.build.build_biolab_textures", side_effect=AssertionError("Must reuse textures")):
+                arts = build_biolab_assets(output_dir=out_dir, textures=tex)
+                pngs = write_biolab_surface_pngs(assets_dir=assets_dir, textures=tex)
+
+            # Assert
+            self.assertEqual(len(arts), 7)
+            png_names = {p.name for p in pngs}
+            self.assertIn("biolab_floor_albedo.png", png_names)
+            self.assertIn("biolab_decal_oil.png", png_names)
+            self.assertIn("biolab_decal_crack.png", png_names)
+            self.assertIn("biolab_decal_hazard.png", png_names)
 
     def test_biolab_layout_symmetry_spawns_and_stair_step_rise(self) -> None:
         # Arrange & Act

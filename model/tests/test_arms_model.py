@@ -368,12 +368,16 @@ class TestFPSArmsBuildPipeline(unittest.TestCase):
         cf_y, cf_x = slc(0.58, 0.63, 0.72, 0.88)
         self.assertLess(float(diff[cf_y, cf_x].mean()), float(sl_rgb.mean()) * 0.85)
 
-        # Assert Glove: charcoal/leather, non-green, no knuckle metalness spike
+        # Assert Glove: charcoal/leather, non-green, no knuckle metalness spike, smooth anti-aliased micro-grain (no blocky stitch artifacts)
         gl_y, gl_x = slc(0.15, 0.45, 0.15, 0.38)
         gl_rgb = diff[gl_y, gl_x]
         self.assertLess(float(gl_rgb.mean()), 75.0)
         self.assertLess(float(gl_rgb[..., 1].mean() - gl_rgb[..., 2].mean()), 10.0)
         self.assertLessEqual(int(mr[gl_y, gl_x, 2].max()), 35)
+        gl_in_y, gl_in_x = slc(0.18, 0.34, 0.18, 0.30)
+        gl_luma = diff[gl_in_y, gl_in_x].mean(axis=2)
+        gl_step_diff = np.abs(np.diff(gl_luma, axis=1))
+        self.assertLess(float(np.percentile(gl_step_diff, 99)), 20.0, "Glove surface must not have harsh blocky square artifacts")
 
         # Assert Skin (Thumb): warm tone, natural roughness, zero metalness
         sk_y, sk_x = slc(0.73, 0.83, 0.75, 0.83)

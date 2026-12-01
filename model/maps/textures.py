@@ -9,10 +9,10 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 
-def _encode_png(arr_u8: np.ndarray) -> bytes:
+def _encode_png(arr_u8: np.ndarray, compress_level: int = 3) -> bytes:
     img = Image.fromarray(arr_u8)
     buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
+    img.save(buf, format="PNG", compress_level=compress_level)
     return buf.getvalue()
 
 

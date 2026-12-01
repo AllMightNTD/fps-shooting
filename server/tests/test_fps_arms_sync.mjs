@@ -395,6 +395,13 @@ test("applyFpsArmsCharacter swaps to cached Female bare-arm maps with flipY=fals
     assert.equal(loadCalls.length, loadedCountFirst);
     assert.ok(armMat.map.url.includes("fps_arms_female_albedo.png"));
 
+    // 3b. Verify both SWAT & Female arms maps get mipmaps + dynamic anisotropy scaling
+    assert.equal(armMat.map.generateMipmaps, true);
+    assert.equal(swatMaps.swatAlbedo.generateMipmaps, true);
+    loader.applySoldierTextureAnisotropy({ capabilities: { getMaxAnisotropy: () => 16 } }, 16);
+    assert.equal(armMat.map.anisotropy, 16);
+    assert.equal(swatMaps.swatAlbedo.anisotropy, 16);
+
     // 4. Async race guard: slow female load MUST NOT overwrite a newer swat selection
     await loader.applyFpsArmsCharacter("swat");
     const loader2 = createAssetLoader({

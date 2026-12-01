@@ -12,6 +12,7 @@ from typing import Sequence
 from model.characters import build_fps_arms_glb, build_fps_arms_variant_textures, build_soldier_nodes
 from model.core import export_glb, export_js_bundle
 from model.maps import (
+    BiolabTextures,
     build_barbed_wire_nodes,
     build_bio_blast_door_nodes,
     build_bio_core_nodes,
@@ -129,10 +130,20 @@ def build_all(output_dir: Path, texture_size: int = 512, seed: int = 42) -> list
     return artifacts
 
 
-def build_biolab_assets(output_dir: Path, texture_size: int = 256, seed: int = 707) -> list[BuildArtifact]:
-    """Build all Bio Lab 01 .glb models (+ texture pack PNGs optional for JS surfaces) into ``output_dir``."""
+def build_biolab_assets(
+    output_dir: Path,
+    texture_size: int = 256,
+    seed: int = 707,
+    surface_size: int | None = None,
+    textures: BiolabTextures | None = None,
+) -> list[BuildArtifact]:
+    """Build all Bio Lab 01 .glb models (+ JS bundles) into ``output_dir``, reusing ``textures`` when provided."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    bio_tex = build_biolab_textures(tex_size=max(128, min(512, texture_size)), seed=seed)
+    bio_tex = textures or build_biolab_textures(
+        tex_size=max(128, min(512, texture_size)),
+        seed=seed,
+        surface_size=surface_size,
+    )
     bio_specs = [
         ("map_bio_core", lambda: export_glb(build_bio_core_nodes(bio_tex), scene_name="Map_BioCore_Scene")),
         ("map_bio_stasis_pod", lambda: export_glb(build_bio_stasis_pod_nodes(bio_tex), scene_name="Map_BioPod_Scene")),
@@ -166,15 +177,28 @@ def build_biolab_assets(output_dir: Path, texture_size: int = 256, seed: int = 7
     return artifacts
 
 
-def write_biolab_surface_pngs(assets_dir: Path, texture_size: int = 256, seed: int = 707) -> list[Path]:
-    """Export seamless surface & stencil signage PNGs for public/js/biolab_map.js walls, grating & signs."""
+def write_biolab_surface_pngs(
+    assets_dir: Path,
+    texture_size: int = 256,
+    seed: int = 707,
+    surface_size: int | None = None,
+    textures: BiolabTextures | None = None,
+) -> list[Path]:
+    """Export seamless surface, decal & stencil signage PNGs for public/js/biolab_map.js."""
     assets_dir = Path(assets_dir)
     assets_dir.mkdir(parents=True, exist_ok=True)
-    bio_tex = build_biolab_textures(tex_size=max(128, min(512, texture_size)), seed=seed)
+    bio_tex = textures or build_biolab_textures(
+        tex_size=max(128, min(512, texture_size)),
+        seed=seed,
+        surface_size=surface_size,
+    )
     files = {
         "biolab_concrete_albedo.png": bio_tex.concrete_albedo,
         "biolab_concrete_mr.png": bio_tex.concrete_mr,
         "biolab_concrete_normal.png": bio_tex.concrete_normal,
+        "biolab_floor_albedo.png": bio_tex.floor_albedo,
+        "biolab_floor_mr.png": bio_tex.floor_mr,
+        "biolab_floor_normal.png": bio_tex.floor_normal,
         "biolab_steel_albedo.png": bio_tex.steel_albedo,
         "biolab_steel_mr.png": bio_tex.steel_mr,
         "biolab_steel_normal.png": bio_tex.steel_normal,
@@ -184,6 +208,9 @@ def write_biolab_surface_pngs(assets_dir: Path, texture_size: int = 256, seed: i
         "biolab_sign_biolab.png": bio_tex.sign_biolab_rgba,
         "biolab_sign_server.png": bio_tex.sign_server_rgba,
         "biolab_sign_catwalk.png": bio_tex.sign_catwalk_rgba,
+        "biolab_decal_oil.png": bio_tex.decal_oil_rgba,
+        "biolab_decal_crack.png": bio_tex.decal_crack_rgba,
+        "biolab_decal_hazard.png": bio_tex.decal_hazard_rgba,
     }
     written: list[Path] = []
     for fname, payload in files.items():
@@ -235,71 +262,7 @@ def build_map_assets(output_dir: Path, texture_size: int = 256, seed: int = 101)
     return artifacts
 
 
-def build_biolab_assets(output_dir: Path, texture_size: int = 256, seed: int = 707) -> list[BuildArtifact]:
-    """Build all Bio Lab 01 .glb models (+ texture pack PNGs optional for JS surfaces) into ``output_dir``."""
-    output_dir.mkdir(parents=True, exist_ok=True)
-    bio_tex = build_biolab_textures(tex_size=max(128, min(512, texture_size)), seed=seed)
-    bio_specs = [
-        ("map_bio_core", lambda: export_glb(build_bio_core_nodes(bio_tex), scene_name="Map_BioCore_Scene")),
-        ("map_bio_stasis_pod", lambda: export_glb(build_bio_stasis_pod_nodes(bio_tex), scene_name="Map_BioPod_Scene")),
-        ("map_bio_server_rack", lambda: export_glb(build_bio_server_rack_nodes(bio_tex), scene_name="Map_BioRack_Scene")),
-        ("map_bio_desk_crt", lambda: export_glb(build_bio_desk_crt_nodes(bio_tex), scene_name="Map_BioDesk_Scene")),
-        ("map_bio_pelican_case", lambda: export_glb(build_bio_pelican_case_nodes(bio_tex), scene_name="Map_BioCase_Scene")),
-        ("map_bio_stair", lambda: export_glb(build_bio_stair_nodes(bio_tex), scene_name="Map_BioStair_Scene")),
-        ("map_bio_blast_door", lambda: export_glb(build_bio_blast_door_nodes(bio_tex), scene_name="Map_BioDoor_Scene")),
-    ]
-    artifacts: list[BuildArtifact] = []
-    for name, build_fn in bio_specs:
-        glb_bytes = build_fn()
-        stats = inspect_glb_stats(glb_bytes)
-        glb_path = output_dir / f"{name}.glb"
-        bundle_path = output_dir / f"{name}.bundle.js"
-        glb_path.write_bytes(glb_bytes)
-        export_js_bundle(glb_bytes, bundle_path, model_key=name)
-        artifacts.append(
-            BuildArtifact(
-                name=name,
-                glb_path=glb_path,
-                bundle_path=bundle_path,
-                glb_bytes_len=len(glb_bytes),
-                bundle_bytes_len=bundle_path.stat().st_size,
-                node_count=stats["nodes"],
-                mesh_count=stats["meshes"],
-                total_vertices=stats["vertices"],
-                total_triangles=stats["triangles"],
-            )
-        )
-    return artifacts
-
-
-def write_biolab_surface_pngs(assets_dir: Path, texture_size: int = 256, seed: int = 707) -> list[Path]:
-    """Export seamless surface & stencil signage PNGs for public/js/biolab_map.js walls, grating & signs."""
-    assets_dir = Path(assets_dir)
-    assets_dir.mkdir(parents=True, exist_ok=True)
-    bio_tex = build_biolab_textures(tex_size=max(128, min(512, texture_size)), seed=seed)
-    files = {
-        "biolab_concrete_albedo.png": bio_tex.concrete_albedo,
-        "biolab_concrete_mr.png": bio_tex.concrete_mr,
-        "biolab_concrete_normal.png": bio_tex.concrete_normal,
-        "biolab_steel_albedo.png": bio_tex.steel_albedo,
-        "biolab_steel_mr.png": bio_tex.steel_mr,
-        "biolab_steel_normal.png": bio_tex.steel_normal,
-        "biolab_grate_rgba.png": bio_tex.grate_rgba,
-        "biolab_grate_mr.png": bio_tex.grate_mr,
-        "biolab_grate_normal.png": bio_tex.grate_normal,
-        "biolab_sign_biolab.png": bio_tex.sign_biolab_rgba,
-        "biolab_sign_server.png": bio_tex.sign_server_rgba,
-        "biolab_sign_catwalk.png": bio_tex.sign_catwalk_rgba,
-    }
-    written: list[Path] = []
-    for fname, payload in files.items():
-        out_p = assets_dir / fname
-        out_p.write_bytes(payload)
-        written.append(out_p)
-    return written
-
-
-def build_fps_arms_variant_assets(assets_dir: Path, texture_size: int = 512) -> list[Path]:
+def build_fps_arms_variant_assets(assets_dir: Path, texture_size: int = 1024) -> list[Path]:
     """Write standalone PNG PBR maps for character-synced FPP arms runtime swapping."""
     assets_dir = Path(assets_dir)
     assets_dir.mkdir(parents=True, exist_ok=True)
@@ -312,6 +275,26 @@ def build_fps_arms_variant_assets(assets_dir: Path, texture_size: int = 512) -> 
     return written
 
 
+def _build_biolab_bundle(
+    output_dir: Path,
+    assets_dir: Path,
+    prop_tex_size: int,
+    surface_tex_size: int,
+    seed: int,
+) -> tuple[list[BuildArtifact], list[Path]]:
+    """Generate shared BioLab textures once and write both GLBs and standalone surface PNGs."""
+    shared_maps_dir = Path(__file__).resolve().parents[1] / "shared" / "maps"
+    export_biolab_shared_json(shared_maps_dir)
+    bio_tex = build_biolab_textures(
+        tex_size=max(128, min(512, prop_tex_size)),
+        seed=seed,
+        surface_size=max(128, min(512, surface_tex_size)),
+    )
+    artifacts = build_biolab_assets(output_dir=output_dir, textures=bio_tex)
+    surface_paths = write_biolab_surface_pngs(assets_dir=assets_dir, textures=bio_tex)
+    return artifacts, surface_paths
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build procedural PBR 3D models for FPS.html")
     parser.add_argument(
@@ -320,7 +303,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=Path(__file__).resolve().parent / "dist",
         help="Output directory for .glb and .bundle.js files",
     )
-    parser.add_argument("--tex-size", type=int, default=512, help="PBR texture size (power of 2)")
+    parser.add_argument("--tex-size", type=int, default=None, help="PBR texture size (power of 2; default 1024 for --arms-only, 512 otherwise)")
     parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
     parser.add_argument("--maps", action="store_true", help="Build only Khu Quân Sự Cũ + Bio Lab map models + shared JSON")
     parser.add_argument("--biolab-only", action="store_true", help="Build only Bio Lab 01 .glb/.bundle.js, shared JSON, and surface PNGs")
@@ -329,12 +312,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--all", action="store_true", help="Build both weapon/character models and map models")
     args = parser.parse_args(argv)
 
+    tex_size = args.tex_size if args.tex_size is not None else (1024 if args.arms_only else 512)
     results: list[BuildArtifact] = []
     variant_paths: list[Path] = []
     assets_dir = Path(__file__).resolve().parents[1] / "public" / "assets"
     if args.awm_only:
         args.out.mkdir(parents=True, exist_ok=True)
-        glb_bytes = build_awm_glb(texture_size=args.tex_size)
+        glb_bytes = build_awm_glb(texture_size=tex_size)
         stats = inspect_glb_stats(glb_bytes)
         glb_path = args.out / "awm.glb"
         bundle_path = args.out / "awm.bundle.js"
@@ -355,7 +339,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     elif args.arms_only:
         args.out.mkdir(parents=True, exist_ok=True)
-        glb_bytes = build_fps_arms_glb(texture_size=args.tex_size)
+        glb_bytes = build_fps_arms_glb(texture_size=tex_size)
         stats = inspect_glb_stats(glb_bytes)
         glb_path = args.out / "fps_arms.glb"
         bundle_path = args.out / "fps_arms.bundle.js"
@@ -374,22 +358,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 total_triangles=stats["triangles"],
             )
         )
-        variant_paths = build_fps_arms_variant_assets(assets_dir, texture_size=args.tex_size)
+        variant_paths = build_fps_arms_variant_assets(assets_dir, texture_size=tex_size)
     elif args.biolab_only:
-        shared_maps_dir = Path(__file__).resolve().parents[1] / "shared" / "maps"
-        export_biolab_shared_json(shared_maps_dir)
-        results.extend(build_biolab_assets(output_dir=args.out, texture_size=min(256, args.tex_size), seed=args.seed + 665))
-        variant_paths = write_biolab_surface_pngs(assets_dir, texture_size=min(256, args.tex_size), seed=args.seed + 665)
+        bio_artifacts, variant_paths = _build_biolab_bundle(
+            output_dir=args.out,
+            assets_dir=assets_dir,
+            prop_tex_size=min(256, tex_size),
+            surface_tex_size=min(512, tex_size),
+            seed=args.seed + 665,
+        )
+        results.extend(bio_artifacts)
     elif not args.maps:
-        results.extend(build_all(output_dir=args.out, texture_size=args.tex_size, seed=args.seed))
-        variant_paths = build_fps_arms_variant_assets(assets_dir, texture_size=args.tex_size)
+        results.extend(build_all(output_dir=args.out, texture_size=tex_size, seed=args.seed))
+        variant_paths = build_fps_arms_variant_assets(assets_dir, texture_size=tex_size)
     if args.maps or args.all:
         shared_maps_dir = Path(__file__).resolve().parents[1] / "shared" / "maps"
         export_military_shared_json(shared_maps_dir)
-        export_biolab_shared_json(shared_maps_dir)
-        results.extend(build_map_assets(output_dir=args.out, texture_size=min(256, args.tex_size), seed=args.seed + 59))
-        results.extend(build_biolab_assets(output_dir=args.out, texture_size=min(256, args.tex_size), seed=args.seed + 665))
-        variant_paths = write_biolab_surface_pngs(assets_dir, texture_size=min(256, args.tex_size), seed=args.seed + 665)
+        results.extend(build_map_assets(output_dir=args.out, texture_size=min(256, tex_size), seed=args.seed + 59))
+        bio_artifacts, variant_paths = _build_biolab_bundle(
+            output_dir=args.out,
+            assets_dir=assets_dir,
+            prop_tex_size=min(256, tex_size),
+            surface_tex_size=min(512, tex_size),
+            seed=args.seed + 665,
+        )
+        results.extend(bio_artifacts)
     for item in results:
         print(
             f"[model.build] {item.name}: "

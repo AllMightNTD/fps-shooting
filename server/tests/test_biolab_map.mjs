@@ -132,6 +132,21 @@ test("HTTP server serves biolab colliders, GLBs, PBR PNGs and blocks traversal",
     assert.equal(texRes.status, 200);
     assert.equal(texRes.headers.get("content-type"), "image/png");
 
+    for (const assetPath of [
+      "/assets/biolab_floor_albedo.png",
+      "/assets/biolab_floor_normal.png",
+      "/assets/biolab_decal_oil.png",
+      "/assets/biolab_decal_crack.png",
+      "/assets/biolab_decal_hazard.png",
+    ]) {
+      const r = await fetch(`http://127.0.0.1:${port}${assetPath}`);
+      assert.equal(r.status, 200, `Expected 200 for ${assetPath}`);
+      assert.equal(r.headers.get("content-type"), "image/png");
+    }
+
+    const detailsJs = await fetch(`http://127.0.0.1:${port}/js/biolab_details.js`);
+    assert.equal(detailsJs.status, 200);
+
     const badRes = await fetch(`http://127.0.0.1:${port}/shared/maps/..%2f..%2fpackage.json`);
     assert.equal(badRes.status, 404);
   } finally {

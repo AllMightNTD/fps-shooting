@@ -240,7 +240,7 @@ def build_bio_stasis_pod_nodes(textures: BiolabTextures | None = None) -> list[G
 
 
 def build_bio_server_rack_nodes(textures: BiolabTextures | None = None) -> list[GLBNode]:
-    """Build heavy steel server rack cabinet with red & cyan status LEDs (0.96m x 1.00m x 2.35m)."""
+    """Build heavy steel server rack cabinet with red & cyan status LEDs + cable hood (0.96m x 1.00m x 2.35m)."""
     tex = textures or build_biolab_textures()
     mat_chassis = _mat_steel(tex, "BioServer_Chassis", rough=0.44)
     mat_face = GLBMaterial(
@@ -255,9 +255,15 @@ def build_bio_server_rack_nodes(textures: BiolabTextures | None = None) -> list[
         emissive_png=tex.server_emissive,
     )
     chassis_parts = [
-        transform_mesh(create_beveled_box(0.96, 2.32, 0.94, bevel=0.02, segments=1), translation=(0.0, 1.16, 0.0)),
-        # Top cable exhaust cowl
-        transform_mesh(create_box(0.76, 0.14, 0.72), translation=(0.0, 2.38, 0.0)),
+        transform_mesh(create_beveled_box(0.96, 2.30, 0.94, bevel=0.02, segments=1), translation=(0.0, 1.15, 0.0)),
+        # Heavy anti-vibration floor base plinth & side cooling louver flanges
+        transform_mesh(create_box(1.00, 0.08, 0.98), translation=(0.0, 0.04, 0.0)),
+        transform_mesh(create_box(0.04, 2.08, 0.72), translation=(-0.49, 1.18, 0.0)),
+        transform_mesh(create_box(0.04, 2.08, 0.72), translation=(0.49, 1.18, 0.0)),
+        # Top cable exhaust cowl + dual overhead conduit risers
+        transform_mesh(create_box(0.78, 0.14, 0.74), translation=(0.0, 2.36, 0.0)),
+        transform_mesh(create_cylinder(0.045, 0.045, 0.24, radial_segments=8), translation=(-0.22, 2.48, -0.14)),
+        transform_mesh(create_cylinder(0.045, 0.045, 0.24, radial_segments=8), translation=(0.22, 2.48, -0.14)),
     ]
     # Twin front/back perforated illuminated faces (+Z and -Z) so racks look detailed from either corridor direction
     front_faces = merge_meshes([
@@ -280,10 +286,10 @@ def build_bio_server_rack_nodes(textures: BiolabTextures | None = None) -> list[
 
 
 def build_bio_desk_crt_nodes(textures: BiolabTextures | None = None) -> list[GLBNode]:
-    """Build metal lab desk + retro CRT monitor + keyboard (1.72m x 0.86m x 1.24m)."""
+    """Build detailed metal lab desk + retro CRT monitor + sample vials + task lamp (1.72m x 0.86m x 1.24m)."""
     tex = textures or build_biolab_textures()
-    mat_steel = _mat_steel(tex, "BioDesk_Metal", rough=0.52)
-    mat_crt_case = GLBMaterial(name="BioDesk_CRTCase", color=0x82877C, metalness=0.06, roughness=0.68)
+    mat_steel = _mat_steel(tex, "BioDesk_Metal", rough=0.50)
+    mat_crt_case = GLBMaterial(name="BioDesk_CRTCase", color=0x888E84, metalness=0.06, roughness=0.66)
     mat_screen = GLBMaterial(
         name="BioDesk_CRTScreen",
         color=0xFFFFFF,
@@ -291,26 +297,56 @@ def build_bio_desk_crt_nodes(textures: BiolabTextures | None = None) -> list[GLB
         roughness=0.22,
         base_color_png=tex.crt_screen_albedo,
         emissive=0x38D8C8,
-        emissive_intensity=0.85,
+        emissive_intensity=0.95,
         emissive_png=tex.crt_screen_albedo,
+    )
+    mat_accent = GLBMaterial(
+        name="BioDesk_LabAccent",
+        color=0x38C6B4,
+        metalness=0.12,
+        roughness=0.26,
+        emissive=0x28B8A4,
+        emissive_intensity=0.85,
     )
 
     metal_parts = [
-        # Desktop surface (y = 0.76m)
-        transform_mesh(create_beveled_box(1.72, 0.05, 0.84, bevel=0.01, segments=1), translation=(0.0, 0.76, 0.0)),
-        # Left drawer cabinet + right H-legs
+        # Desktop surface (y = 0.76m) + front rubber bumper trim
+        transform_mesh(create_beveled_box(1.72, 0.05, 0.84, bevel=0.012, segments=1), translation=(0.0, 0.76, 0.0)),
+        # Left drawer cabinet with 3 drawer pulls + right tubular frame legs + lower crossbar
         transform_mesh(create_box(0.46, 0.72, 0.74), translation=(-0.56, 0.36, 0.0)),
-        transform_mesh(create_box(0.06, 0.74, 0.72), translation=(0.74, 0.37, 0.0)),
+        transform_mesh(create_box(0.22, 0.025, 0.03), translation=(-0.56, 0.60, 0.38)),
+        transform_mesh(create_box(0.22, 0.025, 0.03), translation=(-0.56, 0.40, 0.38)),
+        transform_mesh(create_box(0.22, 0.025, 0.03), translation=(-0.56, 0.20, 0.38)),
+        transform_mesh(create_box(0.06, 0.74, 0.06), translation=(0.74, 0.37, 0.33)),
+        transform_mesh(create_box(0.06, 0.74, 0.06), translation=(0.74, 0.37, -0.33)),
+        transform_mesh(create_box(0.05, 0.05, 0.72), translation=(0.74, 0.14, 0.0)),
+        transform_mesh(create_box(1.24, 0.045, 0.045), translation=(0.14, 0.16, -0.32)),
         transform_mesh(create_box(1.18, 0.22, 0.04), translation=(0.14, 0.62, -0.32)),
+        # Articulated desk lamp arm + shade on right corner
+        transform_mesh(create_cylinder(0.065, 0.075, 0.03, radial_segments=10), translation=(0.64, 0.80, -0.22)),
+        transform_mesh(create_cylinder(0.014, 0.014, 0.34, radial_segments=6), translation=(0.62, 0.96, -0.20), rotation=(0.18, 0.0, 0.16)),
+        transform_mesh(create_box(0.18, 0.05, 0.10), translation=(0.56, 1.11, -0.14), rotation=(0.24, -0.3, 0.0)),
+        # Test-tube sample rack frame on far left
+        transform_mesh(create_box(0.24, 0.025, 0.10), translation=(-0.56, 0.80, 0.22)),
+        transform_mesh(create_box(0.24, 0.018, 0.09), translation=(-0.56, 0.89, 0.22)),
     ]
     crt_parts = [
-        # CRT monitor stand, main housing & deep cathode rear box
+        # CRT monitor swivel stand, housing, cathode rear + vent bezel
         transform_mesh(create_box(0.28, 0.05, 0.26), translation=(0.10, 0.81, -0.06)),
         transform_mesh(create_beveled_box(0.46, 0.40, 0.26, bevel=0.018, segments=1), translation=(0.10, 1.03, -0.04)),
         transform_mesh(create_box(0.32, 0.28, 0.20), translation=(0.10, 1.02, -0.22)),
-        # Secondary terminal tower + keyboard
-        transform_mesh(create_box(0.24, 0.38, 0.44), translation=(-0.52, 0.97, -0.08)),
+        # Secondary desktop workstation tower + keyboard + mouse + lab clipboard
+        transform_mesh(create_beveled_box(0.24, 0.38, 0.44, bevel=0.012, segments=1), translation=(-0.52, 0.97, -0.10)),
         transform_mesh(create_box(0.44, 0.03, 0.17), translation=(0.10, 0.80, 0.20)),
+        transform_mesh(create_box(0.075, 0.024, 0.11), translation=(0.42, 0.798, 0.21)),
+        transform_mesh(create_box(0.22, 0.018, 0.30), translation=(0.60, 0.795, 0.14), rotation=(0.0, 0.24, 0.0)),
+    ]
+    accent_parts = [
+        # Glowing cyan sample vials in rack + warm-cyan lamp bulb strip
+        transform_mesh(create_cylinder(0.016, 0.016, 0.13, radial_segments=8), translation=(-0.63, 0.865, 0.22)),
+        transform_mesh(create_cylinder(0.016, 0.016, 0.13, radial_segments=8), translation=(-0.56, 0.865, 0.22)),
+        transform_mesh(create_cylinder(0.016, 0.016, 0.13, radial_segments=8), translation=(-0.49, 0.865, 0.22)),
+        transform_mesh(create_box(0.14, 0.018, 0.06), translation=(0.56, 1.082, -0.13), rotation=(0.24, -0.3, 0.0)),
     ]
     screen = transform_mesh(create_box(0.36, 0.28, 0.018, uv_scale=1.0), translation=(0.10, 1.04, 0.092))
 
@@ -325,35 +361,62 @@ def build_bio_desk_crt_nodes(textures: BiolabTextures | None = None) -> list[GLB
                 ),
                 GLBNode(name="bio_desk_crt", mesh=merge_meshes(crt_parts), material=mat_crt_case),
                 GLBNode(name="bio_desk_screen", mesh=screen, material=mat_screen),
+                GLBNode(name="bio_desk_accents", mesh=merge_meshes(accent_parts), material=mat_accent),
             ],
         )
     ]
 
 
 def build_bio_pelican_case_nodes(textures: BiolabTextures | None = None) -> list[GLBNode]:
-    """Build rugged olive polymer Pelican military gear case (1.28m x 0.84m x 0.62m)."""
+    """Build rugged olive polymer Pelican military gear case with ribs, bumper corners & handles (1.28m x 0.84m x 0.62m)."""
     tex = textures or build_biolab_textures()
     mat_olive = GLBMaterial(
         name="BioCase_OlivePolymer",
         color=0xFFFFFF,
         metalness=0.08,
-        roughness=0.68,
+        roughness=0.66,
         base_color_png=tex.olive_case_albedo,
         metallic_roughness_png=tex.olive_case_mr,
     )
-    mat_latch = GLBMaterial(name="BioCase_DarkHardware", color=0x1D201E, metalness=0.55, roughness=0.48)
+    mat_latch = GLBMaterial(name="BioCase_DarkHardware", color=0x1D2226, metalness=0.58, roughness=0.44)
+    mat_hazard = GLBMaterial(
+        name="BioCase_HazardBadge",
+        color=0xFFFFFF,
+        metalness=0.14,
+        roughness=0.58,
+        base_color_png=tex.hazard_albedo,
+        metallic_roughness_png=tex.hazard_mr,
+    )
 
     body_parts = [
-        transform_mesh(create_beveled_box(1.24, 0.46, 0.80, bevel=0.025, segments=1), translation=(0.0, 0.23, 0.0)),
+        transform_mesh(create_beveled_box(1.24, 0.44, 0.80, bevel=0.025, segments=1), translation=(0.0, 0.24, 0.0)),
         transform_mesh(create_beveled_box(1.28, 0.14, 0.84, bevel=0.02, segments=1), translation=(0.0, 0.52, 0.0)),
+        # Recessed bottom skid rails
+        transform_mesh(create_box(1.16, 0.04, 0.14), translation=(0.0, 0.02, -0.28)),
+        transform_mesh(create_box(1.16, 0.04, 0.14), translation=(0.0, 0.02, 0.28)),
     ]
-    for rx in (-0.36, 0.0, 0.36):
-        body_parts.append(transform_mesh(create_box(0.09, 0.04, 0.85), translation=(rx, 0.60, 0.0)))
+    # Molded structural stiffening ribs on top lid and side walls
+    for rx in (-0.42, -0.14, 0.14, 0.42):
+        body_parts.append(transform_mesh(create_box(0.08, 0.036, 0.85), translation=(rx, 0.60, 0.0)))
+        body_parts.append(transform_mesh(create_box(0.07, 0.34, 0.82), translation=(rx, 0.25, 0.0)))
 
     hardware_parts = []
+    # Dual front/rear pressure latches + side steel carry handles + 4 reinforced corner bumpers
     for lx in (-0.36, 0.36):
-        hardware_parts.append(transform_mesh(create_box(0.08, 0.14, 0.04), translation=(lx, 0.47, 0.42)))
-        hardware_parts.append(transform_mesh(create_box(0.08, 0.14, 0.04), translation=(lx, 0.47, -0.42)))
+        hardware_parts.append(transform_mesh(create_box(0.09, 0.16, 0.045), translation=(lx, 0.46, 0.425)))
+        hardware_parts.append(transform_mesh(create_box(0.09, 0.16, 0.045), translation=(lx, 0.46, -0.425)))
+    for sx in (-0.635, 0.635):
+        hardware_parts.append(transform_mesh(create_box(0.04, 0.05, 0.28), translation=(sx, 0.34, 0.0)))
+        hardware_parts.append(transform_mesh(create_box(0.05, 0.09, 0.05), translation=(sx, 0.34, -0.12)))
+        hardware_parts.append(transform_mesh(create_box(0.05, 0.09, 0.05), translation=(sx, 0.34, 0.12)))
+    for cx in (-0.60, 0.60):
+        for cz in (-0.38, 0.38):
+            hardware_parts.append(transform_mesh(create_box(0.11, 0.54, 0.11), translation=(cx, 0.30, cz)))
+
+    badge_parts = [
+        transform_mesh(create_box(0.32, 0.10, 0.02, uv_scale=0.6), translation=(0.0, 0.32, 0.415)),
+        transform_mesh(create_box(0.32, 0.10, 0.02, uv_scale=0.6), translation=(0.0, 0.32, -0.415)),
+    ]
 
     return [
         GLBNode(
@@ -365,15 +428,16 @@ def build_bio_pelican_case_nodes(textures: BiolabTextures | None = None) -> list
                     material=mat_olive,
                 ),
                 GLBNode(name="bio_case_hardware", mesh=merge_meshes(hardware_parts), material=mat_latch),
+                GLBNode(name="bio_case_hazard", mesh=merge_meshes(badge_parts), material=mat_hazard),
             ],
         )
     ]
 
 
 def build_bio_stair_nodes(textures: BiolabTextures | None = None) -> list[GLBNode]:
-    """Build 16-step industrial steel staircase rising +Z along [0 -> 4.80m], Y [0 -> 3.80m], width 2.20m."""
+    """Build 16-step industrial steel staircase with asymmetric safety nosing, mid landing plate & structural under-bracing."""
     tex = textures or build_biolab_textures()
-    mat_steel = _mat_steel(tex, "BioStair_Steel", rough=0.44)
+    mat_steel = _mat_steel(tex, "BioStair_Steel", rough=0.42)
     mat_grate = GLBMaterial(
         name="BioStair_Grate",
         color=0xFFFFFF,
@@ -387,30 +451,49 @@ def build_bio_stair_nodes(textures: BiolabTextures | None = None) -> list[GLBNod
         alpha_cutoff=0.45,
         double_sided=True,
     )
+    mat_hazard = GLBMaterial(
+        name="BioStair_SafetyNosing",
+        color=0xFFFFFF,
+        metalness=0.16,
+        roughness=0.58,
+        base_color_png=tex.hazard_albedo,
+        metallic_roughness_png=tex.hazard_mr,
+    )
 
     frame_parts: list[MeshData] = []
     tread_parts: list[MeshData] = []
+    hazard_parts: list[MeshData] = []
     num_steps = 16
     rise = 3.80 / num_steps  # 0.2375m (< 0.44m Auto Step-Up threshold!)
     run = 4.80 / num_steps   # 0.30m tread depth
     width = 2.20
     hw = width * 0.5
 
-    # Sloped side steel stringer beams (clipped cleanly >= y=0)
+    # Sloped side steel C-channel stringers + bottom floor anchor plates
     slope_len = math.hypot(4.80, 3.80) - 0.14
     pitch = math.atan2(3.80, 4.80)
     for sx in (-hw + 0.06, hw - 0.06):
         frame_parts.append(
             transform_mesh(
-                create_box(0.08, 0.22, slope_len),
+                create_box(0.09, 0.25, slope_len),
                 translation=(sx, 1.96, 2.40),
                 rotation=(-pitch, 0.0, 0.0),
             )
         )
+        # Toe-board kickplate along stair edge for richer industrial silhouette
+        frame_parts.append(
+            transform_mesh(
+                create_box(0.03, 0.12, slope_len),
+                translation=(sx, 2.20, 2.40),
+                rotation=(-pitch, 0.0, 0.0),
+            )
+        )
+        # Heavy base anchor foot flange
+        frame_parts.append(transform_mesh(create_box(0.24, 0.05, 0.42), translation=(sx, 0.025, 0.22)))
         # Handrail top bar + knee bar along each stringer
         frame_parts.append(
             transform_mesh(
-                create_cylinder(0.026, 0.026, slope_len, radial_segments=8),
+                create_cylinder(0.028, 0.028, slope_len, radial_segments=8),
                 translation=(sx, 2.94, 2.40),
                 rotation=(math.pi * 0.5 - pitch, 0.0, 0.0),
             )
@@ -422,27 +505,65 @@ def build_bio_stair_nodes(textures: BiolabTextures | None = None) -> list[GLBNod
                 rotation=(math.pi * 0.5 - pitch, 0.0, 0.0),
             )
         )
-        # Stanchion vertical posts every 4 steps
+        # Stanchion vertical posts + mounting gusset collars every 4 steps
         for k in (0, 4, 8, 12, 16):
             py = k * rise
             pz = k * run
             frame_parts.append(
                 transform_mesh(
-                    create_cylinder(0.024, 0.024, 1.02, radial_segments=8),
+                    create_cylinder(0.025, 0.025, 1.02, radial_segments=8),
                     translation=(sx, py + 0.51, pz),
                 )
             )
+            frame_parts.append(transform_mesh(create_box(0.09, 0.12, 0.09), translation=(sx, py + 0.06, pz)))
 
-    # Individual perforated steel-grate tread steps
+    # Under-stringer structural support stanchions + diagonal X-brace truss (breaks floating skeletal stair look!)
+    for col_z, col_h in ((2.40, 1.88), (4.25, 3.30)):
+        for sx in (-hw + 0.12, hw - 0.12):
+            frame_parts.append(transform_mesh(create_box(0.11, col_h, 0.11), translation=(sx, col_h * 0.5, col_z)))
+            frame_parts.append(transform_mesh(create_box(0.22, 0.05, 0.22), translation=(sx, 0.025, col_z)))
+        # Horizontal tie beam connecting left/right support columns
+        frame_parts.append(transform_mesh(create_box(width - 0.16, 0.09, 0.09), translation=(0.0, col_h * 0.62, col_z)))
+    # Diagonal cross-braces between rear support columns
+    frame_parts.append(
+        transform_mesh(create_box(0.06, 2.45, 0.06), translation=(0.0, 1.65, 4.25), rotation=(0.0, 0.0, 0.72))
+    )
+    frame_parts.append(
+        transform_mesh(create_box(0.06, 2.45, 0.06), translation=(0.0, 1.65, 4.25), rotation=(0.0, 0.0, -0.72))
+    )
+    # Industrial side warning plaque mounted on mid-stair stanchion (asymmetric detail!)
+    frame_parts.append(transform_mesh(create_box(0.03, 0.34, 0.58), translation=(hw - 0.05, 2.38, 2.40)))
+    hazard_parts.append(transform_mesh(create_box(0.036, 0.24, 0.48, uv_scale=0.8), translation=(hw - 0.048, 2.38, 2.40)))
+
+    # Individual steps: break copy-paste uniformity with solid reinforced mid-step plate (step 8) + varied safety nosing strips
     for i in range(num_steps):
         sy = (i + 1) * rise - 0.025
         sz = (i + 0.5) * run
-        tread_parts.append(
-            transform_mesh(
-                create_box(width - 0.14, 0.04, run + 0.01, uv_scale=2.2),
-                translation=(0.0, sy, sz),
+        if i == 7:
+            # Solid reinforced checker-steel mid-break step breaks 16-tread repetition
+            frame_parts.append(
+                transform_mesh(create_box(width - 0.12, 0.055, run + 0.02, uv_scale=1.6), translation=(0.0, sy, sz))
             )
-        )
+            hazard_parts.append(
+                transform_mesh(create_box(width - 0.14, 0.058, 0.055, uv_scale=0.7), translation=(0.0, sy + 0.004, sz - run * 0.44))
+            )
+        else:
+            tread_parts.append(
+                transform_mesh(
+                    create_box(width - 0.14, 0.04, run + 0.01, uv_scale=2.2),
+                    translation=(0.0, sy, sz),
+                )
+            )
+            # Safety yellow-black nosing strip on first, top, and alternating worn steps
+            if i in (0, 1, 4, 8, 11, 14, 15):
+                nosing_w = (width - 0.18) if i in (0, 15) else (width - 0.42 - (i % 3) * 0.14)
+                nosing_x = 0.0 if i in (0, 15) else (((i % 2) * 2 - 1) * 0.08)
+                hazard_parts.append(
+                    transform_mesh(
+                        create_box(nosing_w, 0.045, 0.048, uv_scale=0.65),
+                        translation=(nosing_x, sy + 0.003, sz - run * 0.45),
+                    )
+                )
 
     return [
         GLBNode(
@@ -457,6 +578,11 @@ def build_bio_stair_nodes(textures: BiolabTextures | None = None) -> list[GLBNod
                     name="bio_stair_treads",
                     mesh=merge_meshes(tread_parts),
                     material=mat_grate,
+                ),
+                GLBNode(
+                    name="bio_stair_hazard",
+                    mesh=merge_meshes(hazard_parts),
+                    material=mat_hazard,
                 ),
             ],
         )

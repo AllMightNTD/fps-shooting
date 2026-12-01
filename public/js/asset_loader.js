@@ -305,6 +305,31 @@ export function createAssetLoader({
     return swatVals;
   }
 
+  function getTargetAnisotropy() {
+    return Math.max(
+      1,
+      Math.min(16, typeof getInitialAnisotropy === "function" ? Number(getInitialAnisotropy()) || 8 : 8),
+    );
+  }
+
+  function configureTrackedPbrTexture(tex, targetAniso, needsUpdate = false) {
+    if (!tex) return;
+    tex.anisotropy = targetAniso;
+    tex.generateMipmaps = true;
+    if (THREE.LinearMipmapLinearFilter !== undefined) tex.minFilter = THREE.LinearMipmapLinearFilter;
+    if (THREE.LinearFilter !== undefined) tex.magFilter = THREE.LinearFilter;
+    soldierTextures.add(tex);
+    if (needsUpdate) tex.needsUpdate = true;
+  }
+
+  function applyMaterialTextureFiltering(mat, targetAniso) {
+    if (!mat) return;
+    for (const texKey of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap"]) {
+      const t = mat[texKey];
+      if (t) configureTrackedPbrTexture(t, targetAniso, false);
+    }
+  }
+
   function applySoldierTextureAnisotropy(renderer, targetAniso) {
     const capped = Math.max(1, Math.min(16, Number(targetAniso) || 8));
     return updateTexturesAnisotropyInPlace(renderer, soldierTextures, capped);
@@ -388,6 +413,7 @@ export function createAssetLoader({
       mat.emissive = new THREE.Color(0x88ffcc);
       mat.emissiveIntensity = 0.45;
     }
+    applyMaterialTextureFiltering(mat, getTargetAnisotropy());
     return mat;
   }
 
@@ -526,10 +552,10 @@ export function createAssetLoader({
   }
 
   const FEMALE_ARMS_MAP_URLS = Object.freeze({
-    albedo: "/assets/fps_arms_female_albedo.png?v=20261130",
-    mr: "/assets/fps_arms_female_mr.png?v=20261130",
-    normal: "/assets/fps_arms_female_normal.png?v=20261130",
-    occ: "/assets/fps_arms_female_occ.png?v=20261130",
+    albedo: "/assets/fps_arms_female_albedo.png?v=20261202",
+    mr: "/assets/fps_arms_female_mr.png?v=20261202",
+    normal: "/assets/fps_arms_female_normal.png?v=20261202",
+    occ: "/assets/fps_arms_female_occ.png?v=20261202",
   });
 
   function applyArmsMaterialMaps(maps) {
@@ -553,8 +579,7 @@ export function createAssetLoader({
     if (THREE.SRGBColorSpace !== undefined && THREE.LinearSRGBColorSpace !== undefined) {
       tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
     }
-    tex.anisotropy = targetAniso;
-    if (isLoaded) tex.needsUpdate = true;
+    configureTrackedPbrTexture(tex, targetAniso, isLoaded);
   }
 
   function loadSingleArmsTexture(texLoader, url, isColor, targetAniso) {
@@ -639,10 +664,6 @@ export function createAssetLoader({
     const root = gltf.scene;
     const matCache = new Map();
     let mountedArmsMat = null;
-    const initialAniso = Math.max(
-      1,
-      Math.min(16, typeof getInitialAnisotropy === "function" ? Number(getInitialAnisotropy()) || 8 : 8),
-    );
     root.traverse((obj) => {
       obj.layers.set(VIEW_LAYER);
       if (!obj.isMesh) return;
@@ -656,10 +677,6 @@ export function createAssetLoader({
         const hydrated = hydratePbrMaterial(obj.material, obj.name, 0.85, Boolean(obj.isSkinnedMesh));
         if (obj.isSkinnedMesh && !mountedArmsMat) {
           mountedArmsMat = hydrated;
-          for (const texKey of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap"]) {
-            const t = hydrated[texKey];
-            if (t) t.anisotropy = initialAniso;
-          }
         }
         matCache.set(ck, hydrated);
       }
@@ -801,7 +818,7 @@ export function createAssetLoader({
       { key: "m416", path: "/model/dist/m416.glb", label: "M416 Tactical", mount: mountM416Gltf },
       { key: "pistol", path: "/model/dist/pistol.glb", label: "Glock-17", mount: mountPistolGltf },
       { key: "awm", path: "/model/dist/awm.glb", label: "AWM Sniper", mount: mountAwmGltf },
-      { key: "fps_arms", path: "/model/dist/fps_arms.glb?v=20261130", label: "Tay nhân vật FPP", mount: mountFpsArmsGltf },
+      { key: "fps_arms", path: "/model/dist/fps_arms.glb?v=20261202", label: "Tay nhân vật FPP", mount: mountFpsArmsGltf },
       { key: "soldier", path: CHARACTER_META.swat.glbPath, label: "Chiến binh Vanguard", mount: (g) => mountCharacterGltf("swat", g) },
     ];
     if (CHARACTER_META.female.glbReady || (window.FPS_MODELS && window.FPS_MODELS.soldier_female)) {
@@ -812,20 +829,27 @@ export function createAssetLoader({
         mount: (g) => mountCharacterGltf("female", g),
       });
     }
-    for (let i = 0; i < specs.length; i++) {
-      const sp = specs[i];
-      if (typeof onProgress === "function") {
-        onProgress(i / specs.length, `Nạp mô hình (${i + 1}/${specs.length}): ${sp.label}...`);
-      }
-      await yieldToUI();
-      try {
-        const gltf = await loadModelAssetAsync(sp.key, sp.path);
-        sp.mount(gltf);
-      } catch (err) {
-        console.error(`Failed to load model ${sp.key}:`, err);
-      }
-      await yieldToUI();
+    let doneCount = 0;
+    const loadedPayloads = await Promise.all(
+      specs.map(async (sp) => {
+        try {
+          const gltf = await loadModelAssetAsync(sp.key, sp.path);
+          doneCount += 1;
+          if (typeof onProgress === "function") {
+            onProgress((doneCount / specs.length) * 0.85, `Nạp mô hình (${doneCount}/${specs.length}): ${sp.label}...`);
+          }
+          return { sp, gltf, err: null };
+        } catch (err) {
+          console.error(`Failed to load model ${sp.key}:`, err);
+          return { sp, gltf: null, err };
+        }
+      }),
+    );
+    for (let i = 0; i < loadedPayloads.length; i++) {
+      const { sp, gltf } = loadedPayloads[i];
+      if (gltf) sp.mount(gltf);
     }
+    await yieldToUI();
     sharedModelsLoaded = true;
     void loadFemaleArmsMaps();
     if (typeof onProgress === "function") onProgress(1, "Đã nạp toàn bộ mô hình 3D");
