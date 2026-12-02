@@ -24,12 +24,23 @@ function makeDummyGlbBuffer(byteLength = 64) {
 function createInMemoryIdbStub({
   failOpen = false,
   blockedOpen = false,
+  lateSuccessAfterBlocked = false,
+  openError = null,
   putError = null,
   putAsyncError = null,
+  putCommitAbortError = null,
   deleteError = null,
+  initialStores = [],
 } = {}) {
   const records = new Map();
-  let deletedKeys = [];
+  const stores = new Set(initialStores);
+  const createdStores = [];
+  const deletedKeys = [];
+  let closeCalls = 0;
+  let openCalls = 0;
+  let abortedCount = 0;
+  let completedCount = 0;
+  let lastDb = null;
 
   function makeReq(executor) {
     const req = { result: undefined, error: null, onsuccess: null, onerror: null, onupgradeneeded: null, onblocked: null };
@@ -37,61 +48,110 @@ function createInMemoryIdbStub({
     return req;
   }
 
-  const storeApi = {
-    get(key) {
-      return makeReq((req) => {
-        req.result = records.get(key);
-        req.onsuccess?.({ target: req });
-      });
-    },
-    put(value) {
-      if (putError) throw putError;
-      return makeReq((req) => {
-        if (putAsyncError) {
-          req.error = putAsyncError;
-          req.onerror?.({ target: req });
-          return;
-        }
-        records.set(value.mapId, value);
-        req.result = value.mapId;
-        req.onsuccess?.({ target: req });
-      });
-    },
-    delete(key) {
-      if (deleteError) throw deleteError;
-      return makeReq((req) => {
-        deletedKeys.push(key);
-        records.delete(key);
-        req.onsuccess?.({ target: req });
-      });
-    },
-  };
+  function makeStoreApi(tx) {
+    const finishTx = (fn) => setImmediate(fn);
+    return {
+      get(key) {
+        return makeReq((req) => {
+          req.result = records.get(key);
+          req.onsuccess?.({ target: req });
+          finishTx(() => {
+            completedCount++;
+            tx.oncomplete?.({ target: tx });
+          });
+        });
+      },
+      put(value) {
+        if (putError) throw putError;
+        return makeReq((req) => {
+          if (putAsyncError) {
+            req.error = putAsyncError;
+            req.onerror?.({ target: req });
+            return;
+          }
+          req.result = value.mapId;
+          req.onsuccess?.({ target: req });
+          finishTx(() => {
+            if (putCommitAbortError) {
+              abortedCount++;
+              tx.error = putCommitAbortError;
+              tx.onabort?.({ target: tx });
+              return;
+            }
+            records.set(value.mapId, value);
+            completedCount++;
+            tx.oncomplete?.({ target: tx });
+          });
+        });
+      },
+      delete(key) {
+        if (deleteError) throw deleteError;
+        return makeReq((req) => {
+          deletedKeys.push(key);
+          records.delete(key);
+          req.onsuccess?.({ target: req });
+          finishTx(() => {
+            completedCount++;
+            tx.oncomplete?.({ target: tx });
+          });
+        });
+      },
+    };
+  }
 
   const dbApi = {
-    objectStoreNames: { contains: () => true },
-    createObjectStore() {},
-    transaction() {
-      return {
+    objectStoreNames: { contains: (name) => stores.has(name) },
+    createObjectStore(name) {
+      stores.add(name);
+      createdStores.push(name);
+    },
+    close() {
+      closeCalls++;
+    },
+    onclose: null,
+    onversionchange: null,
+    transaction(name) {
+      if (!stores.has(name)) {
+        throw Object.assign(new Error(`Object store "${name}" not found`), { name: "NotFoundError" });
+      }
+      const tx = {
+        error: null,
         onerror: null,
         onabort: null,
         oncomplete: null,
         objectStore() {
-          return storeApi;
+          return makeStoreApi(tx);
         },
       };
+      return tx;
     },
   };
 
   return {
     records,
+    stores,
+    createdStores,
     deletedKeys,
+    getCloseCalls: () => closeCalls,
+    getOpenCalls: () => openCalls,
+    getAbortedCount: () => abortedCount,
+    getCompletedCount: () => completedCount,
+    getLastDb: () => lastDb,
     async seed(mapId, value) {
       records.set(mapId, value);
     },
     open() {
+      openCalls++;
+      if (openError) throw openError;
       return makeReq((req) => {
         if (blockedOpen) {
           req.onblocked?.({ target: req });
+          if (lateSuccessAfterBlocked) {
+            queueMicrotask(() => {
+              req.result = dbApi;
+              req.onsuccess?.({ target: req });
+            });
+          }
           return;
         }
         if (failOpen) {
@@ -99,6 +159,7 @@ function createInMemoryIdbStub({
           req.onerror?.({ target: req });
           return;
         }
+        lastDb = dbApi;
         req.result = dbApi;
         req.onupgradeneeded?.({ target: req });
         req.onsuccess?.({ target: req });
@@ -141,6 +202,13 @@ test("isValidGlbBuffer validates GLB header and handles edge cases safely", () =
   const slicedView = new Uint8Array(backing.buffer, 17, 32);
   assert.equal(isValidGlbBuffer(slicedView), true);
   assert.equal(isValidGlbBuffer(new DataView(backing.buffer, 17, 32)), true);
+
+  // Detached ArrayBuffer and view over detached ArrayBuffer must return false without throwing
+  const toDetach = makeDummyGlbBuffer(64);
+  const detachedView = new Uint8Array(toDetach);
+  structuredClone(toDetach, { transfer: [toDetach] });
+  assert.equal(isValidGlbBuffer(toDetach), false);
+  assert.equal(isValidGlbBuffer(detachedView), false);
 });
 
 test("loadMapGlbCached hits IDB on matching hash, invalidates on mismatch, and recovers from corruption", async () => {
@@ -301,4 +369,71 @@ test("evictMapCache removes cached entry and handles missing/failing IDB safely"
   });
   await failingOpenCache.evictMapCache("military");
   assert.equal(await failingOpenCache.hasCachedMapHash("military", "m1"), false);
+});
+
+test("loadMapGlbCached waits for tx.oncomplete and handles commit-time tx.onabort QuotaExceededError", async () => {
+  const validBuf = makeDummyGlbBuffer(48);
+  const fetchOk = async () => ({ ok: true, arrayBuffer: async () => validBuf.slice(0) });
+  const quotaErr = Object.assign(new Error("Commit quota exceeded"), { name: "QuotaExceededError" });
+
+  // put() succeeds at req.onsuccess, then aborts at commit time (tx.onabort)
+  const abortStub = createInMemoryIdbStub({ putCommitAbortError: quotaErr });
+  const cache = createMapAssetCache({ indexedDB: abortStub, fetchFn: fetchOk });
+  const res = await cache.loadMapGlbCached("desert", { glb: "/model/dist/map_desert.glb", hash: "d1" });
+  assert.equal(res.source, "network");
+  assert.equal(isValidGlbBuffer(res.buffer), true);
+  assert.equal(abortStub.getAbortedCount(), 1);
+  assert.equal(abortStub.records.has("desert"), false);
+  assert.equal(await cache.hasCachedMapHash("desert", "d1"), false);
+});
+
+test("openDb handles sync SecurityError, creates missing store on onupgradeneeded, and closes late blocked handles", async () => {
+  const validBuf = makeDummyGlbBuffer(48);
+  const fetchOk = async () => ({ ok: true, arrayBuffer: async () => validBuf.slice(0) });
+
+  // Synchronous indexedDB.open() throw (e.g. private browsing SecurityError)
+  const secErr = Object.assign(new Error("Access denied"), { name: "SecurityError" });
+  const secCache = createMapAssetCache({
+    indexedDB: createInMemoryIdbStub({ openError: secErr }),
+    fetchFn: fetchOk,
+  });
+  const secRes = await secCache.loadMapGlbCached("harbor", { glb: "/model/dist/map_harbor.glb", hash: "h1" });
+  assert.equal(secRes.source, "network");
+  assert.equal(await secCache.hasCachedMapHash("harbor", "h1"), false);
+
+  // onupgradeneeded creates missing store when absent, and skips when already present
+  const missingStoreStub = createInMemoryIdbStub({ initialStores: [] });
+  const upgradeCache = createMapAssetCache({ indexedDB: missingStoreStub, fetchFn: fetchOk });
+  await upgradeCache.loadMapGlbCached("desert", { glb: "/model/dist/map_desert.glb", hash: "d1" });
+  assert.deepEqual(missingStoreStub.createdStores, ["maps"]);
+  assert.equal(await upgradeCache.hasCachedMapHash("desert", "d1"), true);
+
+  const existingStoreStub = createInMemoryIdbStub({ initialStores: ["maps"] });
+  const existingCache = createMapAssetCache({ indexedDB: existingStoreStub, fetchFn: fetchOk });
+  await existingCache.loadMapGlbCached("desert", { glb: "/model/dist/map_desert.glb", hash: "d1" });
+  assert.deepEqual(existingStoreStub.createdStores, []);
+
+  // Late req.onsuccess after req.onblocked must close every orphaned DB handle (read + write)
+  const lateStub = createInMemoryIdbStub({ blockedOpen: true, lateSuccessAfterBlocked: true });
+  const lateCache = createMapAssetCache({ indexedDB: lateStub, fetchFn: fetchOk });
+  const lateRes = await lateCache.loadMapGlbCached("military", { glb: "/model/dist/map_military.glb", hash: "m1" });
+  assert.equal(lateRes.source, "network");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(lateStub.getOpenCalls(), 2);
+  assert.equal(lateStub.getCloseCalls(), 2);
+
+  // db.onversionchange and db.onclose reset dbPromise cleanly so subsequent ops reopen
+  const lifecycleStub = createInMemoryIdbStub();
+  const lifecycleCache = createMapAssetCache({ indexedDB: lifecycleStub, fetchFn: fetchOk });
+  await lifecycleCache.loadMapGlbCached("biolab", { glb: "/model/dist/map_biolab.glb", hash: "b1" });
+  assert.equal(lifecycleStub.getOpenCalls(), 1);
+  const dbHandle = lifecycleStub.getLastDb();
+  assert.ok(dbHandle);
+  dbHandle.onversionchange?.();
+  assert.equal(lifecycleStub.getCloseCalls(), 1);
+  assert.equal(await lifecycleCache.hasCachedMapHash("biolab", "b1"), true);
+  assert.equal(lifecycleStub.getOpenCalls(), 2);
+  dbHandle.onclose?.();
+  assert.equal(await lifecycleCache.hasCachedMapHash("biolab", "b1"), true);
+  assert.equal(lifecycleStub.getOpenCalls(), 3);
 });

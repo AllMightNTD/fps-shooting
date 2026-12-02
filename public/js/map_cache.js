@@ -21,14 +21,19 @@ function toArrayBuffer(buf) {
 }
 
 export function isValidGlbBuffer(buf) {
-  if (!buf) return false;
+  if (!buf || (buf.byteLength ?? 0) < GLB_MIN_BYTES) return false;
   let view = null;
-  if (ArrayBuffer.isView(buf)) {
-    view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-  } else if (isArrayBuffer(buf)) {
-    view = new DataView(buf);
+  try {
+    if (ArrayBuffer.isView(buf)) {
+      view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    } else if (isArrayBuffer(buf)) {
+      view = new DataView(buf);
+    }
+  } catch (err) {
+    console.warn("[MapCache] Failed to inspect GLB buffer:", err);
+    return false;
   }
-  if (!view || view.byteLength < GLB_MIN_BYTES) return false;
+  if (!view) return false;
   return (
     view.getUint32(0, true) === GLB_MAGIC &&
     view.getUint32(4, true) === GLB_VERSION &&
@@ -47,7 +52,20 @@ export function createMapAssetCache({
   function openDb() {
     if (!indexedDB || typeof indexedDB.open !== "function") return Promise.resolve(null);
     if (dbPromise) return dbPromise;
-    dbPromise = new Promise((resolve) => {
+    let shouldCache = true;
+    let currentPromise = null;
+    const clearCache = () => {
+      shouldCache = false;
+      if (dbPromise === currentPromise) dbPromise = null;
+    };
+    currentPromise = new Promise((resolve) => {
+      let settled = false;
+      const finish = (db) => {
+        if (settled) return false;
+        settled = true;
+        resolve(db);
+        return true;
+      };
       try {
         const req = indexedDB.open(dbName, 1);
         req.onupgradeneeded = () => {
@@ -58,35 +76,46 @@ export function createMapAssetCache({
         };
         req.onsuccess = () => {
           const db = req.result || null;
+          if (!finish(db)) {
+            try {
+              db?.close?.();
+            } catch (err) {
+              console.warn("[MapCache] Failed to close late IDB handle:", err);
+            }
+            return;
+          }
           if (db) {
             try {
-              db.onclose = () => {
-                dbPromise = null;
-              };
+              db.onclose = clearCache;
               db.onversionchange = () => {
-                dbPromise = null;
+                clearCache();
                 try {
                   db.close?.();
-                } catch {}
+                } catch (err) {
+                  console.warn("[MapCache] Failed to close IDB on versionchange:", err);
+                }
               };
-            } catch {}
+            } catch (err) {
+              console.warn("[MapCache] Failed to attach IDB lifecycle handlers:", err);
+            }
           }
-          resolve(db);
         };
         req.onerror = () => {
-          dbPromise = null;
-          resolve(null);
+          clearCache();
+          finish(null);
         };
         req.onblocked = () => {
-          dbPromise = null;
-          resolve(null);
+          clearCache();
+          finish(null);
         };
-      } catch {
-        dbPromise = null;
-        resolve(null);
+      } catch (err) {
+        console.warn("[MapCache] IndexedDB open failed:", err);
+        clearCache();
+        finish(null);
       }
     });
-    return dbPromise;
+    if (shouldCache) dbPromise = currentPromise;
+    return currentPromise;
   }
 
   async function runStoreOp(mode, op) {
@@ -94,6 +123,7 @@ export function createMapAssetCache({
     if (!db) return null;
     return new Promise((resolve) => {
       let settled = false;
+      let result = null;
       const finish = (val) => {
         if (!settled) {
           settled = true;
@@ -102,6 +132,7 @@ export function createMapAssetCache({
       };
       try {
         const tx = db.transaction(storeName, mode);
+        tx.oncomplete = () => finish(result);
         tx.onerror = (e) => {
           e?.preventDefault?.();
           finish(null);
@@ -109,12 +140,15 @@ export function createMapAssetCache({
         tx.onabort = () => finish(null);
         const store = tx.objectStore(storeName);
         const req = op(store);
-        req.onsuccess = () => finish(req.result ?? null);
+        req.onsuccess = () => {
+          result = req.result ?? null;
+        };
         req.onerror = (e) => {
           e?.preventDefault?.();
           finish(null);
         };
-      } catch {
+      } catch (err) {
+        console.warn("[MapCache] IndexedDB transaction failed:", err);
         dbPromise = null;
         finish(null);
       }
