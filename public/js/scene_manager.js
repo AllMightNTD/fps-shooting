@@ -845,6 +845,10 @@ export function createSceneManager({
 
     const tStart = performance.now();
     const prevSuspend = suspendRenderLoop;
+    const restoreSuspendIfIdle = (engineModeNow) => {
+      if (engineModeNow === "idle") suspendRenderLoop = prevSuspend;
+      else if (!prevSuspend) suspendRenderLoop = false;
+    };
     suspendRenderLoop = true;
 
     mapData.ensureEnvMap?.();
@@ -877,7 +881,7 @@ export function createSceneManager({
     });
     await yieldToUI();
     if (isAborted()) {
-      suspendRenderLoop = prevSuspend;
+      restoreSuspendIfIdle(getGameState?.()?.engineMode ?? "idle");
       return null;
     }
 
@@ -1013,28 +1017,46 @@ export function createSceneManager({
       laserBeam.visible = prevLaserVis;
       laserDot.visible = prevDotVis;
 
+      const activeIdNow = currentActiveMapId;
+      const engineModeNow = getGameState?.()?.engineMode ?? "idle";
+
       // Always restore active scene state when warming a non-active map (e.g., background preload or preempted switch)
       if ((prevMapId && prevMapId !== target) || isAborted()) {
-        for (const id of ALL_MAP_IDS) {
-          const d = mapDataCache[id];
-          if (d?.group) d.group.visible = prevMapVis[id];
+        if (activeIdNow && activeIdNow !== prevMapId && mapDataCache[activeIdNow]) {
+          for (const id of ALL_MAP_IDS) {
+            const d = mapDataCache[id];
+            if (d?.group) d.group.visible = id === activeIdNow;
+          }
+          applyMapVisualEnv(activeIdNow, mapDataCache[activeIdNow]);
+          if (engineModeNow === "idle") {
+            applyLobbyCameraImmediate(activeIdNow);
+          }
+          mapDataCache[activeIdNow].setWarmupPassActive?.(false, activeQuality.preset, cam.position);
+        } else {
+          for (const id of ALL_MAP_IDS) {
+            const d = mapDataCache[id];
+            if (d?.group) d.group.visible = prevMapVis[id];
+          }
+          R.outputEncoding = prevEncoding;
+          R.toneMappingExposure = prevExposure;
+          S.background = prevBg;
+          S.fog = prevFog;
+          if (prevEnv) applySceneEnvMap(prevEnv, prevMapId || activeMapId);
+          if (engineModeNow === "idle") {
+            cam.position.copy(prevCamPos);
+            cam.rotation.copy(prevCamRot);
+            cam.updateMatrixWorld(true);
+            vmCam.position.copy(cam.position);
+            vmCam.quaternion.copy(cam.quaternion);
+            vmCam.updateMatrixWorld(true);
+          }
+          mapDataCache[prevMapId]?.setWarmupPassActive?.(false, activeQuality.preset, cam.position);
         }
-        R.outputEncoding = prevEncoding;
-        R.toneMappingExposure = prevExposure;
-        S.background = prevBg;
-        S.fog = prevFog;
-        if (prevEnv) applySceneEnvMap(prevEnv, prevMapId || activeMapId);
-        cam.position.copy(prevCamPos);
-        cam.rotation.copy(prevCamRot);
-        cam.updateMatrixWorld(true);
-        vmCam.position.copy(cam.position);
-        vmCam.quaternion.copy(cam.quaternion);
-        vmCam.updateMatrixWorld(true);
       }
 
       shadowDirty = false;
       forceEmptyShadowClear = false;
-      suspendRenderLoop = prevSuspend;
+      restoreSuspendIfIdle(engineModeNow);
     }
 
     lastWarmupStats = {
@@ -1107,14 +1129,14 @@ export function createSceneManager({
         }
         bgPreloadState.currentMapId = id;
         try {
-          await mapGuard.ensureMapReady(id, {
+          const bgRes = await mapGuard.ensureMapReady(id, {
             background: true,
             warmupGpu: allowGpuWarmup,
           });
-          if (isMapCached(id) && !bgPreloadState.completed.includes(id)) {
-            bgPreloadState.completed.push(id);
+          if (bgRes?.ok && (allowGpuWarmup ? mapGuard.isCached(id) : isMapCached(id))) {
+            if (!bgPreloadState.completed.includes(id)) bgPreloadState.completed.push(id);
+            onBackgroundMapCached?.(id);
           }
-          onBackgroundMapCached?.(id);
         } catch (err) {
           bgPreloadState.errors[id] = String(err?.message || err);
           console.warn(`Background preload failed for ${id}:`, err);

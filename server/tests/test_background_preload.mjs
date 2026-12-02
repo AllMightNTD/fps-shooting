@@ -145,7 +145,7 @@ test("low-tier background preload skips GPU warmup and upgrades cleanly on foreg
   assert.deepEqual(warmCalls, ["desert"]);
 });
 
-function createSceneMgrHarness({ detectedQualityTier = "medium", engineMode = "idle" } = {}) {
+function createSceneMgrHarness({ detectedQualityTier = "medium", engineMode = "idle", yieldToUI: customYieldToUI } = {}) {
   class Vec3 {
     constructor(x = 0, y = 0, z = 0) {
       this.x = x;
@@ -389,7 +389,7 @@ function createSceneMgrHarness({ detectedQualityTier = "medium", engineMode = "i
     createLoadingTracker,
     createMapSwitchGuard,
     warmupTexturesChunked,
-    yieldToUI: () => Promise.resolve(),
+    yieldToUI: customYieldToUI || (() => Promise.resolve()),
     TEAM_META: {},
     EYE_STAND: 1.65,
     VIEW_LAYER: 1,
@@ -405,7 +405,7 @@ function createSceneMgrHarness({ detectedQualityTier = "medium", engineMode = "i
     getGameState: () => gameState,
   });
 
-  return { sceneMgr, gameState, S, cam, loadCalls, compileCalls };
+  return { sceneMgr, gameState, S, R, cam, loadCalls, compileCalls };
 }
 
 test("startBackgroundMapPreload queues remaining maps, obeys low-tier VRAM budget, yields when non-idle, and preserves active scene", async () => {
@@ -481,4 +481,149 @@ test("startBackgroundMapPreload queues remaining maps, obeys low-tier VRAM budge
   busy.gameState.engineMode = "idle";
   await preloadProm;
   assert.deepEqual(busy.loadCalls, ["military", "biolab", "desert", "harbor"]);
+});
+
+test("aborted background warmup preserves switched active map, match camera/suspend state, and does not mark stale preload completed", async () => {
+  // (a) Direct warmupGpuForMap("desert", { background: true }) preempted mid-yield by activateSyncIfCached("biolab")
+  let pauseNextYield = false;
+  let resumeYield = null;
+  const h1 = createSceneMgrHarness({
+    detectedQualityTier: "medium",
+    yieldToUI: () => {
+      if (!pauseNextYield) return Promise.resolve();
+      pauseNextYield = false;
+      return new Promise((r) => {
+        resumeYield = r;
+      });
+    },
+  });
+
+  await h1.sceneMgr.buildMapAssetsAsync("military");
+  h1.sceneMgr.activateCachedMap("military");
+  await h1.sceneMgr.warmupGpuForMap("military", { includeShared: true });
+
+  await h1.sceneMgr.buildMapAssetsAsync("biolab");
+  await h1.sceneMgr.warmupGpuForMap("biolab");
+  await h1.sceneMgr.buildMapAssetsAsync("desert");
+
+  let stale = false;
+  const compileBefore = h1.compileCalls.length;
+  // Pause at the post-compileScenePass yieldToUI inside warmupGpuForMap's try block
+  const origCompile = h1.R.compile.bind(h1.R);
+  h1.R.compile = (scene, camera) => {
+    origCompile(scene, camera);
+    if (h1.compileCalls.length > compileBefore) pauseNextYield = true;
+  };
+
+  const desertWarmProm = h1.sceneMgr.warmupGpuForMap("desert", {
+    background: true,
+    isStale: () => stale,
+  });
+  while (!resumeYield) await new Promise((r) => setTimeout(r, 2));
+
+  // User switches synchronously to cached biolab while desert warmup is paused mid-flight
+  const switchRes = h1.sceneMgr.activateSyncIfCached("biolab");
+  assert.equal(switchRes.ok, true);
+  stale = true;
+  const biolabCamPos = h1.cam.position.clone();
+  const biolabEncoding = h1.R.outputEncoding;
+  const biolabExposure = h1.R.toneMappingExposure;
+
+  resumeYield();
+  resumeYield = null;
+  const warmResult = await desertWarmProm;
+  assert.equal(warmResult, null);
+
+  assert.equal(h1.sceneMgr.getCurrentActiveMapId(), "biolab");
+  assert.equal(h1.sceneMgr.getBiolabData().group.visible, true, "biolab must remain visible");
+  assert.equal(h1.sceneMgr.getMilitaryData().group.visible, false, "military must remain hidden");
+  assert.equal(h1.sceneMgr.getDesertData().group.visible, false, "desert must remain hidden");
+  assert.equal(h1.S.background.hex, 0x070d12, "S.background must match biolab");
+  assert.equal(h1.S.fog.color.hex, 0x070d12, "S.fog.color must match biolab");
+  assert.equal(h1.S.fog.density, 0.0175, "S.fog.density must match biolab");
+  assert.equal(h1.sceneMgr.getActiveEnvMap()?.name, "biolab_env", "activeEnvMap must match biolab");
+  assert.equal(h1.R.outputEncoding, biolabEncoding, "outputEncoding must match biolab");
+  assert.equal(h1.R.toneMappingExposure, biolabExposure, "toneMappingExposure must match biolab");
+  assert.deepEqual(h1.cam.position, biolabCamPos, "lobby camera must stay on biolab");
+
+  // (b) Mid-warmup transition to engineMode !== "idle" must not overwrite player spawn camera or re-suspend
+  h1.sceneMgr.setSuspended(true);
+  pauseNextYield = false;
+  resumeYield = null;
+  const compileBefore2 = h1.compileCalls.length;
+  h1.R.compile = (scene, camera) => {
+    origCompile(scene, camera);
+    if (h1.compileCalls.length > compileBefore2) pauseNextYield = true;
+  };
+
+  const desertWarmMatchProm = h1.sceneMgr.warmupGpuForMap("desert", { background: true });
+  while (!resumeYield) await new Promise((r) => setTimeout(r, 2));
+
+  h1.gameState.engineMode = "solo";
+  h1.sceneMgr.setSuspended(false);
+  h1.cam.position.set(-18.5, 5.85, 16.5);
+  h1.cam.rotation.set(0.12, -0.68, 0);
+
+  resumeYield();
+  resumeYield = null;
+  const matchWarmRes = await desertWarmMatchProm;
+  assert.equal(matchWarmRes, null);
+  assert.equal(h1.sceneMgr.isSuspended(), false, "Must NOT re-suspend active match with stale wasSuspended");
+  assert.deepEqual(
+    { x: h1.cam.position.x, y: h1.cam.position.y, z: h1.cam.position.z },
+    { x: -18.5, y: 5.85, z: 16.5 },
+    "Must NOT overwrite player spawn camera position",
+  );
+  assert.deepEqual(
+    { x: h1.cam.rotation.x, y: h1.cam.rotation.y, z: h1.cam.rotation.z },
+    { x: 0.12, y: -0.68, z: 0 },
+    "Must NOT overwrite player spawn camera rotation",
+  );
+
+  // (c) startBackgroundMapPreload() preempted on desert -> { status: "stale" } must NOT push desert into completed
+  let pausePreloadYield = false;
+  let resumePreloadYield = null;
+  const h2 = createSceneMgrHarness({
+    detectedQualityTier: "medium",
+    yieldToUI: () => {
+      if (!pausePreloadYield) return Promise.resolve();
+      pausePreloadYield = false;
+      return new Promise((r) => {
+        resumePreloadYield = r;
+      });
+    },
+  });
+
+  await h2.sceneMgr.buildMapAssetsAsync("military");
+  h2.sceneMgr.activateCachedMap("military");
+  await h2.sceneMgr.warmupGpuForMap("military", { includeShared: true });
+  await h2.sceneMgr.buildMapAssetsAsync("biolab");
+  await h2.sceneMgr.warmupGpuForMap("biolab");
+
+  const origCompile2 = h2.R.compile.bind(h2.R);
+  h2.R.compile = (scene, camera) => {
+    origCompile2(scene, camera);
+    // Pause during desert's compileScenePass -> yieldToUI
+    if (h2.sceneMgr.getLoadingStats(true).backgroundPreload.currentMapId === "desert") {
+      pausePreloadYield = true;
+    }
+  };
+
+  const bgPreloadProm = h2.sceneMgr.startBackgroundMapPreload();
+  while (!resumePreloadYield) await new Promise((r) => setTimeout(r, 2));
+
+  const syncBiolab = h2.sceneMgr.activateSyncIfCached("biolab");
+  assert.equal(syncBiolab.ok, true);
+  resumePreloadYield();
+  resumePreloadYield = null;
+  await bgPreloadProm;
+
+  const stats2 = h2.sceneMgr.getLoadingStats(true);
+  assert.equal(h2.sceneMgr.getCurrentActiveMapId(), "biolab");
+  assert.equal(h2.sceneMgr.getBiolabData().group.visible, true);
+  assert.equal(h2.sceneMgr.getMilitaryData().group.visible, false);
+  assert.equal(h2.sceneMgr.getDesertData().group.visible, false);
+  assert.equal(h2.S.fog.color.hex, 0x070d12);
+  assert.equal(stats2.backgroundPreload.completed.includes("desert"), false, "Preempted stale desert must NOT be marked completed");
+  assert.equal(stats2.backgroundPreload.completed.includes("harbor"), true);
 });
