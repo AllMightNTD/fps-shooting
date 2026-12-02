@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import unittest
 
 import numpy as np
+from PIL import Image
 
 from model.core import parse_glb
 from model.maps import (
@@ -89,6 +91,36 @@ class TestBiolabHarborUnified(unittest.TestCase):
         first_case = next(o for o in bio_layout["objects"] if o["asset"] == "bio_pelican_case")
         np.testing.assert_allclose(case_mats[0, 12:15], first_case["position"], atol=1e-4)
 
+        # Verify BioLab static shadow metadata, flicker additive/depthWrite extras, and steam qualityRole="details"
+        bio_nodes_by_name = {n["name"]: n for n in bio_gltf["nodes"]}
+        for node_name, exp_cast, exp_recv in (
+            ("biolab_ground", False, True),
+            ("biolab_concrete_structure", True, True),
+            ("biolab_catwalk_grates", True, True),
+            ("biolab_steel_trusses_and_rails", True, True),
+            ("biolab_signs_biolab", False, False),
+            ("biolab_flicker_lamp_0", False, False),
+        ):
+            ex = bio_nodes_by_name[node_name].get("extras", {})
+            self.assertIs(ex.get("castShadow"), exp_cast, f"{node_name} castShadow")
+            self.assertIs(ex.get("receiveShadow"), exp_recv, f"{node_name} receiveShadow")
+
+        for idx in (0, 1):
+            for role in ("halo", "bounce"):
+                ex = bio_nodes_by_name[f"biolab_flicker_{role}_{idx}"].get("extras", {})
+                self.assertEqual(ex.get("blending"), "additive")
+                self.assertIs(ex.get("depthWrite"), False)
+                self.assertIs(ex.get("castShadow"), False)
+                self.assertIs(ex.get("receiveShadow"), False)
+
+        steam_nodes = [n for n in bio_gltf["nodes"] if n["name"].startswith("biolab_steam_")]
+        self.assertEqual(len(steam_nodes), 10)
+        for sn in steam_nodes:
+            ex = sn.get("extras", {})
+            self.assertEqual(ex.get("qualityRole"), "details")
+            self.assertIs(ex.get("castShadow"), False)
+            self.assertIs(ex.get("receiveShadow"), False)
+
         # Arrange & Act: Harbor unified GLB
         harbor_bytes = build_unified_harbor_glb(tex_size=256)
 
@@ -120,6 +152,35 @@ class TestBiolabHarborUnified(unittest.TestCase):
         self.assertEqual(refl_grp["count"], len(harbor_layout["containers"]))
         self.assertIsNotNone(refl_grp["colorsBv"])
         self.assertEqual(harbor_gltf["bufferViews"][refl_grp["colorsBv"]]["byteLength"], refl_grp["count"] * 3 * 4)
+
+        # Verify container side texture 2:1 aspect ratio (512x256 when tex_size=256)
+        side_imgs = [img for img in harbor_gltf.get("images", []) if "_Side_basecolor" in img["name"]]
+        self.assertGreater(len(side_imgs), 0)
+        for simg in side_imgs:
+            bv = harbor_gltf["bufferViews"][simg["bufferView"]]
+            w, h = Image.open(io.BytesIO(harbor_bin[bv["byteOffset"] : bv["byteOffset"] + bv["byteLength"]])).size
+            self.assertEqual(w, 2 * h, f"{simg['name']} expected 2:1 aspect, got {w}x{h}")
+
+        # Verify Harbor puddle reflection depthWriteFalse + static node shadow metadata
+        self.assertIn("harbor_puddle_reflections", harbor_meta.get("batchStyles", {}).get("depthWriteFalse", []))
+        harbor_nodes_by_name = {n["name"]: n for n in harbor_gltf["nodes"]}
+        self.assertIs(harbor_nodes_by_name["proto_harbor_puddle_refl"].get("extras", {}).get("depthWrite"), False)
+        for node_name, exp_cast, exp_recv in (
+            ("harbor_ground", False, True),
+            ("harbor_containers_bottom", True, True),
+            ("harbor_perimeter_walls", False, False),
+            ("harbor_lamp_poles", False, False),
+            ("harbor_lamp_bulbs", False, False),
+            ("harbor_contact_shadows", False, False),
+        ):
+            ex = harbor_nodes_by_name[node_name].get("extras", {})
+            self.assertIs(ex.get("castShadow"), exp_cast, f"{node_name} castShadow")
+            self.assertIs(ex.get("receiveShadow"), exp_recv, f"{node_name} receiveShadow")
+        for n in harbor_gltf["nodes"]:
+            if n["name"].startswith("harbor_containers_p") and "_" in n["name"][len("harbor_containers_p") :]:
+                ex = n.get("extras", {})
+                self.assertIs(ex.get("castShadow"), True, f"{n['name']} castShadow")
+                self.assertIs(ex.get("receiveShadow"), True, f"{n['name']} receiveShadow")
 
     def test_invalid_texture_sizes_raise_value_error(self) -> None:
         with self.assertRaises(ValueError):

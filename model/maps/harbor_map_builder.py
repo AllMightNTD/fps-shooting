@@ -231,7 +231,7 @@ def _make_container_texture_png(
     draw = ImageDraw.Draw(img)
     if face_kind == 0:
         code = f"MSKU {int(100000 + sr() * 899999)} {int(sr() * 9)}"
-        scale = height / 512.0
+        scale = min(width / 1024.0, height / 512.0)
         draw.text((int(30 * scale), int(height * 0.1)), code, fill=(235, 235, 230), font=_load_font(int(56 * scale)))
         draw.text((int(width * 0.42), int(height * 0.3)), "HALDEN", fill=(235, 235, 230), font=_load_font(int(120 * scale)))
         draw.text((int(width * 0.42), int(height * 0.62)), "MAX GROSS 30480 KG   TARE 2220 KG", fill=(235, 235, 230), font=_load_font(int(30 * scale)))
@@ -323,7 +323,7 @@ def build_unified_harbor_glb(tex_size: int = 512, seed: int = MAP_SEED) -> bytes
     contact_shadow_png = _make_contact_shadow_png()
 
     # Shared corrugation normal maps for face kinds 0..3 (deduplicated across all 6 palettes)
-    w_side = min(1024, tex_size)
+    w_side = min(1024, tex_size * 2)
     w_end = max(128, tex_size // 2)
     h_tex = min(512, tex_size)
     rib_normals = {}
@@ -362,6 +362,7 @@ def build_unified_harbor_glb(tex_size: int = 512, seed: int = MAP_SEED) -> bytes
             normal_png=g_normal,
             normal_scale=0.65,
         ),
+        extras={"castShadow": False, "receiveShadow": True},
     )
 
     # Container face geometry templates (6.1 x 2.6 x 2.44)
@@ -413,7 +414,12 @@ def build_unified_harbor_glb(tex_size: int = 512, seed: int = MAP_SEED) -> bytes
     static_nodes: list[GLBNode] = [ground_node]
     for ci, bucket in enumerate(palette_buckets):
         children = [
-            GLBNode(f"harbor_containers_p{ci}_{fk}", mesh=merge_meshes(bucket[fk]), material=palette_mats[ci][fk])
+            GLBNode(
+                f"harbor_containers_p{ci}_{fk}",
+                mesh=merge_meshes(bucket[fk]),
+                material=palette_mats[ci][fk],
+                extras={"castShadow": True, "receiveShadow": True},
+            )
             for fk in ("side", "door", "end", "roof")
             if bucket[fk]
         ]
@@ -425,6 +431,7 @@ def build_unified_harbor_glb(tex_size: int = 512, seed: int = MAP_SEED) -> bytes
                 "harbor_containers_bottom",
                 mesh=merge_meshes(bottom_meshes),
                 material=GLBMaterial("Harbor_Cont_Bottom", 0x1B1D1F, roughness=0.9, metalness=0.1),
+                extras={"castShadow": True, "receiveShadow": True},
             )
         )
     if shadow_meshes:
@@ -433,7 +440,7 @@ def build_unified_harbor_glb(tex_size: int = 512, seed: int = MAP_SEED) -> bytes
                 "harbor_contact_shadows",
                 mesh=merge_meshes(shadow_meshes),
                 material=GLBMaterial("Harbor_ContactShadow", 0x000000, base_color_png=contact_shadow_png, transparent=True, unlit=True),
-                extras={"renderOrder": 1, "depthWrite": False, "polygonOffset": -2},
+                extras={"renderOrder": 1, "depthWrite": False, "polygonOffset": -2, "castShadow": False, "receiveShadow": False},
             )
         )
 
@@ -447,6 +454,7 @@ def build_unified_harbor_glb(tex_size: int = 512, seed: int = MAP_SEED) -> bytes
             "harbor_perimeter_walls",
             mesh=merge_meshes(wall_meshes),
             material=GLBMaterial("Harbor_PerimeterWall", 0x1A2128, roughness=0.9, metalness=0.0),
+            extras={"castShadow": False, "receiveShadow": False},
         )
     )
 
@@ -457,6 +465,7 @@ def build_unified_harbor_glb(tex_size: int = 512, seed: int = MAP_SEED) -> bytes
             "harbor_lamp_poles",
             mesh=merge_meshes([transform_mesh(base_pole, translation=(lx, 3.1, lz)) for lx, lz in _LAMP_SPOTS]),
             material=GLBMaterial("Harbor_LampPole", 0x1B2128, metalness=0.6, roughness=0.5),
+            extras={"castShadow": False, "receiveShadow": False},
         )
     )
     static_nodes.append(
@@ -464,6 +473,7 @@ def build_unified_harbor_glb(tex_size: int = 512, seed: int = MAP_SEED) -> bytes
             "harbor_lamp_bulbs",
             mesh=merge_meshes([transform_mesh(base_bulb, translation=(lx, 6.2, lz)) for lx, lz in _LAMP_SPOTS]),
             material=GLBMaterial("Harbor_LampBulb", 0xFFE4BE, unlit=True),
+            extras={"castShadow": False, "receiveShadow": False},
         )
     )
 
@@ -471,6 +481,7 @@ def build_unified_harbor_glb(tex_size: int = 512, seed: int = MAP_SEED) -> bytes
         "proto_harbor_puddle_refl",
         mesh=transform_mesh(_flip_plane_v(8.2, 5.2), rotation=(-math.pi * 0.5, 0.0, 0.0)),
         material=GLBMaterial("Harbor_PuddleRefl", 0xFFFFFF, base_color_png=container_refl_png, transparent=True, opacity=0.44, unlit=True),
+        extras={"depthWrite": False},
     )
     instanced_batches: list[UnifiedInstancedBatch] = []
     if refl_matrices:
@@ -502,6 +513,7 @@ def build_unified_harbor_glb(tex_size: int = 512, seed: int = MAP_SEED) -> bytes
         "isRainy": True,
         "shadowLightCount": 1,
         "spawns": layout["spawns"],
+        "batchStyles": {"depthWriteFalse": ["harbor_puddle_reflections"]},
         "harborLampLights": [{"x": lx, "y": 6.2, "z": lz, "color": 0xFFA94D, "intensity": 1.55, "distance": 30.0, "decay": 1.75} for lx, lz in _LAMP_SPOTS],
         "harborLampHalos": [{"x": lx, "y": 6.2, "z": lz, "scale": 7.8, "opacity": 0.90} for lx, lz in _LAMP_SPOTS],
         "harborMistSpots": [{"x": mx, "y": my, "z": mz, "scaleX": 16.0, "scaleY": 6.0, "opacity": 0.16} for mx, my, mz in _MIST_SPOTS],

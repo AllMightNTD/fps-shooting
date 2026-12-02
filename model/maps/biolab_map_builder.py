@@ -360,10 +360,10 @@ def _build_static_architecture(layout: dict[str, Any], tex: BiolabTextures) -> t
     steel_mesh = merge_meshes([_create_world_uv_box(*b, uv_scale=0.56, flip_wall_v=True) for b in steel_boxes])
 
     nodes: list[GLBNode] = [
-        GLBNode("biolab_ground", mesh=ground_mesh, material=mat_floor),
-        GLBNode("biolab_concrete_structure", mesh=concrete_mesh, material=mat_wall),
-        GLBNode("biolab_catwalk_grates", mesh=merge_meshes(grate_parts), material=mat_grate),
-        GLBNode("biolab_steel_trusses_and_rails", mesh=steel_mesh, material=mat_steel),
+        GLBNode("biolab_ground", mesh=ground_mesh, material=mat_floor, extras={"castShadow": False, "receiveShadow": True}),
+        GLBNode("biolab_concrete_structure", mesh=concrete_mesh, material=mat_wall, extras={"castShadow": True, "receiveShadow": True}),
+        GLBNode("biolab_catwalk_grates", mesh=merge_meshes(grate_parts), material=mat_grate, extras={"castShadow": True, "receiveShadow": True}),
+        GLBNode("biolab_steel_trusses_and_rails", mesh=steel_mesh, material=mat_steel, extras={"castShadow": True, "receiveShadow": True}),
     ]
 
     sign_map = {
@@ -388,7 +388,7 @@ def _build_static_architecture(layout: dict[str, Any], tex: BiolabTextures) -> t
                     node_name,
                     mesh=merge_meshes(sign_buckets[text]),
                     material=GLBMaterial(node_name, 0xFFFFFF, base_color_png=sign_png, transparent=True, unlit=True),
-                    extras={"depthWrite": False, "polygonOffset": -2},
+                    extras={"depthWrite": False, "polygonOffset": -2, "castShadow": False, "receiveShadow": False},
                 )
             )
 
@@ -636,7 +636,7 @@ def _build_atmosphere_and_details(
                     material=GLBMaterial(f"Bio_FlickerLamp_{flicker_idx}", 0xDFF5FF, unlit=True),
                     translation=(fx, _CEILING_Y - 0.18, fz),
                     rotation_xyz=(0.0, rot_y, 0.0),
-                    extras={"flickerIndex": flicker_idx, "phase": phase},
+                    extras={"flickerIndex": flicker_idx, "phase": phase, "castShadow": False, "receiveShadow": False},
                 ),
                 GLBNode(
                     f"biolab_flicker_halo_{flicker_idx}",
@@ -644,7 +644,7 @@ def _build_atmosphere_and_details(
                     material=GLBMaterial(f"Bio_FlickerHalo_{flicker_idx}", 0xCAF6FF, base_color_png=cool_glow_png, transparent=True, opacity=0.62, double_sided=True, unlit=True),
                     translation=(fx, _CEILING_Y - 0.24, fz),
                     rotation_xyz=(-half_pi, 0.0, rot_y),
-                    extras={"flickerIndex": flicker_idx, "role": "halo"},
+                    extras={"flickerIndex": flicker_idx, "role": "halo", "blending": "additive", "depthWrite": False, "castShadow": False, "receiveShadow": False},
                 ),
                 GLBNode(
                     f"biolab_flicker_bounce_{flicker_idx}",
@@ -652,7 +652,7 @@ def _build_atmosphere_and_details(
                     material=GLBMaterial(f"Bio_FlickerBounce_{flicker_idx}", 0xCAF6FF, base_color_png=cool_glow_png, transparent=True, opacity=0.42, double_sided=True, unlit=True),
                     translation=(fx, _CEILING_Y - 0.035, fz),
                     rotation_xyz=(half_pi, 0.0, rot_y),
-                    extras={"flickerIndex": flicker_idx, "role": "bounce"},
+                    extras={"flickerIndex": flicker_idx, "role": "bounce", "blending": "additive", "depthWrite": False, "castShadow": False, "receiveShadow": False},
                 ),
             ])
             flicker_idx += 1
@@ -890,7 +890,7 @@ def _build_atmosphere_and_details(
                     material=steam_mat,
                     translation=(sx, sy, sz),
                     rotation_xyz=(0.0, k * half_pi + i * 0.45, 0.0),
-                    extras={"steamBaseY": sy, "steamPhase": round(i * 1.35 + k * 0.5, 4), "depthWrite": False},
+                    extras={"steamBaseY": sy, "steamPhase": round(i * 1.35 + k * 0.5, 4), "depthWrite": False, "qualityRole": "details", "castShadow": False, "receiveShadow": False},
                 )
             )
 
