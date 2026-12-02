@@ -199,6 +199,34 @@ export function buildTriangleBVH(positions, indices, maxLeafTris = 12) {
   return { positions, indices, triOrder, nodes };
 }
 
+/**
+ * Reconstruct a triangle BVH object directly from pre-baked flat typed arrays.
+ */
+export function hydrateBakedTriangleBVH(positions, indices, triOrder, nodeBounds, nodeMeta) {
+  if (!positions || !triOrder || !nodeBounds || !nodeMeta) return null;
+  const nodeCount = Math.floor(nodeMeta.length / 4);
+  if (nodeCount <= 0 || nodeBounds.length < nodeCount * 6 || triOrder.length === 0) return null;
+
+  const nodes = new Array(nodeCount);
+  for (let i = 0; i < nodeCount; i++) {
+    const b = i * 6;
+    const m = i * 4;
+    nodes[i] = {
+      minX: nodeBounds[b],
+      minY: nodeBounds[b + 1],
+      minZ: nodeBounds[b + 2],
+      maxX: nodeBounds[b + 3],
+      maxY: nodeBounds[b + 4],
+      maxZ: nodeBounds[b + 5],
+      left: nodeMeta[m],
+      right: nodeMeta[m + 1],
+      start: nodeMeta[m + 2],
+      count: nodeMeta[m + 3],
+    };
+  }
+  return { positions, indices: indices || null, triOrder, nodes };
+}
+
 function rayAABBNode(ox, oy, oz, invX, invY, invZ, n, maxDist) {
   let t1 = (n.minX - ox) * invX;
   let t2 = (n.maxX - ox) * invX;
