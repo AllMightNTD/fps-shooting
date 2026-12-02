@@ -30,6 +30,7 @@ from .desert_assets import (
     build_desert_suspension_bridge_nodes,
     build_desert_watchtower_nodes,
 )
+from .desert_map_builder import build_unified_desert_glb
 from .desert_spec import (
     DESERT_BOUNDS,
     build_desert_colliders,
@@ -52,6 +53,7 @@ from .layout_spec import (
     build_military_layout,
     export_military_shared_json,
 )
+from .military_map_builder import build_unified_military_glb
 from .props import (
     build_barbed_wire_nodes,
     build_concrete_wall_nodes,
@@ -115,7 +117,9 @@ __all__ = [
     "build_harbor_colliders",
     "build_harbor_layout",
     "build_unified_biolab_glb",
+    "build_unified_desert_glb",
     "build_unified_harbor_glb",
+    "build_unified_military_glb",
     "build_military_colliders",
     "build_military_layout",
     "build_military_textures",
