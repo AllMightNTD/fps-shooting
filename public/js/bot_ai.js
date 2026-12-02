@@ -166,6 +166,58 @@ const BIOLAB_WAYPOINT_SEEDS = Object.freeze([
   [10.2, 0],
 ]);
 
+const DESERT_WAYPOINT_SEEDS = Object.freeze([
+  // Central Quarry Pit floor (y = 0.0m) + pit stair entries
+  [-4.8, 1.2, 0.0],
+  [0.0, -5.5, 0.0],
+  [5.2, 2.2, 0.0],
+  [9.6, 2.0, 0.0],
+  [-8.2, 2.2, 0.0],
+  [1.5, 7.8, 0.0],
+  [-6.8, -8.8, 0.0],
+  // Elevated Steel Catwalks & Curved Suspension Bridge (y = 4.2m)
+  [2.5, -13.0, 4.2],
+  [2.5, -6.2, 4.2],
+  [2.5, 2.2, 4.2],
+  [2.5, 9.5, 4.2],
+  [-4.8, -6.2, 4.2],
+  [-13.5, -6.2, 4.2],
+  [9.6, 9.5, 4.2],
+  [9.8, 2.2, 3.85],
+  [16.2, 2.2, 4.2],
+  // Perimeter Sandy Ring Road (North, South, West Adobe, East Bunker)
+  [-18.0, -14.5, 4.2],
+  [-8.0, -19.5, 4.2],
+  [0.0, -21.0, 4.2],
+  [11.5, -19.0, 4.2],
+  [19.5, -13.5, 4.2],
+  [-17.2, 9.5, 4.2],
+  [-10.0, 16.5, 4.2],
+  [0.0, 16.5, 4.2],
+  [12.5, 16.2, 4.2],
+  [19.5, 12.0, 4.2],
+  // Adobe Village alleys & courtyard (Team A)
+  [-31.0, 0.0, 4.2],
+  [-28.5, -4.5, 4.2],
+  [-27.5, 18.5, 4.2],
+  // Concrete Bunker lower hall, front/south stairs & upper terrace (Team B)
+  [28.5, 0.0, 4.2],
+  [21.6, -11.5, 4.2],
+  [21.6, -4.8, 7.6],
+  [27.0, 2.5, 7.6],
+  [27.0, 14.5, 4.2],
+  // South Ravine & Dual Underpass Tunnels + SE Sand Ramp (y = 0 -> 4.2m)
+  [-25.5, 26.0, 4.2],
+  [-18.0, 26.0, 0.0],
+  [-9.0, 26.0, 0.0],
+  [0.0, 26.0, 0.0],
+  [8.0, 26.0, 0.0],
+  [19.0, 26.0, 0.0],
+  [28.0, 26.0, 1.6],
+  [28.0, 19.0, 3.0],
+  [28.0, 13.5, 4.2],
+]);
+
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -184,7 +236,14 @@ function stepAngleToward(cur, target, maxStep) {
 
 export function normalizeBotConfig(raw = {}) {
   const mode = raw.mode === "FFA" ? "FFA" : "TDM";
-  const mapId = raw.mapId === "harbor" ? "harbor" : raw.mapId === "biolab" ? "biolab" : "military";
+  const mapId =
+    raw.mapId === "harbor"
+      ? "harbor"
+      : raw.mapId === "biolab"
+        ? "biolab"
+        : raw.mapId === "desert"
+          ? "desert"
+          : "military";
   const difficulty = BOT_DIFFICULTY_PRESETS[raw.difficulty] ? raw.difficulty : "medium";
   const rawCount = Number(raw.botCount);
   let botCount = Number.isFinite(rawCount) ? Math.round(rawCount) : 15;
@@ -204,25 +263,31 @@ export function normalizeBotConfig(raw = {}) {
 export function buildArenaWaypoints(arena) {
   const pts = [];
   const seen = new Set();
-  const tryAdd = (x, z) => {
+  const tryAdd = (x, z, y = null) => {
     const rx = Math.round(x * 2) / 2;
     const rz = Math.round(z * 2) / 2;
-    const key = `${rx},${rz}`;
+    const ry = Number.isFinite(y) ? Math.round(y * 10) / 10 : null;
+    const key = `${rx},${rz},${ry === null ? "g" : ry}`;
     if (seen.has(key)) return;
-    if (isPointClear(rx, rz, arena, 0.72)) {
+    if (isPointClear(rx, rz, arena, 0.72, ry)) {
       seen.add(key);
-      pts.push({ x: rx, y: 0, z: rz });
+      pts.push({ x: rx, y: ry ?? 0, z: rz });
     }
   };
   const sp = arena && arena.spawns ? arena.spawns : {};
   for (const list of [sp.A, sp.B, sp.FFA]) {
     if (!Array.isArray(list)) continue;
     for (const p of list) {
-      if (p && Number.isFinite(p.x) && Number.isFinite(p.z)) tryAdd(p.x, p.z);
+      if (p && Number.isFinite(p.x) && Number.isFinite(p.z)) tryAdd(p.x, p.z, p.y);
     }
   }
-  const seedList = arena && arena.mapId === "biolab" ? BIOLAB_WAYPOINT_SEEDS : DEFAULT_WAYPOINT_SEEDS;
-  for (const [x, z] of seedList) tryAdd(x, z);
+  const seedList =
+    arena && arena.mapId === "biolab"
+      ? BIOLAB_WAYPOINT_SEEDS
+      : arena && arena.mapId === "desert"
+        ? DESERT_WAYPOINT_SEEDS
+        : DEFAULT_WAYPOINT_SEEDS;
+  for (const row of seedList) tryAdd(row[0], row[1], row[2]);
   if (pts.length === 0) pts.push({ x: 0, y: 0, z: 0 });
   return pts;
 }
@@ -973,17 +1038,21 @@ export function createBotMatchController({
       bot.z = nextPos.z;
     }
 
-    if (!bot.grounded || bot.y > 0) {
+    const botFloor = computePropSupportFloorY(
+      bot.x,
+      bot.z,
+      bot.y,
+      (safeArena && safeArena.walkableSlabs) || [],
+      (safeArena && safeArena.boxes) || [],
+      (safeArena && safeArena.obbs) || [],
+      (safeArena && safeArena.heightfield) || null,
+    );
+    if (bot.grounded && bot.y > botFloor && bot.y - botFloor <= 0.46) {
+      bot.y = botFloor;
+      bot.vy = 0;
+    } else if (!bot.grounded || bot.y > botFloor + 0.02) {
       bot.vy -= 22 * dt;
       bot.y += bot.vy * dt;
-      // Land on prop surfaces (barrels, crates, etc.) not just y=0.
-      // safeArena is in scope from the enclosing stepBot function.
-      const botFloor = computePropSupportFloorY(
-        bot.x, bot.z, bot.y,
-        (safeArena && safeArena.walkableSlabs) || [],
-        (safeArena && safeArena.boxes) || [],
-        (safeArena && safeArena.obbs) || [],
-      );
       if (bot.y <= 0) {
         bot.y = 0;
         bot.vy = 0;

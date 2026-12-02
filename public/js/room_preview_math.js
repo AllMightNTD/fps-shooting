@@ -29,11 +29,30 @@ export const ROOM_PREVIEW_STAGE_PRESETS = Object.freeze({
     leftShift: -1.35,
     fovDeg: 38,
     heroYawBias: 0.16,
+    podiumY: 0,
+  }),
+  desert: Object.freeze({
+    mapId: "desert",
+    // Positioned cleanly on sunlit South Ring Road (y = 4.2m) overlooking Central Pit, Catwalks & Watchtowers!
+    camPos: Object.freeze({ x: -12.5, y: 5.44, z: 18.8 }),
+    lookAt: Object.freeze({ x: 2.0, y: 4.85, z: -2.0 }),
+    forwardDist: 4.10,
+    leftShift: -1.42,
+    fovDeg: 38,
+    heroYawBias: 0.16,
+    podiumY: 4.2,
   }),
 });
 
 export function computeRoomPreviewPlacement({ mapId = "military", fovDeg } = {}) {
-  const safeMap = mapId === "harbor" ? "harbor" : mapId === "biolab" ? "biolab" : "military";
+  const safeMap =
+    mapId === "harbor"
+      ? "harbor"
+      : mapId === "biolab"
+        ? "biolab"
+        : mapId === "desert"
+          ? "desert"
+          : "military";
   const preset = ROOM_PREVIEW_STAGE_PRESETS[safeMap];
   const safeFov = Number.isFinite(fovDeg) && fovDeg >= 30 && fovDeg <= 90 ? fovDeg : preset.fovDeg;
 
@@ -49,6 +68,7 @@ export function computeRoomPreviewPlacement({ mapId = "military", fovDeg } = {})
 
   const podiumX = preset.camPos.x + fwdX * preset.forwardDist + rightX * preset.leftShift;
   const podiumZ = preset.camPos.z + fwdZ * preset.forwardDist + rightZ * preset.leftShift;
+  const podiumY = Number.isFinite(preset.podiumY) ? preset.podiumY : 0;
 
   const toCamX = preset.camPos.x - podiumX;
   const toCamZ = preset.camPos.z - podiumZ;
@@ -60,7 +80,7 @@ export function computeRoomPreviewPlacement({ mapId = "military", fovDeg } = {})
     fovDeg: safeFov,
     camPos: { ...preset.camPos },
     lookAt: { ...preset.lookAt },
-    podiumPos: { x: podiumX, y: 0, z: podiumZ },
+    podiumPos: { x: podiumX, y: podiumY, z: podiumZ },
     facingYaw: baseYaw + preset.heroYawBias,
     podiumScreenLeftBias: preset.leftShift,
   };

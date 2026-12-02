@@ -79,6 +79,31 @@ export function loadBiolabArena(collidersPath = null) {
   return arena;
 }
 
+let cachedDesertArena = null;
+
+/**
+ * Load shared arena colliders, heightfield, and 3-tier spawns for Map 4 ("desert").
+ * @param {string|null} [collidersPath]
+ */
+export function loadDesertArena(collidersPath = null) {
+  if (!collidersPath && cachedDesertArena) return cachedDesertArena;
+  const resolved =
+    collidersPath || path.resolve(__dirname, "..", "shared", "maps", "desert_colliders.json");
+  const raw = JSON.parse(fs.readFileSync(resolved, "utf8"));
+  const arena = {
+    mapId: "desert",
+    bounds: raw.bounds || { minX: -42, maxX: 42, minZ: -38, maxZ: 38, maxY: 12.0, wallHeight: 22.0 },
+    heightfield: raw.heightfield || null,
+    boxes: Array.isArray(raw.boxes) ? raw.boxes : [],
+    obbs: Array.isArray(raw.obbs) ? raw.obbs : [],
+    walkableSlabs: Array.isArray(raw.walkableSlabs) ? raw.walkableSlabs : [],
+    ladders: Array.isArray(raw.ladders) ? raw.ladders : [],
+    spawns: raw.spawns || { A: [], B: [], FFA: [] },
+  };
+  if (!collidersPath) cachedDesertArena = arena;
+  return arena;
+}
+
 /**
  * Deterministic 31-bit Park-Miller PRNG matching public/js/harbor_map.js container layout.
  */

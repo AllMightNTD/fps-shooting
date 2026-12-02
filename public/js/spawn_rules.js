@@ -30,33 +30,101 @@ export const WALKABLE_PROP_TAGS = new Set([
   "wood_crate",        // 1.20 m — normal jump
   "truck_hood",        // 1.38 m — Crouch-Jump (OBB)
   "truck_bed",         // 1.56 m — Crouch-Jump (OBB)
-  "bio_pelican_case",  // 0.62 m — normal jump (Bio Lab 01 tactical crate)
+  "bio_pelican_case",       // 0.62 m — normal jump (Bio Lab 01 tactical crate)
+  "desert_jeep_hood",       // 1.18 m — normal jump (Desert Jeep hood/tub OBB)
+  "desert_jersey_barrier",  // 1.05 m — normal jump (Precast concrete Jersey barrier OBB)
+  "desert_ammo_crate",      // 0.92 m — normal jump (Olive military ammo crate stack OBB)
 ]);
 // Tags whose OBB top surface (cy+hy) replaces the matching box AABB so we don't double-count.
 // These props have both a bounding AABB and a precise rotated OBB in military_colliders.json.
 const _OBB_PRIORITY_TAGS = new Set(["truck_hood", "truck_bed"]);
 
 /**
- * Shared prop-surface floor lookup used by both map_collision.js (60 Hz client physics)
+ * O(1) bilinear heightfield elevation lookup shared between Browser 60Hz physics,
+ * Server anti-cheat, and Offline Bot AI. Returns 0 when heightfield is absent.
+ */
+export function sampleHeightfield(heightfield, x, z) {
+  if (!heightfield || !Array.isArray(heightfield.heights) || heightfield.heights.length === 0) {
+    return 0.0;
+  }
+  const { gridW, gridD, minX, maxX, minZ, maxZ, heights } = heightfield;
+  const u = Math.max(0, Math.min(1, (x - minX) / Math.max(1e-6, maxX - minX))) * (gridW - 1);
+  const v = Math.max(0, Math.min(1, (z - minZ) / Math.max(1e-6, maxZ - minZ))) * (gridD - 1);
+  const ix0 = Math.min(gridW - 1, Math.floor(u));
+  const iz0 = Math.min(gridD - 1, Math.floor(v));
+  const ix1 = Math.min(gridW - 1, ix0 + 1);
+  const iz1 = Math.min(gridD - 1, iz0 + 1);
+  const fx = u - ix0;
+  const fz = v - iz0;
+  const h00 = heights[iz0 * gridW + ix0];
+  const h10 = heights[iz0 * gridW + ix1];
+  const h01 = heights[iz1 * gridW + ix0];
+  const h11 = heights[iz1 * gridW + ix1];
+  return (h00 * (1 - fx) + h10 * fx) * (1 - fz) + (h01 * (1 - fx) + h11 * fx) * fz;
+}
+
+/**
+ * Central-difference terrain surface normal for bullet decals & slope detection.
+ */
+export function sampleHeightfieldNormal(heightfield, x, z, eps = 0.45) {
+  if (!heightfield || !Array.isArray(heightfield.heights)) return { nx: 0, ny: 1, nz: 0 };
+  const hx0 = sampleHeightfield(heightfield, x - eps, z);
+  const hx1 = sampleHeightfield(heightfield, x + eps, z);
+  const hz0 = sampleHeightfield(heightfield, x, z - eps);
+  const hz1 = sampleHeightfield(heightfield, x, z + eps);
+  const nx = -(hx1 - hx0) / (2 * eps);
+  const ny = 1.0;
+  const nz = -(hz1 - hz0) / (2 * eps);
+  const inv = 1.0 / (Math.hypot(nx, ny, nz) || 1.0);
+  return { nx: nx * inv, ny: ny * inv, nz: nz * inv };
+}
+
+/**
+ * Fast ray-march + binary refinement against a 2.5D terrain heightfield for Server hitreg & Bot LoS.
+ */
+export function raycastHeightfield(heightfield, ox, oy, oz, dx, dy, dz, maxDist = 200) {
+  if (!heightfield || !Array.isArray(heightfield.heights) || maxDist <= 0) return null;
+  const step = 0.55;
+  let prevT = 0;
+  let prevDiff = oy - sampleHeightfield(heightfield, ox, oz);
+  if (prevDiff < 0) return null;
+  for (let t = step; t <= maxDist + step; t += step) {
+    const ct = t > maxDist ? maxDist : t;
+    const px = ox + dx * ct;
+    const py = oy + dy * ct;
+    const pz = oz + dz * ct;
+    const diff = py - sampleHeightfield(heightfield, px, pz);
+    if (diff <= 0) {
+      let lo = prevT;
+      let hi = ct;
+      for (let it = 0; it < 5; it++) {
+        const mid = 0.5 * (lo + hi);
+        const mDiff = (oy + dy * mid) - sampleHeightfield(heightfield, ox + dx * mid, oz + dz * mid);
+        if (mDiff > 0) lo = mid;
+        else hi = mid;
+      }
+      return hi <= maxDist ? hi : null;
+    }
+    prevT = ct;
+    prevDiff = diff;
+    if (ct >= maxDist) break;
+  }
+  return null;
+}
+
+/**
+ * Shared prop-surface & heightfield floor lookup used by both map_collision.js (60 Hz client physics)
  * and clampAndResolvePlayerPos() (Server anti-cheat position clamping).
  *
- * Returns the highest walkable prop-top Y beneath the player (x, z) at current height curY,
- * including walkableSlabs, eligible AABB boxes, and eligible rotated OBBs.
- *
- * @param {number} x
- * @param {number} z
- * @param {number} curY   - current player foot y (used to gate "player is above the prop top")
- * @param {number[]} walkableSlabs - existing slab array from arena
- * @param {any[]} boxes
- * @param {any[]} obbs
- * @returns {number} floorY — 0 if no prop below
+ * Returns the highest walkable surface beneath the player (x, z) at current height curY,
+ * layering terrain heightfield, walkableSlabs, eligible AABB boxes, and eligible rotated OBBs.
  */
-export function computePropSupportFloorY(x, z, curY, walkableSlabs, boxes, obbs) {
-  let floorY = 0.0;
+export function computePropSupportFloorY(x, z, curY, walkableSlabs, boxes, obbs, heightfield = null) {
+  let floorY = heightfield ? sampleHeightfield(heightfield, x, z) : 0.0;
   const margin = 0.22;
   const lookDown = 0.48; // how far below curY we probe (must be > step height)
 
-  // 1. Legacy walkableSlabs (watchtower deck etc.)
+  // 1. Walkable slabs (watchtower decks, catwalks, stairs, bridges, tunnel overpasses, roofs)
   for (let i = 0; i < walkableSlabs.length; i++) {
     const s = walkableSlabs[i];
     if (
@@ -68,15 +136,16 @@ export function computePropSupportFloorY(x, z, curY, walkableSlabs, boxes, obbs)
     }
   }
 
-  // 2. AABB boxes in walkable whitelist (skip OBB-covered tags to avoid double-count)
+  // 2. AABB boxes in walkable whitelist (relative height y1 - y0 <= MAX_WALKABLE_PROP_Y works at any elevation tier)
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i];
     if (b.bulletOnly || b.moveOnly) continue;
     const tag = b.tag;
     if (!tag || !WALKABLE_PROP_TAGS.has(tag)) continue;
     if (_OBB_PRIORITY_TAGS.has(tag)) continue; // OBB handled below
+    const y0 = b.y0 ?? 0;
     const y1 = b.y1;
-    if (!y1 || y1 > MAX_WALKABLE_PROP_Y) continue;
+    if (!Number.isFinite(y1) || y1 <= y0 || y1 - y0 > MAX_WALKABLE_PROP_Y) continue;
     if (curY < y1 - lookDown) continue; // player too far below top
     if (x >= b.x0 - margin && x <= b.x1 + margin &&
         z >= b.z0 - margin && z <= b.z1 + margin) {
@@ -84,14 +153,14 @@ export function computePropSupportFloorY(x, z, curY, walkableSlabs, boxes, obbs)
     }
   }
 
-  // 3. OBBs in walkable whitelist (truck_hood, truck_bed — rotated)
+  // 3. OBBs in walkable whitelist (truck_hood, truck_bed, desert_jeep_hood, rotated crates/sandbags)
   for (let i = 0; i < obbs.length; i++) {
     const o = obbs[i];
     if (o.bulletOnly || o.moveOnly) continue;
     const tag = o.tag;
     if (!tag || !WALKABLE_PROP_TAGS.has(tag)) continue;
     const topY = o.cy + o.hy;
-    if (topY > MAX_WALKABLE_PROP_Y) continue;
+    if (o.hy * 2 > MAX_WALKABLE_PROP_Y) continue;
     if (curY < topY - lookDown) continue;
     // Transform player XZ into OBB local space and check footprint
     const c = Math.cos(o.yaw);
@@ -231,12 +300,13 @@ function getArenaSpatialGrid(arenaOrBoxes, boxes, obbs) {
 }
 
 /**
- * Check whether an (x, z) ground coordinate is clear of solid map geometry.
+ * Check whether an (x, z) coordinate at elevation refY (or heightfield floor) is clear of solid map geometry.
  */
-export function isPointClear(x, z, arenaOrBoxes, margin = 0.9) {
+export function isPointClear(x, z, arenaOrBoxes, margin = 0.9, refY = null) {
   const isArr = Array.isArray(arenaOrBoxes);
   const boxes = isArr ? arenaOrBoxes : (arenaOrBoxes && arenaOrBoxes.boxes) || [];
   const obbs = isArr ? [] : (arenaOrBoxes && arenaOrBoxes.obbs) || [];
+  const heightfield = isArr ? null : (arenaOrBoxes && arenaOrBoxes.heightfield) || null;
   const bounds =
     isArr || !arenaOrBoxes?.bounds
       ? { minX: -ARENA_BOUND, maxX: ARENA_BOUND, minZ: -ARENA_BOUND, maxZ: ARENA_BOUND }
@@ -251,11 +321,15 @@ export function isPointClear(x, z, arenaOrBoxes, margin = 0.9) {
     return false;
   }
 
+  const baseY = Number.isFinite(refY) ? refY : (heightfield ? sampleHeightfield(heightfield, x, z) : 0.0);
+  const clearLo = baseY + 0.36;
+  const clearHi = baseY + 2.2;
+
   for (const b of boxes) {
     if (b.bulletOnly) continue;
     if (isArr && b.y1 >= 9) continue;
     const by0 = b.y0 ?? 0;
-    if (by0 >= 2.2 || b.y1 <= 0.36) continue;
+    if (by0 >= clearHi || b.y1 <= clearLo) continue;
     if (x >= b.x0 - margin && x <= b.x1 + margin && z >= b.z0 - margin && z <= b.z1 + margin) {
       return false;
     }
@@ -263,7 +337,7 @@ export function isPointClear(x, z, arenaOrBoxes, margin = 0.9) {
 
   for (const o of obbs) {
     if (o.bulletOnly) continue;
-    if (o.cy - o.hy >= 2.2 || o.cy + o.hy <= 0.36) continue;
+    if (o.cy - o.hy >= clearHi || o.cy + o.hy <= clearLo) continue;
     const c = Math.cos(o.yaw);
     const s = Math.sin(o.yaw);
     const rx = x - o.cx;
@@ -278,8 +352,8 @@ export function isPointClear(x, z, arenaOrBoxes, margin = 0.9) {
 }
 
 /**
- * Clamp and horizontally resolve a player position against arena bounds, boxes, OBBs, slabs & ladders.
- * Also recognises walkable prop top-surfaces (tire stacks, barrels, crates, sandbags, truck hood/bed)
+ * Clamp and horizontally resolve a player position against arena bounds, heightfield, boxes, OBBs, slabs & ladders.
+ * Also recognises walkable prop top-surfaces (tire stacks, barrels, crates, sandbags, truck hood/bed, desert jeep)
  * and Crouch-Jump tuck clearances (including warehouse window pass-through) without triggering SPEED_TAMPER.
  */
 export function clampAndResolvePlayerPos(pos, arenaOrBoxes, radius = PLAYER_RADIUS, flags = 0) {
@@ -288,6 +362,7 @@ export function clampAndResolvePlayerPos(pos, arenaOrBoxes, radius = PLAYER_RADI
   const obbs = isArr ? [] : (arenaOrBoxes && arenaOrBoxes.obbs) || [];
   const slabs = isArr ? [] : (arenaOrBoxes && arenaOrBoxes.walkableSlabs) || [];
   const ladders = isArr ? [] : (arenaOrBoxes && arenaOrBoxes.ladders) || [];
+  const heightfield = isArr ? null : (arenaOrBoxes && arenaOrBoxes.heightfield) || null;
   const bounds =
     isArr || !arenaOrBoxes?.bounds
       ? { minX: -ARENA_BOUND, maxX: ARENA_BOUND, minZ: -ARENA_BOUND, maxZ: ARENA_BOUND }
@@ -295,12 +370,11 @@ export function clampAndResolvePlayerPos(pos, arenaOrBoxes, radius = PLAYER_RADI
 
   let x = Math.max(bounds.minX + radius, Math.min(bounds.maxX - radius, pos.x));
   let z = Math.max(bounds.minZ + radius, Math.min(bounds.maxZ - radius, pos.z));
-  // Clamp y to arena bounds. The actual floor ceiling is enforced below via propFloor+2.2.
-  // Keep the upper bound generous (8m) so watchtower slabs at y≈4m are never clamped out.
-  let y = Math.max(0, Math.min(8, pos.y));
+  const maxY = Number.isFinite(bounds.maxY) ? bounds.maxY : 8;
+  let y = Math.max(0, Math.min(maxY, pos.y));
 
-  // Compute the highest surface below the player: walkableSlabs + walkable prop tops.
-  const propFloor = computePropSupportFloorY(x, z, y, slabs, boxes, obbs);
+  // Compute the highest surface below the player: heightfield + walkableSlabs + walkable prop tops.
+  const propFloor = computePropSupportFloorY(x, z, y, slabs, boxes, obbs, heightfield);
   const isCrouched = Boolean(flags & FLAG_CROUCH);
   const isProne = Boolean(flags & FLAG_PRONE);
   const isAir = Boolean(flags & FLAG_AIR);
@@ -426,7 +500,13 @@ export function raycastArenaDistance(ox, oy, oz, dx, dy, dz, maxDist, arenaOrBox
   const isArr = Array.isArray(arenaOrBoxes);
   const boxes = isArr ? arenaOrBoxes : (arenaOrBoxes && arenaOrBoxes.boxes) || [];
   const obbs = isArr ? [] : (arenaOrBoxes && arenaOrBoxes.obbs) || [];
+  const heightfield = isArr ? null : (arenaOrBoxes && arenaOrBoxes.heightfield) || null;
   let bestT = Infinity;
+
+  if (heightfield) {
+    const hfHit = raycastHeightfield(heightfield, ox, oy, oz, dx, dy, dz, maxDist);
+    if (hfHit !== null && hfHit < bestT) bestT = hfHit;
+  }
 
   const grid = getArenaSpatialGrid(arenaOrBoxes, boxes, obbs);
   if (!grid || maxDist > 160) {

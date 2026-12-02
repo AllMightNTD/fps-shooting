@@ -35,6 +35,7 @@ export class Room {
         harbor: sharedArenaOrArenas,
         military: sharedArenaOrArenas,
         biolab: sharedArenaOrArenas,
+        desert: sharedArenaOrArenas,
       };
       this.defaultArena = sharedArenaOrArenas;
     } else {
@@ -43,6 +44,7 @@ export class Room {
         this.arenas.military ||
         this.arenas.harbor ||
         this.arenas.biolab ||
+        this.arenas.desert ||
         { boxes: [], spawns: { A: [], B: [], FFA: [] } };
     }
 

@@ -13,6 +13,7 @@ from model.characters import build_fps_arms_glb, build_fps_arms_variant_textures
 from model.core import export_glb, export_js_bundle
 from model.maps import (
     BiolabTextures,
+    DesertTextures,
     build_barbed_wire_nodes,
     build_bio_blast_door_nodes,
     build_bio_core_nodes,
@@ -24,6 +25,17 @@ from model.maps import (
     build_biolab_textures,
     build_concrete_wall_nodes,
     build_container_nodes,
+    build_desert_ammo_crate_nodes,
+    build_desert_catwalk_stair_nodes,
+    build_desert_cliff_buttress_nodes,
+    build_desert_jeep_nodes,
+    build_desert_jersey_barrier_nodes,
+    build_desert_radar_nodes,
+    build_desert_rock_cluster_nodes,
+    build_desert_sandbag_nodes,
+    build_desert_suspension_bridge_nodes,
+    build_desert_textures,
+    build_desert_watchtower_nodes,
     build_fence_nodes,
     build_military_textures,
     build_oil_barrel_nodes,
@@ -35,7 +47,9 @@ from model.maps import (
     build_wood_pallet_nodes,
     build_wrecked_truck_nodes,
     export_biolab_shared_json,
+    export_desert_shared_json,
     export_military_shared_json,
+    write_desert_surface_pngs,
 )
 from model.weapons import build_awm_glb, build_m416_nodes, build_pistol_glb
 
@@ -295,6 +309,76 @@ def _build_biolab_bundle(
     return artifacts, surface_paths
 
 
+def build_desert_assets(
+    output_dir: Path,
+    texture_size: int = 256,
+    seed: int = 909,
+    surface_size: int | None = None,
+    textures: DesertTextures | None = None,
+) -> list[BuildArtifact]:
+    """Build all Khu Sa Mạc .glb models (+ JS bundles) into ``output_dir``, reusing ``textures`` when provided."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    desert_tex = textures or build_desert_textures(
+        tex_size=max(128, min(512, texture_size)),
+        seed=seed,
+        surface_size=surface_size,
+    )
+    desert_specs = [
+        ("map_desert_jeep", lambda: export_glb(build_desert_jeep_nodes(desert_tex), scene_name="Map_DesertJeep_Scene")),
+        ("map_desert_watchtower", lambda: export_glb(build_desert_watchtower_nodes(desert_tex), scene_name="Map_DesertTower_Scene")),
+        ("map_desert_catwalk_stair", lambda: export_glb(build_desert_catwalk_stair_nodes(desert_tex), scene_name="Map_DesertStair_Scene")),
+        ("map_desert_suspension_bridge", lambda: export_glb(build_desert_suspension_bridge_nodes(desert_tex), scene_name="Map_DesertBridge_Scene")),
+        ("map_desert_radar", lambda: export_glb(build_desert_radar_nodes(desert_tex), scene_name="Map_DesertRadar_Scene")),
+        ("map_desert_cliff_buttress", lambda: export_glb(build_desert_cliff_buttress_nodes(desert_tex), scene_name="Map_DesertCliffButtress_Scene")),
+        ("map_desert_rock_cluster", lambda: export_glb(build_desert_rock_cluster_nodes(desert_tex), scene_name="Map_DesertRockCluster_Scene")),
+        ("map_desert_jersey_barrier", lambda: export_glb(build_desert_jersey_barrier_nodes(desert_tex), scene_name="Map_DesertBarrier_Scene")),
+        ("map_desert_ammo_crate", lambda: export_glb(build_desert_ammo_crate_nodes(desert_tex), scene_name="Map_DesertAmmoCrate_Scene")),
+        ("map_desert_sandbag", lambda: export_glb(build_desert_sandbag_nodes(desert_tex), scene_name="Map_DesertSandbag_Scene")),
+    ]
+    artifacts: list[BuildArtifact] = []
+    for name, build_fn in desert_specs:
+        glb_bytes = build_fn()
+        stats = inspect_glb_stats(glb_bytes)
+        glb_path = output_dir / f"{name}.glb"
+        bundle_path = output_dir / f"{name}.bundle.js"
+        glb_path.write_bytes(glb_bytes)
+        export_js_bundle(glb_bytes, bundle_path, model_key=name)
+        artifacts.append(
+            BuildArtifact(
+                name=name,
+                glb_path=glb_path,
+                bundle_path=bundle_path,
+                glb_bytes_len=len(glb_bytes),
+                bundle_bytes_len=bundle_path.stat().st_size,
+                node_count=stats["nodes"],
+                mesh_count=stats["meshes"],
+                total_vertices=stats["vertices"],
+                total_triangles=stats["triangles"],
+            )
+        )
+    return artifacts
+
+
+def _build_desert_bundle(
+    output_dir: Path,
+    assets_dir: Path,
+    prop_tex_size: int,
+    surface_tex_size: int,
+    seed: int,
+) -> tuple[list[BuildArtifact], list[Path]]:
+    """Generate shared Desert textures once and write heightmap/layout JSON, GLBs, and surface PNGs."""
+    shared_maps_dir = Path(__file__).resolve().parents[1] / "shared" / "maps"
+    export_desert_shared_json(shared_maps_dir)
+    desert_tex = build_desert_textures(
+        tex_size=max(128, min(512, prop_tex_size)),
+        seed=seed,
+        surface_size=max(128, min(512, surface_tex_size)),
+    )
+    artifacts = build_desert_assets(output_dir=output_dir, textures=desert_tex)
+    surface_paths = write_desert_surface_pngs(assets_dir=assets_dir, textures=desert_tex)
+    return artifacts, surface_paths
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build procedural PBR 3D models for FPS.html")
     parser.add_argument(
@@ -305,8 +389,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--tex-size", type=int, default=None, help="PBR texture size (power of 2; default 1024 for --arms-only, 512 otherwise)")
     parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
-    parser.add_argument("--maps", action="store_true", help="Build only Khu Quân Sự Cũ + Bio Lab map models + shared JSON")
+    parser.add_argument("--maps", action="store_true", help="Build only Khu Quân Sự Cũ + Bio Lab + Khu Sa Mạc map models + shared JSON")
     parser.add_argument("--biolab-only", action="store_true", help="Build only Bio Lab 01 .glb/.bundle.js, shared JSON, and surface PNGs")
+    parser.add_argument("--desert-only", action="store_true", help="Build only Khu Sa Mạc .glb/.bundle.js, heightmap/shared JSON, and surface PNGs")
     parser.add_argument("--arms-only", action="store_true", help="Build only fps_arms.glb/.bundle.js and female arm variant PNGs without overwriting Blender-baked soldiers")
     parser.add_argument("--awm-only", action="store_true", help="Build only awm.glb/.bundle.js without overwriting Blender-baked soldiers")
     parser.add_argument("--all", action="store_true", help="Build both weapon/character models and map models")
@@ -368,6 +453,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             seed=args.seed + 665,
         )
         results.extend(bio_artifacts)
+    elif args.desert_only:
+        desert_artifacts, variant_paths = _build_desert_bundle(
+            output_dir=args.out,
+            assets_dir=assets_dir,
+            prop_tex_size=min(256, tex_size),
+            surface_tex_size=min(512, tex_size),
+            seed=args.seed + 867,
+        )
+        results.extend(desert_artifacts)
     elif not args.maps:
         results.extend(build_all(output_dir=args.out, texture_size=tex_size, seed=args.seed))
         variant_paths = build_fps_arms_variant_assets(assets_dir, texture_size=tex_size)
@@ -375,7 +469,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         shared_maps_dir = Path(__file__).resolve().parents[1] / "shared" / "maps"
         export_military_shared_json(shared_maps_dir)
         results.extend(build_map_assets(output_dir=args.out, texture_size=min(256, tex_size), seed=args.seed + 59))
-        bio_artifacts, variant_paths = _build_biolab_bundle(
+        bio_artifacts, bio_tex_paths = _build_biolab_bundle(
             output_dir=args.out,
             assets_dir=assets_dir,
             prop_tex_size=min(256, tex_size),
@@ -383,6 +477,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             seed=args.seed + 665,
         )
         results.extend(bio_artifacts)
+        desert_artifacts, desert_tex_paths = _build_desert_bundle(
+            output_dir=args.out,
+            assets_dir=assets_dir,
+            prop_tex_size=min(256, tex_size),
+            surface_tex_size=min(512, tex_size),
+            seed=args.seed + 867,
+        )
+        results.extend(desert_artifacts)
+        variant_paths = [*variant_paths, *bio_tex_paths, *desert_tex_paths]
     for item in results:
         print(
             f"[model.build] {item.name}: "

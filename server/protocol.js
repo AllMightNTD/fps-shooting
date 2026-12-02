@@ -21,6 +21,7 @@ export const MAP_LIST = Object.freeze([
   { id: "military", name: "Khu Quân Sự Cũ" },
   { id: "harbor", name: "Bến Cảng Mưa" },
   { id: "biolab", name: "Phòng Thí Nghiệm" },
+  { id: "desert", name: "Khu Sa Mạc" },
 ]);
 
 export const WEAPON_STATS = Object.freeze({

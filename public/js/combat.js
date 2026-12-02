@@ -200,9 +200,10 @@ export function createCombatSystem({
     g.add(body, eye, ring);
     const a = rnd(0, 6.28);
     const activeMapId = sceneMgr.getActiveMapId();
-    const spawnRad = activeMapId === "military" ? 24 : 42;
-    const patBound = activeMapId === "military" ? 26 : 35;
-    g.position.set(Math.cos(a) * spawnRad, 6.5, Math.sin(a) * spawnRad);
+    const spawnRad = activeMapId === "military" ? 24 : activeMapId === "desert" ? 22 : 42;
+    const patBound = activeMapId === "military" ? 26 : activeMapId === "desert" ? 24 : 35;
+    const droneAlt = activeMapId === "desert" ? 10.2 : 6.5;
+    g.position.set(Math.cos(a) * spawnRad, droneAlt, Math.sin(a) * spawnRad);
     S.add(g);
     const d = {
       g,
@@ -210,7 +211,7 @@ export function createCombatSystem({
       ring,
       hp: 3,
       st: "patrol",
-      tgt: new Vec(rnd(-patBound, patBound), 6.5, rnd(-patBound, patBound)),
+      tgt: new Vec(rnd(-patBound, patBound), droneAlt, rnd(-patBound, patBound)),
       cd: rnd(1, 2),
       los: false,
       losT: 0,

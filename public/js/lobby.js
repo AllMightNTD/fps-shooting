@@ -69,9 +69,11 @@ export function createLobbyController({
   const milReadyChip = document.getElementById("milReadyChip");
   const harborReadyChip = document.getElementById("harborReadyChip");
   const biolabReadyChip = document.getElementById("biolabReadyChip");
+  const desertReadyChip = document.getElementById("desertReadyChip");
   const botMilReadyChip = document.getElementById("botMilReadyChip");
   const botHarborReadyChip = document.getElementById("botHarborReadyChip");
   const botBiolabReadyChip = document.getElementById("botBiolabReadyChip");
+  const botDesertReadyChip = document.getElementById("botDesertReadyChip");
 
   const botModeBtns = Array.from(document.querySelectorAll("[data-bot-mode]"));
   const botDiffBtns = Array.from(document.querySelectorAll("[data-bot-diff]"));
@@ -120,7 +122,8 @@ export function createLobbyController({
   let pendingJoinRoomId = null;
   let currentRooms = [];
 
-  const normalizeSelectableMap = (m) => (m === "harbor" ? "harbor" : m === "biolab" ? "biolab" : "military");
+  const normalizeSelectableMap = (m) =>
+    m === "harbor" ? "harbor" : m === "biolab" ? "biolab" : m === "desert" ? "desert" : "military";
   const syncSecondaryChip = (chipEl, isSelected, cached) => {
     if (!chipEl) return;
     chipEl.textContent = isSelected
@@ -130,7 +133,7 @@ export function createLobbyController({
 
   try {
     const qpMap = new URLSearchParams(location.search).get("map");
-    if (qpMap === "harbor" || qpMap === "biolab" || qpMap === "military") {
+    if (qpMap === "harbor" || qpMap === "biolab" || qpMap === "desert" || qpMap === "military") {
       selectedPracticeMap = qpMap;
       botConfig.mapId = qpMap;
       if (soloMapEl) soloMapEl.value = qpMap;
@@ -141,6 +144,7 @@ export function createLobbyController({
   function syncPracticeCardUI() {
     const harborCached = typeof isMapCachedFn === "function" ? isMapCachedFn("harbor") : false;
     const biolabCached = typeof isMapCachedFn === "function" ? isMapCachedFn("biolab") : false;
+    const desertCached = typeof isMapCachedFn === "function" ? isMapCachedFn("desert") : false;
     for (const card of practiceCards) {
       const mId = card.dataset.map;
       const isSel = mId === selectedPracticeMap;
@@ -152,6 +156,7 @@ export function createLobbyController({
     }
     syncSecondaryChip(harborReadyChip, selectedPracticeMap === "harbor", harborCached);
     syncSecondaryChip(biolabReadyChip, selectedPracticeMap === "biolab", biolabCached);
+    syncSecondaryChip(desertReadyChip, selectedPracticeMap === "desert", desertCached);
     if (soloMapEl && soloMapEl.value !== selectedPracticeMap) {
       soloMapEl.value = selectedPracticeMap;
     }
@@ -160,6 +165,7 @@ export function createLobbyController({
   function syncBotSetupUI() {
     const harborCached = typeof isMapCachedFn === "function" ? isMapCachedFn("harbor") : false;
     const biolabCached = typeof isMapCachedFn === "function" ? isMapCachedFn("biolab") : false;
+    const desertCached = typeof isMapCachedFn === "function" ? isMapCachedFn("desert") : false;
     for (const btn of botModeBtns) {
       const isSel = btn.dataset.botMode === botConfig.mode;
       btn.classList.toggle("selected", isSel);
@@ -180,6 +186,7 @@ export function createLobbyController({
     }
     syncSecondaryChip(botHarborReadyChip, botConfig.mapId === "harbor", harborCached);
     syncSecondaryChip(botBiolabReadyChip, botConfig.mapId === "biolab", biolabCached);
+    syncSecondaryChip(botDesertReadyChip, botConfig.mapId === "desert", desertCached);
     if (botCountEl) botCountEl.value = String(botConfig.botCount);
     if (botKillsEl) botKillsEl.value = String(botConfig.killLimit);
     if (botTeamSummaryEl) {
@@ -201,7 +208,9 @@ export function createLobbyController({
             ? `${isSel ? "✓ " : ""}Khu Quân Sự Cũ (5v5)`
             : btn.dataset.createMap === "biolab"
               ? `${isSel ? "✓ " : ""}Phòng Thí Nghiệm`
-              : `${isSel ? "✓ " : ""}Bến Cảng Mưa`;
+              : btn.dataset.createMap === "desert"
+                ? `${isSel ? "✓ " : ""}Khu Sa Mạc`
+                : `${isSel ? "✓ " : ""}Bến Cảng Mưa`;
       }
     }
   }
@@ -299,9 +308,11 @@ export function createLobbyController({
           ? "Bến Cảng Mưa"
           : r.map === "biolab"
             ? "Phòng Thí Nghiệm"
-            : r.map === "military"
-              ? "Khu Quân Sự Cũ"
-              : r.map,
+            : r.map === "desert"
+              ? "Khu Sa Mạc"
+              : r.map === "military"
+                ? "Khu Quân Sự Cũ"
+                : r.map,
       );
       const countTd = makeEl("td", "", `${r.playerCount}/${r.maxPlayers}`);
       const stTd = makeEl("td", "", STATE_LABEL[r.state] || r.state);

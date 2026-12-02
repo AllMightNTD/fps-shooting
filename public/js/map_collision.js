@@ -9,6 +9,8 @@ import {
   STAND_UP_CLEARANCE,
   computePropSupportFloorY,
   getColliderProfile,
+  raycastHeightfield,
+  sampleHeightfieldNormal,
 } from "./spawn_rules.js";
 
 export function rayIntersectsAABBWithNormal(ox, oy, oz, dx, dy, dz, box, maxDist = 200) {
@@ -291,12 +293,13 @@ export function createMapCollision({
   walkableSlabs = [],
   ladders = [],
   bvhEntries = [],
+  heightfield = null,
 } = {}) {
   const bvhTags = new Set(["warehouse_wall", "warehouse_lintel", "warehouse_sill", "warehouse_roof", "truck_hood", "truck_cab_lower", "truck_cab_roof", "truck_bed", "watchtower_leg", "watchtower_deck", "watchtower_parapet", "watchtower_roof"]);
 
   function getSupportFloorY(x, z, curY) {
-    // Delegates to shared prop-surface logic (walkableSlabs + walkable prop tops + OBBs).
-    return computePropSupportFloorY(x, z, curY, walkableSlabs, boxes, obbs);
+    // Delegates to shared heightfield + prop-surface logic (walkableSlabs + walkable prop tops + OBBs).
+    return computePropSupportFloorY(x, z, curY, walkableSlabs, boxes, obbs, heightfield);
   }
 
   function findLadder(x, y, z) {
@@ -453,7 +456,14 @@ export function createMapCollision({
     // Block upward prop-snapping when rising or above normal jump peak unless Crouch-Jumping or grounded.
     const maxSnapUp = (wasGrounded || isAirCrouch) ? 0.48 : 0.08;
     const canLandOnFloor = state.vy <= 0 && prevY >= floorY - maxSnapUp;
-    if (state.y <= 0 || (canLandOnFloor && state.y <= floorY)) {
+    // Gentle downhill slope-sticking (e.g. desert sand ramps & descending stairs) without blocking cliff drops.
+    const stickDownSlope =
+      wasGrounded &&
+      !jumpHeld &&
+      state.vy <= 0 &&
+      prevY > floorY &&
+      prevY - floorY <= 0.46;
+    if (state.y <= 0 || (canLandOnFloor && state.y <= floorY) || stickDownSlope) {
       state.y = Math.max(0, floorY);
       state.vy = 0;
       state.grounded = true;
@@ -480,7 +490,26 @@ export function createMapCollision({
     let bestDist = maxDist;
     let bestHit = null;
 
-    if (dy < -1e-6 && oy > 0) {
+    if (heightfield) {
+      const hfT = raycastHeightfield(heightfield, ox, oy, oz, dx, dy, dz, bestDist);
+      if (hfT !== null && hfT < bestDist) {
+        bestDist = hfT;
+        const hx = ox + dx * hfT;
+        const hy = oy + dy * hfT;
+        const hz = oz + dz * hfT;
+        const nrm = sampleHeightfieldNormal(heightfield, hx, hz);
+        bestHit = {
+          dist: hfT,
+          x: hx,
+          y: hy,
+          z: hz,
+          nx: nrm.nx,
+          ny: nrm.ny,
+          nz: nrm.nz,
+          tag: "terrain",
+        };
+      }
+    } else if (dy < -1e-6 && oy > 0) {
       const tGround = -oy / dy;
       if (tGround >= 0 && tGround < bestDist) {
         bestDist = tGround;

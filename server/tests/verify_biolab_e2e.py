@@ -124,7 +124,7 @@ def main() -> int:
             page.click("#btnPracticeSurvival")
             page.wait_for_function("() => getComputedStyle(document.getElementById('lobbySurvivalView')).opacity === '1'")
             card_count = page.evaluate("() => document.querySelectorAll('#practiceMapGrid .mapThumbCard').length")
-            assert card_count == 3, f"Expected 3 practice map cards, got {card_count}"
+            assert card_count >= 3, f"Expected >= 3 practice map cards, got {card_count}"
             page.screenshot(path=os.path.join(out_dir, "02_lobby_3cards.png"))
 
             # 2. Enter Solo mode on Bio Lab 01 (hero South Atrium view matching reference image)

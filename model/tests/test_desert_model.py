@@ -1,0 +1,180 @@
+"""Unit tests for Map 4 Khu Sa Mạc (desert) heightmap, colliders, stairs, tunnels, and GLB assets."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+from model.build import build_desert_assets, inspect_glb_stats
+from model.maps.desert_spec import (
+    DESERT_BOUNDS,
+    build_desert_colliders,
+    build_desert_heightfield,
+    build_desert_layout,
+    export_desert_shared_json,
+    sample_desert_height,
+)
+
+
+def _point_in_solid_box(x: float, y: float, z: float, box: dict, margin: float = 0.65) -> bool:
+    if box.get("bulletOnly"):
+        return False
+    by0 = float(box.get("y0", 0.0))
+    by1 = float(box.get("y1", 0.0))
+    if by0 >= y + 2.05 or by1 <= y + 0.36:
+        return False
+    return (
+        (x >= box["x0"] - margin)
+        and (x <= box["x1"] + margin)
+        and (z >= box["z0"] - margin)
+        and (z <= box["z1"] + margin)
+    )
+
+
+def _point_in_solid_obb(x: float, y: float, z: float, obb: dict, margin: float = 0.65) -> bool:
+    if obb.get("bulletOnly"):
+        return False
+    if obb["cy"] - obb["hy"] >= y + 2.05 or obb["cy"] + obb["hy"] <= y + 0.36:
+        return False
+    c = math.cos(obb["yaw"])
+    s = math.sin(obb["yaw"])
+    rx = x - obb["cx"]
+    rz = z - obb["cz"]
+    lx = rx * c - rz * s
+    lz = rx * s + rz * c
+    return abs(lx) <= obb["hx"] + margin and abs(lz) <= obb["hz"] + margin
+
+
+class TestDesertModel(unittest.TestCase):
+    def test_heightfield_grid_and_key_elevations(self) -> None:
+        hf = build_desert_heightfield()
+        self.assertEqual(hf["gridW"], 97)
+        self.assertEqual(hf["gridD"], 89)
+        self.assertEqual(len(hf["heights"]), 97 * 89)
+        self.assertGreaterEqual(min(hf["heights"]), 0.0)
+
+        # Central pit floor is flat at y = 0.0m
+        self.assertAlmostEqual(sample_desert_height(0.0, 0.0), 0.0, places=2)
+        self.assertAlmostEqual(sample_desert_height(-6.0, -4.0), 0.0, places=2)
+        self.assertAlmostEqual(sample_desert_height(6.0, 4.0), 0.0, places=2)
+
+        # Perimeter ring road, Adobe village & Concrete Bunker pads sit at y = 4.20m
+        self.assertAlmostEqual(sample_desert_height(-30.0, 0.0), 4.2, places=1)
+        self.assertAlmostEqual(sample_desert_height(30.0, 0.0), 4.2, places=1)
+        self.assertAlmostEqual(sample_desert_height(0.0, -18.0), 4.2, places=1)
+        self.assertAlmostEqual(sample_desert_height(0.0, 16.5), 4.2, places=1)
+
+        # South ravine floor under tunnels & wood bridge is carved to y = 0.0m
+        self.assertAlmostEqual(sample_desert_height(-8.0, 26.0), 0.0, places=2)
+        self.assertAlmostEqual(sample_desert_height(0.0, 26.0), 0.0, places=2)
+        self.assertAlmostEqual(sample_desert_height(8.0, 26.0), 0.0, places=2)
+
+        # Outer sandstone canyon walls rise dramatically >= 13m
+        self.assertGreaterEqual(sample_desert_height(-46.0, 0.0), 13.0)
+        self.assertGreaterEqual(sample_desert_height(46.0, 0.0), 13.0)
+        self.assertGreaterEqual(sample_desert_height(0.0, 42.0), 13.0)
+
+    def test_southeast_sand_ramp_is_smoothly_walkable(self) -> None:
+        # Walk centerline from East mouth of South Ravine (y=0) up to SE bunker road (y=4.2)
+        ramp_pts = [
+            (20.0 + i * 0.5, 26.0) for i in range(17)
+        ] + [
+            (28.0, 26.0 - j * 0.5) for j in range(1, 27)
+        ]
+        heights = [sample_desert_height(x, z) for x, z in ramp_pts]
+        self.assertAlmostEqual(heights[0], 0.0, places=1)
+        self.assertAlmostEqual(heights[-1], 4.2, places=1)
+        max_step = max(abs(heights[i + 1] - heights[i]) for i in range(len(heights) - 1))
+        self.assertLessEqual(max_step, 0.36, f"SE sand ramp step too steep: {max_step:.3f}m")
+
+    def test_tunnels_stairs_and_spawns_integrity(self) -> None:
+        layout = build_desert_layout()
+        colliders = build_desert_colliders(layout)
+        self.assertEqual(colliders["mapId"], "desert")
+        self.assertGreaterEqual(colliders["bounds"]["maxY"], 12.0)
+
+        # Verify South West rock-arch tunnel & East wooden bridge have >= 3.0m clear headroom under y=4.2 deck
+        west_arch_decks = [s for s in colliders["walkableSlabs"] if s["tag"] == "south_arch_deck"]
+        wood_bridge_decks = [s for s in colliders["walkableSlabs"] if s["tag"] == "south_wood_bridge"]
+        self.assertGreaterEqual(len(west_arch_decks), 1)
+        self.assertGreaterEqual(len(wood_bridge_decks), 1)
+        for deck in west_arch_decks + wood_bridge_decks:
+            self.assertAlmostEqual(deck["y1"], 4.2, places=2)
+            self.assertGreaterEqual(deck["y0"], 3.1, f"Tunnel ceiling too low on {deck['tag']}: y0={deck['y0']}")
+
+        # Verify every stair step has riser <= 0.44m (auto step-up compatible)
+        stair_slabs = [s for s in colliders["walkableSlabs"] if "stair" in s["tag"]]
+        self.assertGreaterEqual(len(stair_slabs), 60)
+        for st in layout["stairs"]:
+            riser = abs(st["topY"] - st["baseY"]) / st["steps"]
+            self.assertLessEqual(riser, 0.44, f"Stair {st['id']} riser {riser:.3f}m > 0.44m")
+
+        # Verify spawns (9 Team A, 9 Team B, >=10 FFA) are inside bounds & clear of all solid colliders
+        spawns = colliders["spawns"]
+        self.assertEqual(len(spawns["A"]), 9)
+        self.assertEqual(len(spawns["B"]), 9)
+        self.assertGreaterEqual(len(spawns["FFA"]), 10)
+        b = colliders["bounds"]
+        for group_name, pts in spawns.items():
+            for idx, sp in enumerate(pts):
+                x, y, z = sp["x"], sp["y"], sp["z"]
+                self.assertGreater(x, b["minX"] + 1.0)
+                self.assertLess(x, b["maxX"] - 1.0)
+                self.assertGreater(z, b["minZ"] + 1.0)
+                self.assertLess(z, b["maxZ"] - 1.0)
+                for box in colliders["boxes"]:
+                    self.assertFalse(
+                        _point_in_solid_box(x, y, z, box, margin=0.55),
+                        f"Spawn {group_name}[{idx}] ({x},{y},{z}) overlaps box {box}",
+                    )
+                for obb in colliders["obbs"]:
+                    self.assertFalse(
+                        _point_in_solid_obb(x, y, z, obb, margin=0.55),
+                        f"Spawn {group_name}[{idx}] ({x},{y},{z}) overlaps obb {obb}",
+                    )
+
+    def test_desert_glbs_and_shared_json_export(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            artifacts = build_desert_assets(output_dir=tmp_path / "dist", texture_size=128)
+            names = {a.name for a in artifacts}
+            self.assertEqual(
+                names,
+                {
+                    "map_desert_jeep",
+                    "map_desert_watchtower",
+                    "map_desert_catwalk_stair",
+                    "map_desert_suspension_bridge",
+                    "map_desert_radar",
+                    "map_desert_cliff_buttress",
+                    "map_desert_rock_cluster",
+                    "map_desert_jersey_barrier",
+                    "map_desert_ammo_crate",
+                    "map_desert_sandbag",
+                },
+            )
+            for art in artifacts:
+                raw = art.glb_path.read_bytes()
+                stats = inspect_glb_stats(raw)
+                self.assertGreater(stats["triangles"], 100)
+                self.assertLess(stats["triangles"], 12000)
+                # Ensure zero Draco extension so Three.js r128 GLTFLoader loads offline directly
+                json_len = struct.unpack_from("<I", raw, 12)[0]
+                gltf = json.loads(raw[20 : 20 + json_len].decode("utf-8"))
+                self.assertNotIn("KHR_draco_mesh_compression", gltf.get("extensionsRequired", []))
+
+            layout_path, colliders_path = export_desert_shared_json(tmp_path / "shared", write_browser_module=False)
+            self.assertTrue(layout_path.exists())
+            self.assertTrue(colliders_path.exists())
+            col = json.loads(colliders_path.read_text(encoding="utf-8"))
+            self.assertEqual(col["mapId"], "desert")
+            self.assertEqual(col["heightfield"]["gridW"], 97)
+
+
+if __name__ == "__main__":
+    unittest.main()
+

@@ -35,6 +35,7 @@ export function createSceneManager({
   buildHarborSceneAsync,
   militaryLoader,
   biolabLoader,
+  desertLoader,
   detectHardwareTier,
   resolveQualityPreset,
   computeEffectivePixelRatio,
@@ -66,7 +67,7 @@ export function createSceneManager({
   let initialDefaultMap = "military";
   try {
     const reqMap = new URLSearchParams(location.search).get("map");
-    if (reqMap === "harbor" || reqMap === "biolab") initialDefaultMap = reqMap;
+    if (reqMap === "harbor" || reqMap === "biolab" || reqMap === "desert") initialDefaultMap = reqMap;
   } catch {}
 
   let activeMapId = initialDefaultMap;
@@ -74,8 +75,10 @@ export function createSceneManager({
   let harborData = null;
   let militaryData = null;
   let biolabData = null;
+  let desertData = null;
   let militaryBuildPromise = null;
   let biolabBuildPromise = null;
+  let desertBuildPromise = null;
   let activeCollision = null;
   let activeEnvMap = null;
   const uploadedTextures = new Set();
@@ -360,9 +363,15 @@ export function createSceneManager({
         S.fog.density = biolabData.fogDensity;
       }
     }
+    if (desertData && desertData.applyQualityPreset) {
+      desertData.applyQualityPreset(p, cam.position);
+      if (activeMapId === "desert" && S.fog) {
+        S.fog.density = p.id === "low" ? 0.0064 : p.id === "medium" ? 0.0055 : 0.0049;
+      }
+    }
 
     const vig = $("vignette");
-    if (vig) vig.style.opacity = activeMapId === "military" && p.vignetteEnabled ? "1" : "0";
+    if (vig) vig.style.opacity = (activeMapId === "military" || activeMapId === "desert") && p.vignetteEnabled ? "1" : "0";
     updateCanvasPostGrade(gt);
 
     shadowDirty = Boolean(p.shadowsEnabled);
@@ -404,6 +413,7 @@ export function createSceneManager({
   function applySceneEnvMap(targetEnv, mapStyle = false) {
     const isMilitary = mapStyle === true || mapStyle === "military";
     const isBiolab = mapStyle === "biolab";
+    const isDesert = mapStyle === "desert";
     activeEnvMap = targetEnv;
     S.environment = targetEnv || null;
     const { dMat } = getDroneProtos();
@@ -424,18 +434,18 @@ export function createSceneManager({
           }
           const mName = o.material.name || "";
           if (mName.includes("GunMetal") || mName.includes("Slide") || mName.includes("ScopePBR")) {
-            o.material.envMapIntensity = isMilitary ? 1.18 : isBiolab ? 1.12 : 1.05;
+            o.material.envMapIntensity = isMilitary || isDesert ? 1.18 : isBiolab ? 1.12 : 1.05;
           }
         }
       });
     }
-    if (isMilitary) {
-      vmKey.color.setHex(0xffe9c4);
-      vmKey.intensity = 0.82;
-      vmFill.color.setHex(0x88aacb);
-      vmFill.intensity = 0.20;
-      vmRim.color.setHex(0xffce84);
-      vmRim.intensity = 0.42;
+    if (isMilitary || isDesert) {
+      vmKey.color.setHex(isDesert ? 0xffecd0 : 0xffe9c4);
+      vmKey.intensity = isDesert ? 0.88 : 0.82;
+      vmFill.color.setHex(isDesert ? 0x9ec0de : 0x88aacb);
+      vmFill.intensity = 0.22;
+      vmRim.color.setHex(isDesert ? 0xffc476 : 0xffce84);
+      vmRim.intensity = 0.44;
     } else if (isBiolab) {
       vmKey.color.setHex(0xd2ecff);
       vmKey.intensity = 0.62;
@@ -461,6 +471,7 @@ export function createSceneManager({
     const target = normalizeMapId(mapId);
     if (target === "harbor") return Boolean(harborData);
     if (target === "biolab") return Boolean(biolabData);
+    if (target === "desert") return Boolean(desertData);
     return Boolean(militaryData);
   }
 
@@ -468,10 +479,27 @@ export function createSceneManager({
     const target = normalizeMapId(mapId);
     if (target === "harbor") return harborData;
     if (target === "biolab") return biolabData;
+    if (target === "desert") return desertData;
     return militaryData;
   }
 
   function computeLobbyOrbitSpec(targetMapId, viewMode, angle) {
+    if (targetMapId === "desert") {
+      // Sweeping elevated canyon overlook framing Central Pit, Steel Catwalks, Suspension Bridge, Adobe & Bunker!
+      if (viewMode === "practice") {
+        return { radius: 29.0, height: 15.8, targetX: 0, targetY: 3.6, targetZ: -1.0, fov: 62, angle: angle + 0.3 };
+      }
+      if (viewMode === "survival") {
+        return { radius: 27.5, height: 16.5, targetX: 0, targetY: 3.4, targetZ: -1.0, fov: 60, angle };
+      }
+      if (viewMode === "bot") {
+        return { radius: 26.0, height: 14.2, targetX: 0, targetY: 3.8, targetZ: -1.5, fov: 62, angle: angle - 0.4 };
+      }
+      if (viewMode === "lan") {
+        return { radius: 29.5, height: 14.0, targetX: 0, targetY: 4.0, targetZ: -1.0, fov: 65, angle: angle + 0.5 };
+      }
+      return { radius: 31.0, height: 16.2, targetX: 0, targetY: 3.6, targetZ: -1.0, fov: 63, angle };
+    }
     if (targetMapId === "biolab") {
       // Orbit cleanly inside the underground Bio Atrium below the catwalk underside (y < 3.45, r ~ 7.5m)
       if (viewMode === "practice") {
@@ -614,6 +642,7 @@ export function createSceneManager({
       hemi.visible = moon.visible = warmFill.visible = true;
       if (militaryData && militaryData.group) militaryData.group.visible = false;
       if (biolabData && biolabData.group) biolabData.group.visible = false;
+      if (desertData && desertData.group) desertData.group.visible = false;
       R.outputEncoding = THREE.LinearEncoding;
       R.toneMappingExposure = 1.08;
       const vig = $("vignette");
@@ -642,6 +671,7 @@ export function createSceneManager({
       harborGroup.visible = false;
       hemi.visible = moon.visible = warmFill.visible = false;
       if (militaryData && militaryData.group) militaryData.group.visible = false;
+      if (desertData && desertData.group) desertData.group.visible = false;
       biolabData.group.visible = true;
       activeCollision = biolabData.collision;
       R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
@@ -669,12 +699,50 @@ export function createSceneManager({
       return true;
     }
 
+    if (target === "desert") {
+      if (!desertData) return false;
+      activeMapId = "desert";
+      currentActiveMapId = "desert";
+      harborGroup.visible = false;
+      hemi.visible = moon.visible = warmFill.visible = false;
+      if (militaryData && militaryData.group) militaryData.group.visible = false;
+      if (biolabData && biolabData.group) biolabData.group.visible = false;
+      desertData.group.visible = true;
+      activeCollision = desertData.collision;
+      R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
+      R.toneMappingExposure = 0.98;
+      setLobbyBackdropCamera("desert");
+      desertData.applyQualityPreset(activeQuality.preset, cam.position);
+      const vig = $("vignette");
+      if (vig) vig.style.opacity = activeQuality.preset.vignetteEnabled ? "1" : "0";
+      cam.far = Math.max(360, activeQuality.preset.cameraFar);
+      cam.updateProjectionMatrix();
+      S.background = new THREE.Color(desertData.fogColor);
+      const desertFogDensity =
+        activeQuality.preset.id === "low" ? 0.0064 : activeQuality.preset.id === "medium" ? 0.0055 : 0.0049;
+      S.fog = new THREE.FogExp2(desertData.fogColor, desertFogDensity);
+      applySceneEnvMap(desertData.envMap, "desert");
+      if (assetLoader && typeof assetLoader.applyIffSettings === "function") {
+        assetLoader.applyIffSettings({ mapId: "desert" });
+      }
+      if (desertData.updateAtmosphere) {
+        desertData.updateAtmosphere(gt, cam.position, activeQuality.preset);
+      }
+      updateCanvasPostGrade(gt);
+      audioEngine.syncAmbientAudio();
+      shadowDirty = Boolean(activeQuality.preset.shadowsEnabled);
+      forceEmptyShadowClear = !activeQuality.preset.shadowsEnabled;
+      window.__desertMapLoaded = true;
+      return true;
+    }
+
     if (!militaryData) return false;
     activeMapId = "military";
     currentActiveMapId = "military";
     harborGroup.visible = false;
     hemi.visible = moon.visible = warmFill.visible = false;
     if (biolabData && biolabData.group) biolabData.group.visible = false;
+    if (desertData && desertData.group) desertData.group.visible = false;
     militaryData.group.visible = true;
     activeCollision = militaryData.collision;
     R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
@@ -733,6 +801,30 @@ export function createSceneManager({
           });
       }
       return biolabBuildPromise;
+    }
+    if (target === "desert") {
+      if (desertData) return desertData;
+      if (!desertBuildPromise) {
+        desertBuildPromise = desertLoader
+          .buildDesertScene({
+            scene: S,
+            initialPreset: activeQuality.preset,
+            onProgress,
+            yieldFn: yieldToUI,
+            deferActivate: true,
+          })
+          .then((res) => {
+            desertData = res;
+            window.__desertMapLoaded = true;
+            return res;
+          })
+          .catch((err) => {
+            console.error("Failed to build desert map:", err);
+            desertBuildPromise = null;
+            throw err;
+          });
+      }
+      return desertBuildPromise;
     }
     if (militaryData) return militaryData;
     if (!militaryBuildPromise) {
@@ -850,6 +942,7 @@ export function createSceneManager({
     const prevHarborVis = harborGroup.visible;
     const prevMilVis = militaryData && militaryData.group ? militaryData.group.visible : false;
     const prevBiolabVis = biolabData && biolabData.group ? biolabData.group.visible : false;
+    const prevDesertVis = desertData && desertData.group ? desertData.group.visible : false;
     const prevHemiVis = hemi.visible;
     const prevMoonVis = moon.visible;
     const prevWarmVis = warmFill.visible;
@@ -881,6 +974,7 @@ export function createSceneManager({
         harborGroup.visible = false;
         hemi.visible = moon.visible = warmFill.visible = false;
         if (biolabData && biolabData.group) biolabData.group.visible = false;
+        if (desertData && desertData.group) desertData.group.visible = false;
         mapData.group.visible = true;
         R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
         R.toneMappingExposure = 0.86;
@@ -898,6 +992,7 @@ export function createSceneManager({
         harborGroup.visible = false;
         hemi.visible = moon.visible = warmFill.visible = false;
         if (militaryData && militaryData.group) militaryData.group.visible = false;
+        if (desertData && desertData.group) desertData.group.visible = false;
         mapData.group.visible = true;
         R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
         R.toneMappingExposure = 1.02;
@@ -911,9 +1006,28 @@ export function createSceneManager({
           mapData.setWarmupPassActive(true, activeQuality.preset, cam.position);
           militaryWarmupActive = true;
         }
+      } else if (target === "desert") {
+        harborGroup.visible = false;
+        hemi.visible = moon.visible = warmFill.visible = false;
+        if (militaryData && militaryData.group) militaryData.group.visible = false;
+        if (biolabData && biolabData.group) biolabData.group.visible = false;
+        mapData.group.visible = true;
+        R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
+        R.toneMappingExposure = 0.98;
+        S.background = new THREE.Color(mapData.fogColor);
+        S.fog = new THREE.FogExp2(mapData.fogColor, mapData.fogDensity);
+        applySceneEnvMap(mapData.envMap, "desert");
+        cam.position.set(-18, 4.2 + EYE_STAND, 16.5);
+        cam.rotation.set(0, -0.7, 0);
+        if (mapData.updateAtmosphere) mapData.updateAtmosphere(gt, cam.position, activeQuality.preset);
+        if (mapData.setWarmupPassActive) {
+          mapData.setWarmupPassActive(true, activeQuality.preset, cam.position);
+          militaryWarmupActive = true;
+        }
       } else {
         if (militaryData && militaryData.group) militaryData.group.visible = false;
         if (biolabData && biolabData.group) biolabData.group.visible = false;
+        if (desertData && desertData.group) desertData.group.visible = false;
         harborGroup.visible = true;
         hemi.visible = moon.visible = warmFill.visible = true;
         R.outputEncoding = THREE.LinearEncoding;
@@ -962,23 +1076,14 @@ export function createSceneManager({
         vmAnim.gunAnim(0, 0);
         vmCam.layers.set(VIEW_LAYER);
 
-        const weaponWarmPasses = [
-          { id: "m416", pct: 0.64, msg: "Biên dịch Shader M416, tay cầm & chớp lửa..." },
-          { id: "pistol", pct: 0.74, msg: "Biên dịch Shader Glock-17 & chớp lửa..." },
-          { id: "sniper", pct: 0.84, msg: "Biên dịch Shader AWM Sniper..." },
-        ];
         const { m416ViewGroup, pistolViewGroup, sniperViewGroup } = assetLoader.viewGroups;
-        for (const wp of weaponWarmPasses) {
-          emit(wp.pct, wp.msg);
-          m416ViewGroup.visible = wp.id === "m416";
-          pistolViewGroup.visible = wp.id === "pistol";
-          sniperViewGroup.visible = wp.id === "sniper";
-          vmCompileMode = await compileScenePass({ renderer: R, scene: S, camera: vmCam });
-          await yieldToUI();
-        }
+        emit(0.70, "Biên dịch đồng loạt Shader M416, Glock-17, AWM & chớp lửa...");
         m416ViewGroup.visible = true;
         pistolViewGroup.visible = true;
         sniperViewGroup.visible = true;
+        vmCompileMode = await compileScenePass({ renderer: R, scene: S, camera: vmCam });
+        await yieldToUI();
+        assetLoader.applyViewmodelWeapon(SLOT_TO_WEAPON_ID[getGameState().activeSlot] || "m416");
       }
 
       emit(0.92, "Render nháp 1 khung hình làm nóng GPU...");
@@ -1037,6 +1142,7 @@ export function createSceneManager({
         harborGroup.visible = prevHarborVis;
         if (militaryData && militaryData.group) militaryData.group.visible = prevMilVis;
         if (biolabData && biolabData.group) biolabData.group.visible = prevBiolabVis;
+        if (desertData && desertData.group) desertData.group.visible = prevDesertVis;
         hemi.visible = prevHemiVis;
         moon.visible = prevMoonVis;
         warmFill.visible = prevWarmVis;
@@ -1114,7 +1220,9 @@ export function createSceneManager({
         ? "Bến Cảng Mưa"
         : target === "biolab"
           ? "Phòng Thí Nghiệm"
-          : "Khu Quân Sự Cũ";
+          : target === "desert"
+            ? "Khu Sa Mạc"
+            : "Khu Quân Sự Cũ";
     const tracker = createLoadingTracker((st) => {
       if (showOverlay) {
         emitLoading({
@@ -1163,6 +1271,15 @@ export function createSceneManager({
       }
       return;
     }
+    if (activeMapId === "desert") {
+      if (desertData && desertData.updateAtmosphere) {
+        if (desertData.updateAtmosphere(gt, cam.position, activeQuality.preset)) {
+          shadowDirty = true;
+        }
+      }
+      updateAmbientWind(gt);
+      return;
+    }
     if (activeMapId !== "harbor") {
       if (militaryData && militaryData.updateAtmosphere) {
         if (militaryData.updateAtmosphere(gt, cam.position, activeQuality.preset)) {
@@ -1209,6 +1326,7 @@ export function createSceneManager({
     getHarborData: () => harborData,
     getMilitaryData: () => militaryData,
     getBiolabData: () => biolabData,
+    getDesertData: () => desertData,
     getActiveQuality: () => activeQuality,
     getGt: () => gt,
     isSuspended: () => suspendRenderLoop,
@@ -1273,6 +1391,7 @@ export function createSceneManager({
         ...(militaryData ? ["military"] : []),
         ...(harborData ? ["harbor"] : []),
         ...(biolabData ? ["biolab"] : []),
+        ...(desertData ? ["desert"] : []),
       ],
       warmedMaps: Array.from(warmedMaps),
       uploadedTextureCount: uploadedTextures.size,

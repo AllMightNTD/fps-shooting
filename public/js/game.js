@@ -35,6 +35,8 @@ import {
 import { createMilitaryMapLoader } from "/js/map_loader.js";
 import { createBiolabMapLoader, sampleBiolabPuddle } from "/js/biolab_map.js";
 import { BIOLAB_COLLIDERS } from "/js/biolab_map_data.js";
+import { createDesertMapLoader, sampleDesertSurface } from "/js/desert_map.js";
+import { DESERT_COLLIDERS } from "/js/desert_map_data.js";
 import {
   collectSceneTextures,
   compileScenePass,
@@ -388,6 +390,10 @@ export function createGameEngine({
       botArenaCache[safeId] = BIOLAB_COLLIDERS;
       return botArenaCache[safeId];
     }
+    if (safeId === "desert" && DESERT_COLLIDERS) {
+      botArenaCache[safeId] = DESERT_COLLIDERS;
+      return botArenaCache[safeId];
+    }
     if (safeId === "military" && MILITARY_COLLIDERS) {
       botArenaCache[safeId] = MILITARY_COLLIDERS;
       return botArenaCache[safeId];
@@ -556,6 +562,7 @@ export function createGameEngine({
 
   const militaryLoader = createMilitaryMapLoader({ renderer: R, THREE });
   const biolabLoader = createBiolabMapLoader({ renderer: R, THREE });
+  const desertLoader = createDesertMapLoader({ renderer: R, THREE });
   sceneMgr = createSceneManager({
     THREE,
     $,
@@ -587,6 +594,7 @@ export function createGameEngine({
     buildHarborSceneAsync,
     militaryLoader,
     biolabLoader,
+    desertLoader,
     detectHardwareTier,
     resolveQualityPreset,
     computeEffectivePixelRatio,
@@ -1345,7 +1353,9 @@ export function createGameEngine({
           const curMap = sceneMgr.getActiveMapId();
           const militaryData = sceneMgr.getMilitaryData();
           let surface = "concrete";
-          if (onLadder || P.y > (curMap === "biolab" ? 0.45 : 2.5)) surface = "metal";
+          if (curMap === "desert") {
+            surface = onLadder ? "metal" : sampleDesertSurface(P.x, P.y, P.z);
+          } else if (onLadder || P.y > (curMap === "biolab" ? 0.45 : 2.5)) surface = "metal";
           else if (P.y > 0.1 && curMap === "military") surface = "metal"; // standing on a military prop
           else if (curMap === "harbor") surface = "puddle";
           else if (curMap === "biolab") surface = sampleBiolabPuddle(P.x, P.z) > 0.38 ? "puddle" : "concrete";
@@ -1968,6 +1978,9 @@ export function createGameEngine({
     } else if (targetMap === "biolab") {
       P.set(0, 0, 12.6);
       yaw = 0;
+    } else if (targetMap === "desert") {
+      P.set(-18.5, 4.2, 16.5);
+      yaw = -0.68;
     } else {
       P.set(0, 0, 0);
       yaw = 0;
@@ -2041,7 +2054,9 @@ export function createGameEngine({
         ? "Bến Cảng Mưa"
         : target === "biolab"
           ? "Phòng Thí Nghiệm"
-          : "Khu Quân Sự Cũ";
+          : target === "desert"
+            ? "Khu Sa Mạc"
+            : "Khu Quân Sự Cũ";
     const tracker = createLoadingTracker((st) => {
       sceneMgr.emitLoading({
         visible: true,
@@ -2057,15 +2072,29 @@ export function createGameEngine({
     await yieldToUI();
 
     try {
-      const mapStage = tracker.subProgress(4, 44, `Đang dựng bản đồ ${mapLabel}...`);
-      await sceneMgr.buildMapAssetsAsync(target, mapStage);
-
-      const modelStage = tracker.subProgress(44, 70, "Đang nạp mô hình vũ khí & nhân vật...");
-      await assetLoader.loadAllSharedModelsAsync(modelStage);
+      let mapFrac = 0;
+      let modelFrac = 0;
+      let audioDone = false;
+      const reportParallelLoad = (detail) => {
+        const pct = Math.min(72, Math.round(4 + mapFrac * 40 + modelFrac * 24 + (audioDone ? 4 : 0)));
+        tracker.report(pct, `Đang tải song song ${mapLabel}, vũ khí & âm thanh...`, detail);
+      };
+      await Promise.all([
+        sceneMgr.buildMapAssetsAsync(target, (frac, detail) => {
+          mapFrac = Math.max(mapFrac, Math.min(1, Number(frac) || 0));
+          reportParallelLoad(detail || `Dựng bản đồ ${mapLabel}`);
+        }),
+        assetLoader.loadAllSharedModelsAsync((frac, detail) => {
+          modelFrac = Math.max(modelFrac, Math.min(1, Number(frac) || 0));
+          reportParallelLoad(detail || "Nạp mô hình vũ khí & nhân vật");
+        }),
+        precomputeAudioBuffersAsync().then(() => {
+          audioDone = true;
+          reportParallelLoad("Bộ đệm âm thanh sẵn sàng");
+        }),
+      ]);
       setLocalCharacter(localCharacterId);
-
-      tracker.report(72, "Đang chuẩn bị bộ đệm âm thanh...", "Tạo sẵn buffer tiếng súng & vang môi trường");
-      await precomputeAudioBuffersAsync();
+      tracker.report(72, "Đã nạp xong dữ liệu chiến trường...", "Chuẩn bị nạp VRAM & biên dịch Shader");
       await yieldToUI();
 
       sceneMgr.activateCachedMap(target);
@@ -2140,11 +2169,14 @@ export function createGameEngine({
         vmCam.updateMatrixWorld(true);
         const mil = sceneMgr.getMilitaryData();
         const bio = sceneMgr.getBiolabData ? sceneMgr.getBiolabData() : null;
+        const des = sceneMgr.getDesertData ? sceneMgr.getDesertData() : null;
         const activeM = sceneMgr.getActiveMapId();
         if (activeM === "military" && mil && mil.updateAtmosphere) {
           mil.updateAtmosphere(sceneMgr.getGt(), cam.position, sceneMgr.getActiveQuality().preset);
         } else if (activeM === "biolab" && bio && bio.updateAtmosphere) {
           bio.updateAtmosphere(sceneMgr.getGt(), cam.position, sceneMgr.getActiveQuality().preset);
+        } else if (activeM === "desert" && des && des.updateAtmosphere) {
+          des.updateAtmosphere(sceneMgr.getGt(), cam.position, sceneMgr.getActiveQuality().preset);
         }
         sceneMgr.markShadowDirty();
       },

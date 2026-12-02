@@ -188,6 +188,7 @@ export function computeIffUniformValues({
   const allowClothRecolor = !isShowcase && Boolean(charMeta && charMeta.clothRecolor);
   const isHarbor = mapId === "harbor";
   const isBiolab = mapId === "biolab";
+  const isDesert = mapId === "desert";
   const isDarkMap = isHarbor || isBiolab;
   const [sr, sg, sb] = colorPreset.rimRgbSrgb;
   const [cr, cg, cb] = clothPreset.clothRgbSrgb;
@@ -198,10 +199,10 @@ export function computeIffUniformValues({
   const rgb = [toMapLinear(sr), toMapLinear(sg), toMapLinear(sb)];
   const clothRgb = [toMapLinear(cr), toMapLinear(cg), toMapLinear(cb)];
 
-  const mapGain = isHarbor ? 0.88 : isBiolab ? 0.94 : 1.08;
+  const mapGain = isHarbor ? 0.88 : isBiolab ? 0.94 : isDesert ? 1.12 : 1.08;
   const intensity = isAlly || isShowcase ? 0 : rimPreset.intensity;
-  const heroFillLift = isShowcase ? 0.06 : isHarbor ? 0.145 : isBiolab ? 0.132 : 0.105;
-  const fogAtten = isShowcase ? 0.10 : isHarbor ? 0.46 : isBiolab ? 0.40 : 0.42;
+  const heroFillLift = isShowcase ? 0.06 : isHarbor ? 0.145 : isBiolab ? 0.132 : isDesert ? 0.095 : 0.105;
+  const fogAtten = isShowcase ? 0.10 : isHarbor ? 0.46 : isBiolab ? 0.40 : isDesert ? 0.36 : 0.42;
   const coolRimStrength = isShowcase
     ? 0.34
     : isAlly

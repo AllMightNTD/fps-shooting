@@ -17,6 +17,27 @@ from .biolab_spec import (
     export_biolab_shared_json,
 )
 from .biolab_textures import BiolabTextures, build_biolab_textures
+from .desert_assets import (
+    build_desert_ammo_crate_nodes,
+    build_desert_catwalk_stair_nodes,
+    build_desert_cliff_buttress_nodes,
+    build_desert_jeep_nodes,
+    build_desert_jersey_barrier_nodes,
+    build_desert_radar_nodes,
+    build_desert_rock_cluster_nodes,
+    build_desert_sandbag_nodes,
+    build_desert_suspension_bridge_nodes,
+    build_desert_watchtower_nodes,
+)
+from .desert_spec import (
+    DESERT_BOUNDS,
+    build_desert_colliders,
+    build_desert_heightfield,
+    build_desert_layout,
+    export_desert_shared_json,
+    sample_desert_height,
+)
+from .desert_textures import DesertTextures, build_desert_textures, write_desert_surface_pngs
 from .layout_spec import (
     MILITARY_BOUNDS,
     build_military_colliders,
@@ -41,6 +62,8 @@ from .wrecked_truck import build_wrecked_truck_nodes
 __all__ = [
     "BIOLAB_BOUNDS",
     "BiolabTextures",
+    "DESERT_BOUNDS",
+    "DesertTextures",
     "MILITARY_BOUNDS",
     "MilitaryMapTextures",
     "build_barbed_wire_nodes",
@@ -56,6 +79,20 @@ __all__ = [
     "build_biolab_textures",
     "build_concrete_wall_nodes",
     "build_container_nodes",
+    "build_desert_ammo_crate_nodes",
+    "build_desert_catwalk_stair_nodes",
+    "build_desert_cliff_buttress_nodes",
+    "build_desert_colliders",
+    "build_desert_heightfield",
+    "build_desert_jeep_nodes",
+    "build_desert_jersey_barrier_nodes",
+    "build_desert_layout",
+    "build_desert_radar_nodes",
+    "build_desert_rock_cluster_nodes",
+    "build_desert_sandbag_nodes",
+    "build_desert_suspension_bridge_nodes",
+    "build_desert_textures",
+    "build_desert_watchtower_nodes",
     "build_fence_nodes",
     "build_military_colliders",
     "build_military_layout",
@@ -69,5 +106,8 @@ __all__ = [
     "build_wood_pallet_nodes",
     "build_wrecked_truck_nodes",
     "export_biolab_shared_json",
+    "export_desert_shared_json",
     "export_military_shared_json",
+    "sample_desert_height",
+    "write_desert_surface_pngs",
 ]
