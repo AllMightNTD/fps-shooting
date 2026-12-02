@@ -61,6 +61,12 @@ from .props import (
     build_wood_pallet_nodes,
 )
 from .textures import MilitaryMapTextures, build_military_textures
+from .unified_builder import (
+    UnifiedBvhInstance,
+    UnifiedInstancedBatch,
+    assemble_unified_map_glb,
+    write_maps_manifest,
+)
 from .warehouse import build_warehouse_nodes
 from .watchtower import build_watchtower_nodes
 from .wrecked_truck import build_wrecked_truck_nodes
@@ -73,6 +79,9 @@ __all__ = [
     "HARBOR_BOUNDS",
     "MILITARY_BOUNDS",
     "MilitaryMapTextures",
+    "UnifiedBvhInstance",
+    "UnifiedInstancedBatch",
+    "assemble_unified_map_glb",
     "build_barbed_wire_nodes",
     "build_bio_blast_door_nodes",
     "build_bio_core_nodes",
@@ -120,4 +129,5 @@ __all__ = [
     "export_military_shared_json",
     "sample_desert_height",
     "write_desert_surface_pngs",
+    "write_maps_manifest",
 ]
