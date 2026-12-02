@@ -204,25 +204,54 @@ export function buildTriangleBVH(positions, indices, maxLeafTris = 12) {
  */
 export function hydrateBakedTriangleBVH(positions, indices, triOrder, nodeBounds, nodeMeta) {
   if (!positions || !triOrder || !nodeBounds || !nodeMeta) return null;
-  const nodeCount = Math.floor(nodeMeta.length / 4);
-  if (nodeCount <= 0 || nodeBounds.length < nodeCount * 6 || triOrder.length === 0) return null;
+  if (positions.length < 9 || positions.length % 3 !== 0) return null;
+  if (indices && (indices.length < 3 || indices.length % 3 !== 0)) return null;
+  if (nodeMeta.length === 0 || nodeMeta.length % 4 !== 0) return null;
 
+  const nodeCount = nodeMeta.length / 4;
+  if (nodeBounds.length < nodeCount * 6 || triOrder.length === 0) return null;
+
+  const triCount = indices ? indices.length / 3 : Math.floor(positions.length / 9);
   const nodes = new Array(nodeCount);
   for (let i = 0; i < nodeCount; i++) {
     const b = i * 6;
     const m = i * 4;
-    nodes[i] = {
-      minX: nodeBounds[b],
-      minY: nodeBounds[b + 1],
-      minZ: nodeBounds[b + 2],
-      maxX: nodeBounds[b + 3],
-      maxY: nodeBounds[b + 4],
-      maxZ: nodeBounds[b + 5],
-      left: nodeMeta[m],
-      right: nodeMeta[m + 1],
-      start: nodeMeta[m + 2],
-      count: nodeMeta[m + 3],
-    };
+    const minX = nodeBounds[b];
+    const minY = nodeBounds[b + 1];
+    const minZ = nodeBounds[b + 2];
+    const maxX = nodeBounds[b + 3];
+    const maxY = nodeBounds[b + 4];
+    const maxZ = nodeBounds[b + 5];
+    if (
+      !Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(minZ) ||
+      !Number.isFinite(maxX) || !Number.isFinite(maxY) || !Number.isFinite(maxZ) ||
+      minX > maxX || minY > maxY || minZ > maxZ
+    ) {
+      return null;
+    }
+
+    const left = nodeMeta[m];
+    const right = nodeMeta[m + 1];
+    const start = nodeMeta[m + 2];
+    const count = nodeMeta[m + 3];
+    if (start < 0 || count < 0) return null;
+
+    if (count > 0) {
+      if (start + count > triOrder.length) return null;
+      for (let k = start; k < start + count; k++) {
+        const t = triOrder[k];
+        if (t < 0 || t >= triCount) return null;
+      }
+    } else {
+      if (
+        left < -1 || left >= nodeCount || right < -1 || right >= nodeCount ||
+        left === i || right === i || left === 0 || right === 0
+      ) {
+        return null;
+      }
+    }
+
+    nodes[i] = { minX, minY, minZ, maxX, maxY, maxZ, left, right, start, count };
   }
   return { positions, indices: indices || null, triOrder, nodes };
 }

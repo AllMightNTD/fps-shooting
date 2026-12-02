@@ -133,7 +133,114 @@ function extractTexturesFromCarrierRoot(THREE, texRoot) {
   return texturesMap;
 }
 
-function applyStylesAndExtras(THREE, obj, extras, batchStyles) {
+function hydrateSinglePbrMaterial(THREE, srcMat, hydratedMats, replacedSourceMats) {
+  if (!srcMat) return srcMat;
+  if (hydratedMats.has(srcMat)) return hydratedMats.get(srcMat);
+
+  const phys = srcMat.userData?.pbrPhysical;
+  if (!phys) {
+    hydratedMats.set(srcMat, srcMat);
+    return srcMat;
+  }
+
+  if (phys.unlit) {
+    const hasEmissive = srcMat.emissive && typeof srcMat.emissive.getHex === "function" && srcMat.emissive.getHex() !== 0;
+    const col = hasEmissive ? srcMat.emissive : srcMat.color;
+    const basic = new THREE.MeshBasicMaterial({
+      name: srcMat.name || "",
+      color: col?.clone ? col.clone() : (col ?? 0xffffff),
+      map: srcMat.map || null,
+      transparent: Boolean(srcMat.transparent),
+      opacity: srcMat.opacity ?? 1,
+      alphaTest: srcMat.alphaTest ?? 0,
+      side: srcMat.side ?? THREE.FrontSide,
+      depthWrite: srcMat.depthWrite ?? true,
+      blending: srcMat.blending ?? THREE.NormalBlending,
+      polygonOffset: Boolean(srcMat.polygonOffset),
+      polygonOffsetFactor: srcMat.polygonOffsetFactor ?? 0,
+      polygonOffsetUnits: srcMat.polygonOffsetUnits ?? 0,
+      vertexColors: Boolean(srcMat.vertexColors),
+      fog: srcMat.fog !== undefined ? srcMat.fog : true,
+      toneMapped: srcMat.toneMapped !== undefined ? srcMat.toneMapped : true,
+    });
+    basic.userData = { ...(srcMat.userData || {}) };
+    hydratedMats.set(srcMat, basic);
+    replacedSourceMats.add(srcMat);
+    return basic;
+  }
+
+  const needsPhysical =
+    (phys.clearcoat > 0 || phys.transmission > 0 || phys.sheenColor !== undefined) &&
+    typeof THREE.MeshPhysicalMaterial === "function" &&
+    !(srcMat instanceof THREE.MeshPhysicalMaterial);
+  if (needsPhysical) {
+    const physMat = new THREE.MeshPhysicalMaterial({
+      name: srcMat.name || "",
+      color: srcMat.color?.clone ? srcMat.color.clone() : (srcMat.color ?? 0xffffff),
+      map: srcMat.map || null,
+      aoMap: srcMat.aoMap || null,
+      aoMapIntensity: srcMat.aoMapIntensity ?? 1,
+      metalness: srcMat.metalness ?? 0,
+      roughness: srcMat.roughness ?? 1,
+      roughnessMap: srcMat.roughnessMap || null,
+      metalnessMap: srcMat.metalnessMap || null,
+      normalMap: srcMat.normalMap || null,
+      normalScale: srcMat.normalScale?.clone ? srcMat.normalScale.clone() : srcMat.normalScale,
+      emissive: srcMat.emissive?.clone ? srcMat.emissive.clone() : srcMat.emissive,
+      emissiveMap: srcMat.emissiveMap || null,
+      emissiveIntensity: typeof phys.emissiveIntensity === "number" ? phys.emissiveIntensity : (srcMat.emissiveIntensity ?? 1),
+      envMap: srcMat.envMap || null,
+      envMapIntensity: srcMat.envMapIntensity ?? 1,
+      transparent: Boolean(srcMat.transparent),
+      opacity: srcMat.opacity ?? 1,
+      alphaTest: srcMat.alphaTest ?? 0,
+      side: srcMat.side ?? THREE.FrontSide,
+      depthWrite: srcMat.depthWrite ?? true,
+      blending: srcMat.blending ?? THREE.NormalBlending,
+      polygonOffset: Boolean(srcMat.polygonOffset),
+      polygonOffsetFactor: srcMat.polygonOffsetFactor ?? 0,
+      polygonOffsetUnits: srcMat.polygonOffsetUnits ?? 0,
+      vertexColors: Boolean(srcMat.vertexColors),
+      fog: srcMat.fog !== undefined ? srcMat.fog : true,
+      toneMapped: srcMat.toneMapped !== undefined ? srcMat.toneMapped : true,
+      clearcoat: phys.clearcoat ?? 0,
+      clearcoatRoughness: phys.clearcoatRoughness ?? 0,
+      transmission: phys.transmission ?? 0,
+      ior: phys.ior ?? 1.5,
+    });
+    if (phys.sheenColor !== undefined && THREE.Color) {
+      physMat.sheen = new THREE.Color(phys.sheenColor);
+    }
+    physMat.userData = { ...(srcMat.userData || {}) };
+    hydratedMats.set(srcMat, physMat);
+    replacedSourceMats.add(srcMat);
+    return physMat;
+  }
+
+  if (typeof phys.emissiveIntensity === "number") srcMat.emissiveIntensity = phys.emissiveIntensity;
+  if (typeof phys.clearcoat === "number") srcMat.clearcoat = phys.clearcoat;
+  if (typeof phys.clearcoatRoughness === "number") srcMat.clearcoatRoughness = phys.clearcoatRoughness;
+  if (typeof phys.transmission === "number") srcMat.transmission = phys.transmission;
+  if (typeof phys.ior === "number") srcMat.ior = phys.ior;
+  if (phys.sheenColor !== undefined && THREE.Color) srcMat.sheen = new THREE.Color(phys.sheenColor);
+  srcMat.needsUpdate = true;
+  hydratedMats.set(srcMat, srcMat);
+  return srcMat;
+}
+
+function hydrateRootPbrMaterials(THREE, root, hydratedMats, replacedSourceMats) {
+  if (!root) return;
+  root.traverse((o) => {
+    if (!o.material) return;
+    if (Array.isArray(o.material)) {
+      o.material = o.material.map((m) => hydrateSinglePbrMaterial(THREE, m, hydratedMats, replacedSourceMats));
+    } else {
+      o.material = hydrateSinglePbrMaterial(THREE, o.material, hydratedMats, replacedSourceMats);
+    }
+  });
+}
+
+function applyStylesAndExtras(THREE, obj, extras, styleSets) {
   const name = obj.name || "";
   if (extras) {
     if (extras.castShadow !== undefined) obj.castShadow = Boolean(extras.castShadow);
@@ -145,22 +252,27 @@ function applyStylesAndExtras(THREE, obj, extras, batchStyles) {
   }
 
   const mats = obj.material ? (Array.isArray(obj.material) ? obj.material : [obj.material]) : [];
-  const depthWriteFalseSet = new Set(batchStyles?.depthWriteFalse || []);
-  const polyOffsetSet = new Set(batchStyles?.polygonOffset || []);
+  const hasPolyOffsetExtra = extras?.polygonOffset !== undefined && extras.polygonOffset !== false;
 
   for (const mat of mats) {
     if (!mat) continue;
-    if (extras?.depthWrite === false || depthWriteFalseSet.has(name)) {
+    let dirty = false;
+    if (extras?.depthWrite === false || styleSets.depthWriteFalse.has(name)) {
       mat.depthWrite = false;
+      dirty = true;
     }
-    if (extras?.blending === "additive" && THREE.AdditiveBlending !== undefined) {
+    if ((extras?.blending === "additive" || styleSets.additive.has(name)) && THREE.AdditiveBlending !== undefined) {
       mat.blending = THREE.AdditiveBlending;
+      dirty = true;
     }
-    if (polyOffsetSet.has(name)) {
+    if (hasPolyOffsetExtra || styleSets.polygonOffset.has(name)) {
+      const factor = typeof extras?.polygonOffset === "number" ? extras.polygonOffset : -2;
       mat.polygonOffset = true;
-      mat.polygonOffsetFactor = -2;
-      mat.polygonOffsetUnits = -2;
+      mat.polygonOffsetFactor = factor;
+      mat.polygonOffsetUnits = typeof extras?.polygonOffsetUnits === "number" ? extras.polygonOffsetUnits : factor;
+      dirty = true;
     }
+    if (dirty) mat.needsUpdate = true;
     if (obj.castShadow && mat.alphaTest > 0 && !obj.customDepthMaterial && THREE.MeshDepthMaterial) {
       obj.customDepthMaterial = new THREE.MeshDepthMaterial({
         depthPacking: THREE.RGBADepthPacking,
@@ -224,6 +336,11 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
     const texRoot = gltfRoot.getObjectByName("TexturesRoot");
 
     const texturesMap = extractTexturesFromCarrierRoot(THREE, texRoot);
+    const hydratedMats = new Map();
+    const replacedSourceMats = new Set();
+    hydrateRootPbrMaterials(THREE, staticRoot, hydratedMats, replacedSourceMats);
+    hydrateRootPbrMaterials(THREE, protoRoot, hydratedMats, replacedSourceMats);
+
     const protoByName = new Map();
     const registerProtos = (root) => {
       if (!root) return;
@@ -268,6 +385,13 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
       if (grp.frustumCulled !== undefined) inst.frustumCulled = Boolean(grp.frustumCulled);
       if (grp.renderOrder !== undefined) inst.renderOrder = grp.renderOrder;
       if (grp.qualityRole) inst.userData.qualityRole = grp.qualityRole;
+      const protoExtras = {
+        ...(gltfExtrasByName.get(protoMesh.name) || {}),
+        ...(protoMesh.userData || {}),
+      };
+      if (Object.keys(protoExtras).length > 0) {
+        inst.userData = { ...protoExtras, ...inst.userData };
+      }
       inst.instanceMatrix.array.set(mats.subarray(0, grp.count * 16));
       inst.instanceMatrix.needsUpdate = true;
 
@@ -290,13 +414,18 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
 
     // Apply extras, batchStyles, customDepthMaterial & freeze static matrices
     const batchStyles = meta.batchStyles || {};
+    const styleSets = {
+      additive: new Set(batchStyles.additive || []),
+      depthWriteFalse: new Set(batchStyles.depthWriteFalse || []),
+      polygonOffset: new Set(batchStyles.polygonOffset || []),
+    };
     group.traverse((obj) => {
       if (obj === group) return;
-      const mergedExtras = {
-        ...(gltfExtrasByName.get(obj.name) || {}),
-        ...(obj.userData || {}),
-      };
-      applyStylesAndExtras(THREE, obj, mergedExtras, batchStyles);
+      const nodeExtras = gltfExtrasByName.get(obj.name);
+      if (nodeExtras) {
+        obj.userData = { ...nodeExtras, ...(obj.userData || {}) };
+      }
+      applyStylesAndExtras(THREE, obj, obj.userData, styleSets);
       if (!obj.name || !obj.name.startsWith("biolab_steam_")) {
         obj.matrixAutoUpdate = false;
         obj.updateMatrix();
@@ -359,19 +488,23 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
         ms.forEach((m) => usedMats.add(m));
       }
     });
-    if (texRoot) {
-      texRoot.traverse((o) => {
+    const disposeUnusedRoot = (root) => {
+      if (!root) return;
+      root.traverse((o) => {
         if (o.geometry && !usedGeos.has(o.geometry)) o.geometry.dispose?.();
-        if (o.material && !usedMats.has(o.material)) o.material.dispose?.();
+        if (o.material) {
+          const ms = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of ms) {
+            if (m && !usedMats.has(m)) m.dispose?.();
+          }
+        }
       });
-      gltfRoot.remove(texRoot);
-    }
-    if (protoRoot) {
-      protoRoot.traverse((o) => {
-        if (o.geometry && !usedGeos.has(o.geometry)) o.geometry.dispose?.();
-        if (o.material && !usedMats.has(o.material)) o.material.dispose?.();
-      });
-      gltfRoot.remove(protoRoot);
+      gltfRoot.remove(root);
+    };
+    disposeUnusedRoot(texRoot);
+    disposeUnusedRoot(protoRoot);
+    for (const oldMat of replacedSourceMats) {
+      if (!usedMats.has(oldMat)) oldMat.dispose?.();
     }
 
     const managedTextures = new Set(collectSceneTextures(group));
@@ -404,17 +537,19 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
     }
 
     emit(1.0, `Hoàn tất nạp bản đồ ${mapId}`);
-    return {
-      mapId,
-      group,
-      collision,
-      colliders: collidersRes,
-      spawns: collidersRes.spawns || meta.spawns || { A: [], B: [] },
-      meta,
-      extraTextures: Array.from(managedTextures),
-      source: glbRes.source,
-      ...hooks,
-    };
+    return Object.defineProperties(
+      {
+        mapId,
+        group,
+        collision,
+        colliders: collidersRes,
+        spawns: collidersRes.spawns || meta.spawns || { A: [], B: [] },
+        meta,
+        extraTextures: Array.from(managedTextures),
+        source: glbRes.source,
+      },
+      Object.getOwnPropertyDescriptors(hooks),
+    );
   }
 
   return { loadMapScene };

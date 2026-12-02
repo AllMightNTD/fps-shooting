@@ -14,6 +14,7 @@ import {
   sliceBufferViewTypedArray,
   createUnifiedMapLoader,
 } from "../../public/js/unified_map_loader.js";
+import { QUALITY_PRESETS } from "../../public/js/graphics_quality.js";
 import {
   sampleHarborPuddle,
   sampleMilitaryPuddle,
@@ -21,6 +22,7 @@ import {
   sampleBiolabPuddle,
   sampleDesertSurface,
   createCanvasTexture,
+  resolveQualityPreset,
   hydrateMapRuntimeHooks,
 } from "../../public/js/map_runtime_hooks.js";
 
@@ -356,12 +358,21 @@ function createMockThree() {
   }
   class Material {
     constructor(opts = {}) {
+      this.name = opts.name ?? "";
       this.color = new Color(opts.color ?? 0xffffff);
+      this.emissive = new Color(opts.emissive ?? 0x000000);
+      this.emissiveMap = opts.emissiveMap ?? null;
+      this.emissiveIntensity = opts.emissiveIntensity ?? 1;
       this.roughness = opts.roughness ?? 0.5;
       this.metalness = opts.metalness ?? 0.0;
       this.map = opts.map ?? null;
+      this.aoMap = opts.aoMap ?? null;
+      this.aoMapIntensity = opts.aoMapIntensity ?? 1;
       this.normalMap = opts.normalMap ?? null;
+      this.normalScale = opts.normalScale ?? new Vector2(1, 1);
       this.roughnessMap = opts.roughnessMap ?? null;
+      this.metalnessMap = opts.metalnessMap ?? null;
+      this.envMap = opts.envMap ?? null;
       this.alphaTest = opts.alphaTest ?? 0;
       this.transparent = opts.transparent ?? false;
       this.opacity = opts.opacity ?? 1;
@@ -369,10 +380,19 @@ function createMockThree() {
       this.blending = opts.blending ?? 1;
       this.side = opts.side ?? 0;
       this.fog = opts.fog ?? true;
+      this.toneMapped = opts.toneMapped ?? true;
+      this.polygonOffset = opts.polygonOffset ?? false;
+      this.polygonOffsetFactor = opts.polygonOffsetFactor ?? 0;
+      this.polygonOffsetUnits = opts.polygonOffsetUnits ?? 0;
       this.vertexColors = opts.vertexColors ?? false;
       this.envMapIntensity = opts.envMapIntensity ?? 1;
+      this.clearcoat = opts.clearcoat ?? 0;
+      this.clearcoatRoughness = opts.clearcoatRoughness ?? 0;
+      this.transmission = opts.transmission ?? 0;
+      this.ior = opts.ior ?? 1.5;
+      this.sheen = opts.sheen ?? null;
       this.uniforms = opts.uniforms ?? {};
-      this.userData = {};
+      this.userData = opts.userData ? { ...opts.userData } : {};
       this.disposed = false;
     }
     clone() {
@@ -385,6 +405,7 @@ function createMockThree() {
     }
   }
   class MeshStandardMaterial extends Material {}
+  class MeshPhysicalMaterial extends MeshStandardMaterial {}
   class MeshBasicMaterial extends Material {}
   class MeshDepthMaterial extends Material {}
   class ShaderMaterial extends Material {
@@ -593,6 +614,7 @@ function createMockThree() {
     DataTexture,
     Material,
     MeshStandardMaterial,
+    MeshPhysicalMaterial,
     MeshBasicMaterial,
     MeshDepthMaterial,
     ShaderMaterial,
@@ -788,6 +810,32 @@ test("hydrateBakedTriangleBVH matches JS buildTriangleBVH raycast results on rea
   assert.equal(hydrateBakedTriangleBVH(null, null, null, null, null), null);
 });
 
+test("hydrateBakedTriangleBVH rejects malformed buffers cleanly without breaking valid BVHs", () => {
+  const validPos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const validTriOrder = new Uint32Array([0]);
+  const validBounds = new Float32Array([0, 0, 0, 1, 1, 0]);
+  const validMeta = new Int32Array([-1, -1, 0, 1]);
+  assert.ok(hydrateBakedTriangleBVH(validPos, null, validTriOrder, validBounds, validMeta));
+
+  // positions < 9 or not divisible by 3
+  assert.equal(hydrateBakedTriangleBVH(new Float32Array([0, 0, 0]), null, validTriOrder, validBounds, validMeta), null);
+  assert.equal(hydrateBakedTriangleBVH(new Float32Array(10), null, validTriOrder, validBounds, validMeta), null);
+  // nodeMeta length not multiple of 4
+  assert.equal(hydrateBakedTriangleBVH(validPos, null, validTriOrder, validBounds, new Int32Array([-1, -1, 0])), null);
+  // inverted or NaN bounds
+  assert.equal(hydrateBakedTriangleBVH(validPos, null, validTriOrder, new Float32Array([2, 0, 0, 1, 1, 0]), validMeta), null);
+  assert.equal(hydrateBakedTriangleBVH(validPos, null, validTriOrder, new Float32Array([NaN, 0, 0, 1, 1, 0]), validMeta), null);
+  // negative or out-of-range leaf tri range
+  assert.equal(hydrateBakedTriangleBVH(validPos, null, validTriOrder, validBounds, new Int32Array([-1, -1, -1, 1])), null);
+  assert.equal(hydrateBakedTriangleBVH(validPos, null, validTriOrder, validBounds, new Int32Array([-1, -1, 0, 2])), null);
+  assert.equal(hydrateBakedTriangleBVH(validPos, null, validTriOrder, validBounds, new Int32Array([-1, -1, 0, -1])), null);
+  // out-of-range triOrder index
+  assert.equal(hydrateBakedTriangleBVH(validPos, null, new Uint32Array([5]), validBounds, validMeta), null);
+  // out-of-bounds child or self-loop on internal node
+  assert.equal(hydrateBakedTriangleBVH(validPos, null, validTriOrder, validBounds, new Int32Array([0, -1, 0, 0])), null);
+  assert.equal(hydrateBakedTriangleBVH(validPos, null, validTriOrder, validBounds, new Int32Array([99, -1, 0, 0])), null);
+});
+
 test("sample* surface functions and createCanvasTexture return valid values", () => {
   const hp = sampleHarborPuddle(0, 0);
   assert.ok(typeof hp === "number" && hp >= 0 && hp <= 1);
@@ -804,6 +852,13 @@ test("sample* surface functions and createCanvasTexture return valid values", ()
   const THREE = createMockThree();
   const tex = createCanvasTexture(THREE, 16, 16, () => {}, 2, 4);
   assert.ok(tex === null || tex instanceof THREE.Texture);
+
+  assert.equal(resolveQualityPreset("low"), QUALITY_PRESETS.low);
+  assert.equal(resolveQualityPreset("medium"), QUALITY_PRESETS.medium);
+  assert.equal(resolveQualityPreset("high"), QUALITY_PRESETS.high);
+  assert.equal(resolveQualityPreset("unknown", QUALITY_PRESETS.medium), QUALITY_PRESETS.medium);
+  assert.equal(resolveQualityPreset(QUALITY_PRESETS.low), QUALITY_PRESETS.low);
+  assert.equal(resolveQualityPreset(null, QUALITY_PRESETS.high), QUALITY_PRESETS.high);
 });
 
 test("createUnifiedMapLoader & hydrateMapRuntimeHooks hydrate all 4 maps with shader-invariant quality switching", async () => {
@@ -816,98 +871,81 @@ test("createUnifiedMapLoader & hydrateMapRuntimeHooks hydrate all 4 maps with sh
     const colliderPath = path.join(ROOT, "shared", "maps", `${mapId}_colliders.json`);
     const collidersJson = JSON.parse(fs.readFileSync(colliderPath, "utf8"));
 
-    // Build mock parsed GLTF scene matching StaticRoot / PrototypesRoot / TexturesRoot + meta
+    // Build mock parsed GLTF scene directly from real GLB json.nodes / json.materials / binBytes
     THREE.GLTFLoader = class MockGLTFLoader {
-      parse(_buffer, _path, onLoad) {
-        const gltfRoot = new THREE.Group();
-        const staticRoot = new THREE.Group();
-        staticRoot.name = "StaticRoot";
-        const protoRoot = new THREE.Group();
-        protoRoot.name = "PrototypesRoot";
-        const texRoot = new THREE.Group();
-        texRoot.name = "TexturesRoot";
+      parse(buffer, _path, onLoad) {
+        const parsed = parseGlbRaw(buffer);
+        const parsedJson = parsed.json;
+        const parsedBin = parsed.binBytes;
 
-        for (const n of json.nodes || []) {
-          if (n.name && n.name.startsWith("tex_")) {
-            const carrierMat = new THREE.MeshStandardMaterial();
-            carrierMat.map = new THREE.Texture({ width: 4, height: 4 });
-            const carrier = new THREE.Mesh(new THREE.BufferGeometry(), carrierMat);
-            carrier.name = n.name;
-            texRoot.add(carrier);
+        const textures = (parsedJson.textures || []).map((texDef) => {
+          const t = new THREE.Texture({ width: 4, height: 4 });
+          t.name = texDef.name || "";
+          return t;
+        });
+
+        const materials = (parsedJson.materials || []).map((matDef) => {
+          const pbr = matDef.pbrMetallicRoughness || {};
+          const f = pbr.baseColorFactor || [1, 1, 1, 1];
+          const mat = new THREE.MeshStandardMaterial({
+            name: matDef.name || "",
+            metalness: pbr.metallicFactor ?? 1,
+            roughness: pbr.roughnessFactor ?? 1,
+            opacity: f[3] ?? 1,
+            transparent: matDef.alphaMode === "BLEND",
+            alphaTest: matDef.alphaMode === "MASK" ? (matDef.alphaCutoff ?? 0.5) : 0,
+            side: matDef.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+          });
+          mat.color.setRGB(f[0], f[1], f[2]);
+          if (pbr.baseColorTexture) mat.map = textures[pbr.baseColorTexture.index] || null;
+          if (pbr.metallicRoughnessTexture) {
+            mat.roughnessMap = textures[pbr.metallicRoughnessTexture.index] || null;
+            mat.metalnessMap = mat.roughnessMap;
           }
-        }
-
-        const { binBytes } = parseGlbRaw(glbBuf);
-        for (const bp of Object.values(meta.bvhPrototypes || {})) {
-          const geom = new THREE.BufferGeometry();
-          const nIdx = findNodeIndexByName(json, bp.nodeName);
-          const prim = nIdx >= 0 ? json.meshes[json.nodes[nIdx].mesh]?.primitives?.[0] : null;
-          if (prim) {
-            geom.setAttribute("position", new THREE.BufferAttribute(readAccessorTypedArray(json, binBytes, prim.attributes.POSITION), 3));
-            if (prim.indices !== undefined) {
-              geom.setIndex(new THREE.BufferAttribute(readAccessorTypedArray(json, binBytes, prim.indices), 1));
-            }
-          } else {
-            geom.setAttribute(
-              "position",
-              new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3)
-            );
-            geom.setIndex([0, 1, 2]);
+          if (matDef.normalTexture) mat.normalMap = textures[matDef.normalTexture.index] || null;
+          if (matDef.emissiveFactor) {
+            mat.emissive.setRGB(matDef.emissiveFactor[0], matDef.emissiveFactor[1], matDef.emissiveFactor[2]);
           }
-          const pMesh = new THREE.Mesh(geom, new THREE.MeshStandardMaterial());
-          pMesh.name = bp.nodeName;
-          protoRoot.add(pMesh);
-        }
+          if (matDef.emissiveTexture) mat.emissiveMap = textures[matDef.emissiveTexture.index] || null;
+          if (matDef.extras) mat.userData = JSON.parse(JSON.stringify(matDef.extras));
+          return mat;
+        });
 
-        const instGroups = Array.isArray(meta.instancedGroups)
-          ? meta.instancedGroups
-          : Object.entries(meta.instancedGroups || {}).map(([name, grp]) => ({ name, ...grp }));
-        for (const grp of instGroups) {
-          const pName = grp.protoNodeName || grp.nodeName || grp.name;
-          if (!protoRoot.getObjectByName(pName)) {
+        const buildNode = (nodeIdx) => {
+          const nodeDef = parsedJson.nodes[nodeIdx];
+          let obj;
+          if (nodeDef.mesh !== undefined) {
+            const prim = parsedJson.meshes[nodeDef.mesh].primitives[0];
             const geom = new THREE.BufferGeometry();
-            geom.setAttribute(
-              "position",
-              new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3)
-            );
-            geom.setIndex([0, 1, 2]);
-            const mat = new THREE.MeshStandardMaterial();
-            if (pName === "Watchtower_CamoNet" || pName === "Desert_CamoNet") {
-              mat.alphaTest = 0.4;
+            if (prim.attributes.POSITION !== undefined) {
+              geom.setAttribute("position", new THREE.BufferAttribute(readAccessorTypedArray(parsedJson, parsedBin, prim.attributes.POSITION), 3));
             }
-            const pMesh = new THREE.Mesh(geom, mat);
-            pMesh.name = pName;
-            protoRoot.add(pMesh);
+            if (prim.attributes.COLOR_0 !== undefined) {
+              geom.setAttribute("color", new THREE.BufferAttribute(readAccessorTypedArray(parsedJson, parsedBin, prim.attributes.COLOR_0), 3));
+            }
+            if (prim.indices !== undefined) {
+              geom.setIndex(new THREE.BufferAttribute(readAccessorTypedArray(parsedJson, parsedBin, prim.indices), 1));
+            }
+            const mat = prim.material !== undefined ? materials[prim.material] : new THREE.MeshStandardMaterial();
+            obj = new THREE.Mesh(geom, mat);
+          } else {
+            obj = new THREE.Group();
           }
+          obj.name = nodeDef.name || "";
+          if (nodeDef.translation) obj.position.set(nodeDef.translation[0], nodeDef.translation[1], nodeDef.translation[2]);
+          if (nodeDef.scale) obj.scale.set(nodeDef.scale[0], nodeDef.scale[1], nodeDef.scale[2]);
+          if (nodeDef.extras) obj.userData = JSON.parse(JSON.stringify(nodeDef.extras));
+          for (const cIdx of nodeDef.children || []) {
+            obj.add(buildNode(cIdx));
+          }
+          return obj;
+        };
+
+        const gltfRoot = new THREE.Group();
+        for (const rootIdx of parsedJson.scenes?.[0]?.nodes || []) {
+          gltfRoot.add(buildNode(rootIdx));
         }
-
-        // Static nodes representative of each map
-        const staticNodeNames = {
-          military: ["military_ground", "military_terrain_outer", "military_sky_dome", "military_god_rays", "military_valley_mist", "military_warehouse_0"],
-          biolab: ["biolab_ground", "biolab_concrete_structure", "biolab_catwalk_grates", "biolab_flicker_lamp_0", "biolab_flicker_halo_0", "biolab_flicker_bounce_0", "biolab_steam_0"],
-          desert: ["desert_canyon_terrain", "desert_outer_mesa_skirt", "desert_adobe_village", "desert_steel_catwalk_grates", "desert_camo_canopies"],
-          harbor: ["harbor_ground", "harbor_containers_p0", "harbor_perimeter_walls"],
-        }[mapId];
-
-        for (const sName of staticNodeNames) {
-          const mat = new THREE.MeshStandardMaterial();
-          if (sName.includes("grate") || sName.includes("camo")) mat.alphaTest = 0.42;
-          const geom = new THREE.BufferGeometry();
-          geom.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, 0, 2, 0, 0, 0, 0, 2]), 3));
-          geom.setAttribute("color", new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), 3));
-          const mesh = new THREE.Mesh(geom, mat);
-          mesh.name = sName;
-          if (sName === "desert_canyon_terrain" || sName === "desert_outer_mesa_skirt") {
-            mesh.userData.isDesertTerrain = true;
-          }
-          if (sName === "desert_adobe_village") {
-            mesh.userData.wallWeathering = true;
-          }
-          staticRoot.add(mesh);
-        }
-
-        gltfRoot.add(staticRoot, protoRoot, texRoot);
-        onLoad({ scene: gltfRoot, parser: { json } });
+        onLoad({ scene: gltfRoot, parser: { json: parsedJson } });
       }
     };
 
@@ -940,7 +978,7 @@ test("createUnifiedMapLoader & hydrateMapRuntimeHooks hydrate all 4 maps with sh
     const mapData = await loader.loadMapScene({
       mapId,
       scene,
-      initialPreset: "high",
+      initialPreset: QUALITY_PRESETS.high,
       onProgress: (p) => progressEvents.push(p),
       yieldFn: async () => {},
     });
@@ -971,9 +1009,10 @@ test("createUnifiedMapLoader & hydrateMapRuntimeHooks hydrate all 4 maps with sh
     });
     assert.equal(foundInstanced, expectedInstanced, `${mapId}: InstancedMesh count mismatch`);
 
-    // Verify alphaTest shadow casters received customDepthMaterial & batchStyles applied
+    // Verify alphaTest shadow casters received customDepthMaterial & batchStyles/pbrPhysical applied
     const depthWriteFalseSet = new Set(meta.batchStyles?.depthWriteFalse || []);
     const polyOffsetSet = new Set(meta.batchStyles?.polygonOffset || []);
+    const additiveSet = new Set(meta.batchStyles?.additive || []);
     mapData.group.traverse((o) => {
       if ((o.isMesh || o.isInstancedMesh) && o.material?.alphaTest > 0 && o.castShadow) {
         assert.ok(o.customDepthMaterial, `${mapId}.${o.name}: missing customDepthMaterial`);
@@ -983,6 +1022,13 @@ test("createUnifiedMapLoader & hydrateMapRuntimeHooks hydrate all 4 maps with sh
       }
       if (polyOffsetSet.has(o.name)) {
         assert.equal(o.material.polygonOffset, true, `${mapId}.${o.name}: expected polygonOffset=true`);
+        assert.equal(o.material.polygonOffsetFactor, -2, `${mapId}.${o.name}: expected polygonOffsetFactor=-2`);
+      }
+      if (additiveSet.has(o.name)) {
+        assert.equal(o.material.blending, THREE.AdditiveBlending, `${mapId}.${o.name}: expected AdditiveBlending`);
+      }
+      if ((o.isMesh || o.isInstancedMesh) && o.material?.userData?.pbrPhysical?.unlit) {
+        assert.ok(o.material instanceof THREE.MeshBasicMaterial, `${mapId}.${o.name}: unlit must convert to MeshBasicMaterial`);
       }
     });
 
@@ -996,7 +1042,7 @@ test("createUnifiedMapLoader & hydrateMapRuntimeHooks hydrate all 4 maps with sh
       assert.ok(hit && hit.dist > 0, `${mapId}: expected raycastShot to hit hydrated BVH instance`);
     }
 
-    // Verify shader invariance on quality preset switching and warmup pass
+    // Verify shader invariance, shadow.mapSize, and string + object presets
     const shadowLights = [];
     mapData.group.traverse((o) => {
       if (o instanceof THREE.DirectionalLight && o.castShadow) {
@@ -1004,28 +1050,138 @@ test("createUnifiedMapLoader & hydrateMapRuntimeHooks hydrate all 4 maps with sh
       }
     });
     assert.equal(shadowLights.length, meta.shadowLightCount ?? 1, `${mapId}: expected shadowLightCount match`);
+    for (const l of shadowLights) {
+      assert.ok(l.shadow.mapSize.x >= 1024, `${mapId}: high preset shadow.mapSize.x >= 1024`);
+    }
 
     mapData.applyQualityPreset("low", new THREE.Vector3(0, 2, 0));
     for (const l of shadowLights) {
-      assert.equal(l.castShadow, true, `${mapId}: low preset must keep castShadow=true`);
+      assert.equal(l.castShadow, true, `${mapId}: low string preset must keep castShadow=true`);
+      assert.equal(l.shadow.mapSize.x, 16, `${mapId}: low string preset must set shadow.mapSize.x=16`);
     }
-    mapData.setWarmupPassActive(true, "high", new THREE.Vector3(0, 2, 0));
+    mapData.applyQualityPreset(QUALITY_PRESETS.low, new THREE.Vector3(0, 2, 0));
+    for (const l of shadowLights) {
+      assert.equal(l.shadow.mapSize.x, 16, `${mapId}: low preset object must set shadow.mapSize.x=16`);
+    }
+
+    mapData.setWarmupPassActive(true, QUALITY_PRESETS.low, new THREE.Vector3(0, 2, 0));
     for (const l of shadowLights) {
       assert.equal(l.castShadow, true, `${mapId}: warmup must keep castShadow=true`);
     }
-    mapData.setWarmupPassActive(false, "high", new THREE.Vector3(0, 2, 0));
+    mapData.setWarmupPassActive(false, "low", new THREE.Vector3(0, 2, 0));
     mapData.applyQualityPreset("high", new THREE.Vector3(0, 2, 0));
+    for (const l of shadowLights) {
+      assert.ok(l.shadow.mapSize.x >= 1024, `${mapId}: high string preset must restore shadow.mapSize.x >= 1024`);
+    }
 
-    // Verify atmosphere / rain / stats hooks run cleanly
+    // Verify atmosphere / rain / stats / map-specific fixes
     mapData.updateAtmosphere(1.5, new THREE.Vector3(0, 2, 0), "high");
     if (mapId === "harbor") {
       assert.equal(typeof mapData.updateRain, "function");
       mapData.updateRain(0.016, 1.5, 0, 0);
+      assert.ok(mapData.lights?.hemi && mapData.lights?.moon && mapData.lights?.warmFill, "harbor: must expose lights");
+      const cs = mapData.group.getObjectByName("harbor_contact_shadows");
+      assert.equal(cs?.material?.polygonOffset, true, "harbor_contact_shadows: expected polygonOffset=true");
+      assert.equal(cs?.material?.polygonOffsetFactor, -2);
+    }
+    if (mapId === "biolab") {
+      const sign = mapData.group.getObjectByName("biolab_signs_biolab");
+      assert.ok(sign?.material instanceof THREE.MeshBasicMaterial, "biolab_signs_biolab must be MeshBasicMaterial");
+      assert.equal(sign?.material?.polygonOffset, true, "biolab_signs_biolab: expected polygonOffset=true");
+      assert.equal(sign?.material?.polygonOffsetFactor, -2);
+      const cyanGlass = mapData.group.getObjectByName("inst_bio_core_bio_core_glass");
+      assert.equal(cyanGlass?.material?.clearcoat, 0.9);
+      assert.equal(cyanGlass?.material?.emissiveIntensity, 0.45);
+      const shafts = mapData.group.getObjectByName("biolab_light_shafts");
+      const bloom = mapData.group.getObjectByName("biolab_red_beacon_bloom");
+      const bounce = mapData.group.getObjectByName("biolab_red_beacon_floor_bounce");
+      mapData.applyQualityPreset("low");
+      assert.equal(shafts?.visible, false, "biolab_light_shafts must hide on low");
+      assert.equal(bloom?.material?.opacity, 0.24);
+      assert.equal(bounce?.material?.opacity, 0.24);
+      mapData.applyQualityPreset("high");
+      assert.equal(shafts?.visible, true, "biolab_light_shafts must show on high");
+      assert.equal(bloom?.material?.opacity, 0.42);
+      assert.equal(bounce?.material?.opacity, 0.42);
+      mapData.applyQualityPreset("low");
+      mapData.setWarmupPassActive(true, "low");
+      assert.equal(shafts?.visible, true, "biolab_light_shafts must show during warmup");
+      mapData.setWarmupPassActive(false, "low");
+      const steam0 = mapData.group.getObjectByName("biolab_steam_0_0");
+      const steam1 = mapData.group.getObjectByName("biolab_steam_1_0");
+      assert.ok(Number.isFinite(steam1?.userData?.steamPhase) && steam1.userData.steamPhase !== steam0?.userData?.steamPhase);
+      mapData.applyQualityPreset("high");
+      mapData.updateAtmosphere(1.0);
+      const disp0 = steam0.position.y - steam0.userData.steamBaseY;
+      const disp1 = steam1.position.y - steam1.userData.steamBaseY;
+      const expectedDisp1 = ((1.0 * 0.32 + steam1.userData.steamPhase) % 1.0) * 0.55;
+      assert.notEqual(disp0, disp1, "biolab steam must use distinct steamPhase");
+      assert.ok(Math.abs(disp1 - expectedDisp1) < 1e-6, "biolab steam must compute cycle from userData.steamPhase");
+    }
+    if (mapId === "desert") {
+      assert.ok(mapData.group.getObjectByName("desert_pit_dust_points"), "expected desert_pit_dust_points");
+      assert.ok(mapData.group.getObjectByName("desert_pit_haze_puffs"), "expected desert_pit_haze_puffs");
+      mapData.applyQualityPreset("low");
+      assert.equal(mapData.fogDensity, 0.0088, "desert dynamic fogDensity getter on low");
+      assert.equal(mapData.updateShadowCenter(new THREE.Vector3(100, 0, 100)), false, "desert updateShadowCenter returns false when shadowsActive=false");
+      mapData.applyQualityPreset("high");
+      assert.equal(mapData.fogDensity, 0.0074, "desert dynamic fogDensity getter on high");
+      assert.equal(mapData.updateShadowCenter(new THREE.Vector3(100, 0, -100)), true);
+      assert.equal(shadowLights[0].target.position.x, 26, "desert shadow target x clamped to 26");
+      assert.equal(shadowLights[0].target.position.z, -24, "desert shadow target z clamped to -24");
+      const dustPts = mapData.group.getObjectByName("desert_pit_dust_points");
+      mapData.applyQualityPreset("medium");
+      assert.equal(dustPts.geometry.drawRange.count, 170);
+      mapData.setWarmupPassActive(true, "medium");
+      assert.equal(dustPts.geometry.drawRange.count, 240);
+      mapData.setWarmupPassActive(false, "medium");
     }
     if (mapId === "military") {
       assert.equal(typeof mapData.getQualityStats, "function");
-      const stats = mapData.getQualityStats();
-      assert.ok(stats && typeof stats === "object");
+      mapData.applyQualityPreset("low");
+      assert.equal(mapData.fogDensity, QUALITY_PRESETS.low.fogDensity, "military dynamic fogDensity getter on low");
+      const lowStats = mapData.getQualityStats();
+      assert.equal(lowStats.dynamicShadowsActive, false);
+      assert.equal(lowStats.sunCastShadow, true);
+      assert.ok(lowStats.maxGrassCount > 0);
+      assert.equal(lowStats.farTreeLodCount, 0);
+      assert.equal(lowStats.slopeForestCount, 0);
+      assert.equal(lowStats.bushesVisible, false);
+      mapData.setWarmupPassActive(true, "low");
+      const warmStats = mapData.getQualityStats();
+      assert.ok(warmStats.farTreeLodCount > 0, "military warmup sets full farTreeLodCount");
+      assert.ok(warmStats.slopeForestCount > 0, "military warmup sets full slopeForestCount");
+      assert.equal(warmStats.grassCount, warmStats.maxGrassCount, "military warmup sets full grassCount");
+      mapData.setWarmupPassActive(false, "low");
+      mapData.applyQualityPreset("high");
+      assert.equal(mapData.fogDensity, QUALITY_PRESETS.high.fogDensity, "military dynamic fogDensity getter on high");
+      const highStats = mapData.getQualityStats();
+      assert.equal(highStats.dynamicShadowsActive, true);
+      assert.equal(highStats.bushesVisible, true);
+
+      // Verify GLSL hooks for grass (no vMilWorldPos before project_vertex) & foliage (normal_fragment_begin + lights_fragment_end)
+      const compileMockShader = (mat) => {
+        const shader = {
+          uniforms: {},
+          vertexShader: "#include <common>\n#include <begin_vertex>\n#include <project_vertex>",
+          fragmentShader: "#include <common>\n#include <normal_fragment_begin>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <lights_fragment_end>\n#include <fog_fragment>",
+        };
+        mat.onBeforeCompile(shader, renderer);
+        return shader;
+      };
+      const weeds = mapData.group.getObjectByName("military_weeds");
+      const grassShader = compileMockShader(weeds.material);
+      const beginSection = grassShader.vertexShader.split("#include <begin_vertex>")[1].split("#include <project_vertex>")[0];
+      assert.ok(!beginSection.includes("vMilWorldPos"), "military grass begin_vertex must not read uninitialized vMilWorldPos");
+      assert.ok(grassShader.vertexShader.includes("vMilWorldPos = milFogWp.xyz"), "military project_vertex must assign vMilWorldPos");
+
+      for (const folName of ["military_bushes", "military_broadleaf_crowns"]) {
+        const fol = mapData.group.getObjectByName(folName);
+        const folShader = compileMockShader(fol.material);
+        assert.ok(folShader.fragmentShader.includes("folWorldUp"), `${folName}: missing normal_fragment_begin upward blend`);
+        assert.ok(folShader.fragmentShader.includes("reflectedLight.directSpecular *= 0.03;"), `${folName}: missing directSpecular suppression`);
+        assert.ok(folShader.fragmentShader.includes("reflectedLight.indirectSpecular *= 0.08;"), `${folName}: missing indirectSpecular suppression`);
+      }
     }
   }
 });

@@ -195,6 +195,110 @@ function getHwMaxAniso(renderer) {
   return renderer?.capabilities?.getMaxAnisotropy?.() || 8;
 }
 
+export function resolveQualityPreset(preset, fallback = QUALITY_PRESETS.high) {
+  if (typeof preset === "string") {
+    return QUALITY_PRESETS[preset] || fallback;
+  }
+  return preset && typeof preset === "object" ? preset : fallback;
+}
+
+function createShadowPresetController(
+  light,
+  {
+    basePos,
+    targetY = 0,
+    parkY = 500,
+    near = 4,
+    far = 150,
+    defaultExtent = 24,
+    lowParkedExtent = 0.05,
+    getShadowMapSize = (p, active) => (active ? (p.shadowMapSize || 1024) : (p.shadowMapSize || 16)),
+    getExtent = (p, active) => (active ? (p.shadowExtent || defaultExtent) : lowParkedExtent),
+    clampCenter = null,
+    snapToTexel = false,
+  } = {},
+) {
+  let shadowsActive = true;
+  let lastCenterX = Number.NaN;
+  let lastCenterZ = Number.NaN;
+
+  const parkShadow = () => {
+    light.target.position.set(0, parkY, 0);
+    light.target.updateMatrixWorld();
+    light.position.set(basePos[0], parkY + basePos[1], basePos[2]);
+    if (typeof light.updateMatrixWorld === "function") light.updateMatrixWorld();
+  };
+
+  const centerOn = (cx, cz, force = false) => {
+    if (!shadowsActive) {
+      parkShadow();
+      return false;
+    }
+    let sx = cx;
+    let sz = cz;
+    if (clampCenter) {
+      sx = clamp(sx, clampCenter.minX, clampCenter.maxX);
+      sz = clamp(sz, clampCenter.minZ, clampCenter.maxZ);
+    }
+    if (snapToTexel) {
+      const ext = Math.abs(light.shadow.camera.right - light.shadow.camera.left) * 0.5 || defaultExtent;
+      const mapSz = light.shadow.mapSize.x || 1024;
+      const texelSize = (ext * 2) / mapSz;
+      sx = Math.round(sx / texelSize) * texelSize;
+      sz = Math.round(sz / texelSize) * texelSize;
+      if (!force && Math.abs(sx - lastCenterX) < 1e-3 && Math.abs(sz - lastCenterZ) < 1e-3) {
+        return false;
+      }
+    }
+    lastCenterX = sx;
+    lastCenterZ = sz;
+    light.target.position.set(sx, targetY, sz);
+    light.target.updateMatrixWorld();
+    light.position.set(sx + basePos[0], basePos[1], sz + basePos[2]);
+    if (typeof light.updateMatrixWorld === "function") light.updateMatrixWorld();
+    return true;
+  };
+
+  const applyPreset = (preset, focusPos = null) => {
+    const p = resolveQualityPreset(preset);
+    light.castShadow = true;
+    shadowsActive = Boolean(p.shadowsEnabled);
+    lastCenterX = Number.NaN;
+    lastCenterZ = Number.NaN;
+    const ext = getExtent(p, shadowsActive);
+    const mapSz = getShadowMapSize(p, shadowsActive);
+    setShadowCameraBounds(
+      light,
+      -ext,
+      ext,
+      ext,
+      -ext,
+      shadowsActive ? near : 0.1,
+      shadowsActive ? far : 1.0,
+    );
+    resizeShadowMapInPlace(light, mapSz);
+    if (shadowsActive) {
+      centerOn(focusPos ? focusPos.x : 0, focusPos ? focusPos.z : 0, true);
+    } else {
+      parkShadow();
+    }
+  };
+
+  const unparkForWarmup = (warmupExtent, focusPos = null) => {
+    shadowsActive = true;
+    setShadowCameraBounds(light, -warmupExtent, warmupExtent, warmupExtent, -warmupExtent, near, far);
+    centerOn(focusPos ? focusPos.x : 0, focusPos ? focusPos.z : 0, true);
+  };
+
+  return {
+    isActive: () => shadowsActive,
+    getLastCenter: () => ({ x: lastCenterX, z: lastCenterZ }),
+    centerOn,
+    applyPreset,
+    unparkForWarmup,
+  };
+}
+
 function createDirectionalSun(THREE, cfg, fallbackColor, fallbackIntensity, fallbackPos) {
   const pos = cfg?.pos || fallbackPos;
   const light = new THREE.DirectionalLight(cfg?.color ?? fallbackColor, cfg?.intensity ?? fallbackIntensity);
@@ -712,7 +816,13 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
     "military_sun_flare",
     "military_dust_motes",
   ]);
-  const foliageWindSet = new Set(["military_broadleaf_crowns", "military_pine_crowns", "military_slope_conifers"]);
+  const foliageWindSet = new Set([
+    "military_broadleaf_crowns",
+    "military_broadleaf_far",
+    "military_pine_crowns",
+    "military_slope_conifers",
+    "military_bushes",
+  ]);
   const grassWindSet = new Set(["military_weeds", "military_grass"]);
 
   const patchedMats = new WeakSet();
@@ -808,7 +918,15 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
               .replace("#include <common>", "#include <common>\nuniform float uWindTime;\nuniform float uWindScale;")
               .replace(
                 "#include <begin_vertex>",
-                "#include <begin_vertex>\nfloat gSway = max(0.0, transformed.y) * 0.14 * uWindScale;\ntransformed.x += sin(uWindTime * 2.1 + vMilWorldPos.x * 0.65 + vMilWorldPos.z * 0.45) * gSway;\ntransformed.z += cos(uWindTime * 1.7 + vMilWorldPos.z * 0.65) * gSway * 0.65;",
+                `#include <begin_vertex>
+                vec4 milGrassWp = vec4( transformed, 1.0 );
+                #ifdef USE_INSTANCING
+                  milGrassWp = instanceMatrix * milGrassWp;
+                #endif
+                milGrassWp = modelMatrix * milGrassWp;
+                float gSway = max(0.0, transformed.y) * 0.14 * uWindScale;
+                transformed.x += sin(uWindTime * 2.1 + milGrassWp.x * 0.65 + milGrassWp.z * 0.45) * gSway;
+                transformed.z += cos(uWindTime * 1.7 + milGrassWp.z * 0.65) * gSway * 0.65;`,
               );
           },
           "mil_hfog_grass",
@@ -824,7 +942,16 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
               .replace("#include <common>", "#include <common>\nuniform float uWindTime;\nuniform float uWindScale;")
               .replace(
                 "#include <begin_vertex>",
-                "#include <begin_vertex>\nfloat wAmp = max(0.0, transformed.y - 0.22) * 0.055 * uWindScale;\ntransformed.x += sin(uWindTime * 1.55 + position.y * 1.3 + position.z * 0.7) * wAmp;",
+                "#include <begin_vertex>\nfloat wAmp = max(0.0, transformed.y - 0.22) * 0.042 * uWindScale;\ntransformed.x += sin(uWindTime * 1.55 + transformed.y * 2.2 + transformed.z * 1.9) * wAmp;\ntransformed.z += cos(uWindTime * 1.18 + transformed.x * 2.1) * wAmp * 0.55;",
+              );
+            shader.fragmentShader = shader.fragmentShader
+              .replace(
+                "#include <normal_fragment_begin>",
+                "#include <normal_fragment_begin>\nvec3 folWorldUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);\nnormal = normalize(mix(normalize(vNormal), folWorldUp, 0.36));",
+              )
+              .replace(
+                "#include <lights_fragment_end>",
+                "#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.03;\nreflectedLight.indirectSpecular *= 0.08;",
               );
           },
           "mil_hfog_foliage",
@@ -841,10 +968,14 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
   const slopeConiferDists = meta.slopeConiferDists || [];
   const blTrunkInst = instancedMap.military_broadleaf_trunks || null;
   const blCrownInst = instancedMap.military_broadleaf_crowns || null;
+  const maxBlCount = blTrunkInst ? blTrunkInst.count : 0;
   const blFarLodInst = instancedMap.military_broadleaf_far || null;
+  const maxBlFarCount = blFarLodInst ? blFarLodInst.count : 0;
   const pineTrunkInst = instancedMap.military_pine_trunks || null;
   const pineCrownInst = instancedMap.military_pine_crowns || null;
+  const maxPineCount = pineTrunkInst ? pineTrunkInst.count : 0;
   const slopeConiferInst = instancedMap.military_slope_conifers || null;
+  const maxSlopeCount = slopeConiferInst ? slopeConiferInst.count : 0;
   const weedsInst = instancedMap.military_weeds || null;
   const maxWeedsCount = weedsInst ? weedsInst.count : 0;
   const rubbleInst = instancedMap.military_rubble || null;
@@ -859,51 +990,27 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
     return Math.max(Math.min(minKeep, dists.length), n);
   };
 
-  let curShadowsEnabled = true;
-  let lastSnapX = Number.NaN;
-  let lastSnapZ = Number.NaN;
   let lastCamX = 0;
   let lastCamZ = 0;
   let curFogDensity = meta.fogDensity ?? 0.0034;
 
-  const snapSunToPosition = (cx, cz) => {
-    const ext = Math.abs(sun.shadow.camera.right - sun.shadow.camera.left) * 0.5 || 28;
-    const mapSz = sun.shadow.mapSize.x || 1024;
-    const texelSize = (ext * 2) / mapSz;
-    const sx = Math.round(cx / texelSize) * texelSize;
-    const sz = Math.round(cz / texelSize) * texelSize;
-    if (Math.abs(sx - lastSnapX) < 1e-3 && Math.abs(sz - lastSnapZ) < 1e-3) return false;
-    lastSnapX = sx;
-    lastSnapZ = sz;
-    sun.target.position.set(sx, 0, sz);
-    sun.target.updateMatrixWorld();
-    sun.position.set(sx + sunPos.x, sunPos.y, sz + sunPos.z);
-    return true;
-  };
+  const shadowCtrl = createShadowPresetController(sun, {
+    basePos: [sunPos.x, sunPos.y, sunPos.z],
+    targetY: 0,
+    parkY: 400,
+    near: 4,
+    far: 150,
+    defaultExtent: 24,
+    snapToTexel: true,
+  });
 
   const applyQualityPreset = (preset = QUALITY_PRESETS.high, camPos = null) => {
-    const p = preset || QUALITY_PRESETS.high;
+    const p = resolveQualityPreset(preset, QUALITY_PRESETS.high);
     if (camPos) {
       lastCamX = camPos.x;
       lastCamZ = camPos.z;
     }
-    sun.castShadow = true;
-    curShadowsEnabled = Boolean(p.shadowsEnabled);
-    lastSnapX = Number.NaN;
-    lastSnapZ = Number.NaN;
-    if (curShadowsEnabled) {
-      const nextSize = p.shadowMapSize || 1024;
-      const nextExt = p.shadowExtent || 24;
-      setShadowCameraBounds(sun, -nextExt, nextExt, nextExt, -nextExt, 4, 150);
-      resizeShadowMapInPlace(sun, nextSize);
-      snapSunToPosition(lastCamX, lastCamZ);
-    } else {
-      resizeShadowMapInPlace(sun, p.shadowMapSize || 16);
-      sun.target.position.set(0, 400, 0);
-      sun.target.updateMatrixWorld();
-      sun.position.set(sunPos.x, 400 + sunPos.y, sunPos.z);
-      setShadowCameraBounds(sun, -0.05, 0.05, 0.05, -0.05, 0.1, 1.0);
-    }
+    shadowCtrl.applyPreset(p, { x: lastCamX, z: lastCamZ });
 
     fogUniforms.uMilPostGrade.value = p.postGradeEnabled ? 1.0 : 0.0;
     if (staticMap.military_god_ray_shafts) staticMap.military_god_ray_shafts.visible = Boolean(p.godRaysEnabled);
@@ -968,21 +1075,36 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
       if (instancedMap.military_foothill_boulders) instancedMap.military_foothill_boulders.visible = true;
       if (instancedMap.military_outer_buffer_fence) instancedMap.military_outer_buffer_fence.visible = true;
       if (staticMap.military_far_alpine_peaks) staticMap.military_far_alpine_peaks.visible = true;
-      if (!curShadowsEnabled) {
-        sun.target.position.set(0, 0, 0);
-        sun.target.updateMatrixWorld();
-        sun.position.set(sunPos.x, sunPos.y, sunPos.z);
-        setShadowCameraBounds(sun, -55, 55, 55, -55, 4, 150);
+      if (weedsInst) weedsInst.count = maxWeedsCount;
+      if (rubbleInst) rubbleInst.count = maxRubbleCount;
+      if (blTrunkInst && blCrownInst) {
+        blTrunkInst.count = maxBlCount;
+        blCrownInst.count = maxBlCount;
+      }
+      if (pineTrunkInst && pineCrownInst) {
+        pineTrunkInst.count = maxPineCount;
+        pineCrownInst.count = maxPineCount;
+      }
+      if (blFarLodInst) {
+        blFarLodInst.visible = true;
+        blFarLodInst.count = Math.max(1, maxBlFarCount || blFarDists.length);
+      }
+      if (slopeConiferInst) {
+        slopeConiferInst.visible = true;
+        slopeConiferInst.count = Math.max(1, maxSlopeCount || slopeConiferDists.length);
+      }
+      if (!shadowCtrl.isActive()) {
+        shadowCtrl.unparkForWarmup(55);
       }
       return;
     }
-    applyQualityPreset(preset, camPos);
+    applyQualityPreset(resolveQualityPreset(preset, QUALITY_PRESETS.high), camPos);
   };
 
   applyQualityPreset(initialPreset);
 
   const updateAtmosphere = (tSec, camPos, preset = QUALITY_PRESETS.high) => {
-    const p = preset || QUALITY_PRESETS.high;
+    const p = resolveQualityPreset(preset, QUALITY_PRESETS.high);
     if (p.windEnabled) windUniform.value = tSec;
     if (p.cloudsEnabled && p.windEnabled) skyUniforms.uTime.value = tSec;
     if (mistUniforms && p.valleyMistEnabled && p.windEnabled) mistUniforms.uTime.value = tSec;
@@ -1002,7 +1124,7 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
       if (sunFlare.visible) {
         sunFlare.position.set(camPos.x + sunDir.x * 300, (camPos.y || 0) + sunDir.y * 300, camPos.z + sunDir.z * 300);
       }
-      if (p.shadowsEnabled) return snapSunToPosition(camPos.x, camPos.z);
+      if (p.shadowsEnabled) return shadowCtrl.centerOn(camPos.x, camPos.z);
     }
     return false;
   };
@@ -1010,7 +1132,7 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
   return {
     envMap,
     fogColor: fogHex,
-    fogDensity: curFogDensity,
+    get fogDensity() { return curFogDensity; },
     applyQualityPreset,
     setWarmupPassActive,
     updateAtmosphere,
@@ -1019,14 +1141,29 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
     shadowLightCount: meta.shadowLightCount ?? 1,
     isRainy: Boolean(meta.isRainy),
     getQualityStats: () => ({
-      shadowActive: curShadowsEnabled,
+      shadowActive: shadowCtrl.isActive(),
+      dynamicShadowsActive: shadowCtrl.isActive(),
+      sunCastShadow: sun.castShadow,
+      sunPos: { x: sunPos.x, y: sunPos.y, z: sunPos.z },
       shadowMapSize: sun.shadow.mapSize.x,
       grassCount: weedsInst ? weedsInst.count : 0,
+      maxGrassCount: maxWeedsCount,
       rubbleCount: rubbleInst ? rubbleInst.count : 0,
       broadleafCount: blTrunkInst ? blTrunkInst.count : 0,
       broadleafFarCount: blFarLodInst ? blFarLodInst.count : 0,
       pineCount: pineTrunkInst ? pineTrunkInst.count : 0,
       slopeConiferCount: slopeConiferInst ? slopeConiferInst.count : 0,
+      farTreeLodCount:
+        (blFarLodInst && blFarLodInst.visible ? blFarLodInst.count : 0) +
+        (slopeConiferInst && slopeConiferInst.visible ? slopeConiferInst.count : 0),
+      slopeForestCount: slopeConiferInst && slopeConiferInst.visible ? slopeConiferInst.count : 0,
+      deadTreesVisible: instancedMap.military_dead_trees ? instancedMap.military_dead_trees.visible : false,
+      bushesVisible: instancedMap.military_bushes ? instancedMap.military_bushes.visible : false,
+      valleyMistVisible: staticMap.military_valley_mist ? staticMap.military_valley_mist.visible : false,
+      cloudsVisible: skyUniforms.uCloudEnabled.value > 0.5,
+      godRaysVisible: staticMap.military_god_ray_shafts ? staticMap.military_god_ray_shafts.visible : false,
+      dustVisible: dustPoints.visible,
+      sunFlareVisible: sunFlare.visible,
       postGradeValue: fogUniforms.uMilPostGrade.value,
       fogDensity: curFogDensity,
     }),
@@ -1128,47 +1265,50 @@ function hydrateBiolabHooks({ THREE, renderer, group, meta, texturesMap, instanc
   const steamPlanes = [];
   group.traverse((o) => {
     if (o.name && o.name.startsWith("biolab_steam_")) {
-      steamPlanes.push({ mesh: o, baseY: o.position.y, phase: steamPlanes.length * 0.85 });
+      const phase = Number.isFinite(o.userData?.steamPhase) ? o.userData.steamPhase : steamPlanes.length * 0.85;
+      const baseY = Number.isFinite(o.userData?.steamBaseY) ? o.userData.steamBaseY : o.position.y;
+      steamPlanes.push({ mesh: o, baseY, phase });
     }
   });
-  const beaconLensMat = staticMap.biolab_red_beacon_lens?.material || null;
-  const beaconSplashMat = staticMap.biolab_red_beacon_splash?.material || null;
-  const shaftInst = instancedMap.biolab_volumetric_shafts || null;
+  const beaconLensMat = instancedMap.biolab_red_beacons?.material || staticMap.biolab_red_beacon_lens?.material || null;
+  const beaconSplashMats = [];
+  for (const cand of [
+    instancedMap.biolab_red_beacon_bloom?.material,
+    instancedMap.biolab_red_beacon_floor_bounce?.material,
+    staticMap.biolab_red_beacon_splash?.material,
+  ]) {
+    if (cand && !beaconSplashMats.includes(cand)) beaconSplashMats.push(cand);
+  }
+  const shaftInst = instancedMap.biolab_light_shafts || instancedMap.biolab_volumetric_shafts || null;
 
-  const applyShadowFrustums = (useActive) => {
-    if (useActive) {
-      const ext = dirCfg.ext ?? 23;
-      dirLight.target.position.set(0, 0, 0);
-      dirLight.target.updateMatrixWorld();
-      dirLight.position.set(dirPos[0], dirPos[1], dirPos[2]);
-      setShadowCameraBounds(dirLight, -ext, ext, ext, -ext, dirCfg.near ?? 4, dirCfg.far ?? 52);
-    } else {
-      dirLight.target.position.set(0, 500, 0);
-      dirLight.target.updateMatrixWorld();
-      dirLight.position.set(dirPos[0], 500 + dirPos[1], dirPos[2]);
-      setShadowCameraBounds(dirLight, -0.05, 0.05, 0.05, -0.05, 0.1, 1.0);
-    }
-  };
+  const shadowCtrl = createShadowPresetController(dirLight, {
+    basePos: dirPos,
+    targetY: 0,
+    parkY: 500,
+    near: dirCfg.near ?? 4,
+    far: dirCfg.far ?? 52,
+    defaultExtent: dirCfg.ext ?? 23,
+    getShadowMapSize: (p, active) => (active ? (p.id === "high" ? 1024 : 512) : 16),
+    getExtent: (_p, active) => (active ? (dirCfg.ext ?? 23) : 0.05),
+  });
 
   const applyQualityPreset = (preset = QUALITY_PRESETS.high) => {
-    const p = preset || QUALITY_PRESETS.high;
-    const shEnabled = Boolean(p.shadowsEnabled);
-    dirLight.castShadow = true;
-    resizeShadowMapInPlace(dirLight, shEnabled ? (p.id === "high" ? 1024 : 512) : 16);
-    applyShadowFrustums(shEnabled);
+    const p = resolveQualityPreset(preset, QUALITY_PRESETS.high);
+    shadowCtrl.applyPreset(p);
     const isLow = p.id === "low";
     if (shaftInst) shaftInst.visible = !isLow;
     for (let i = 0; i < steamPlanes.length; i++) steamPlanes[i].mesh.visible = !isLow;
-    if (beaconSplashMat) beaconSplashMat.opacity = isLow ? 0.24 : 0.42;
+    const splashOp = isLow ? 0.24 : 0.42;
+    for (let i = 0; i < beaconSplashMats.length; i++) beaconSplashMats[i].opacity = splashOp;
     updateTexturesAnisotropyInPlace(renderer, managedTextures, Math.min(getHwMaxAniso(renderer), p.maxAnisotropy || 4));
   };
 
   const setWarmupPassActive = (active, preset = QUALITY_PRESETS.high) => {
     if (active) {
-      applyShadowFrustums(true);
+      shadowCtrl.unparkForWarmup(dirCfg.ext ?? 23);
       if (shaftInst) shaftInst.visible = true;
     } else {
-      applyQualityPreset(preset);
+      applyQualityPreset(resolveQualityPreset(preset, QUALITY_PRESETS.high));
     }
   };
 
@@ -1190,7 +1330,8 @@ function hydrateBiolabHooks({ THREE, renderer, group, meta, texturesMap, instanc
     const redPulse = 0.5 + 0.5 * Math.sin(tSec * 3.1);
     const sharpPulse = 0.24 + 0.76 * (redPulse * redPulse);
     if (beaconLensMat?.color) beaconLensMat.color.setRGB(0.42 + 0.58 * sharpPulse, 0.07 + 0.12 * sharpPulse, 0.06 + 0.09 * sharpPulse);
-    if (beaconSplashMat) beaconSplashMat.opacity = 0.18 + 0.40 * sharpPulse;
+    const pulseOp = 0.18 + 0.40 * sharpPulse;
+    for (let i = 0; i < beaconSplashMats.length; i++) beaconSplashMats[i].opacity = pulseOp;
     for (let i = 0; i < steamPlanes.length; i++) {
       const sp = steamPlanes[i];
       if (!sp.mesh.visible) continue;
@@ -1382,10 +1523,14 @@ function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instanc
       const sky = buildDesertSkyDome(THREE, sunDir);
       const bounceGeo = new THREE.SphereGeometry(200, 16, 12, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
       const bounceMat = new THREE.MeshBasicMaterial({ color: 0xb87e4c, side: THREE.BackSide });
-      envScene.add(sky, new THREE.Mesh(bounceGeo, bounceMat));
-      disposables.push(sky.geometry, sky.material, bounceGeo, bounceMat);
+      const specSpotGeo = new THREE.SphereGeometry(22, 12, 8);
+      const specSpotMat = new THREE.MeshBasicMaterial({ color: 0xfff0d0 });
+      const specSpot = new THREE.Mesh(specSpotGeo, specSpotMat);
+      specSpot.position.copy(sunDir).multiplyScalar(140);
+      envScene.add(sky, new THREE.Mesh(bounceGeo, bounceMat), specSpot);
+      disposables.push(sky.geometry, sky.material, bounceGeo, bounceMat, specSpotGeo, specSpotMat);
     },
-    0.04,
+    0.026,
   );
   if (envMap) managedTextures.add(envMap);
   applyEnvMapToGroup(group, envMap);
@@ -1427,7 +1572,8 @@ function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instanc
     dustGeo,
     new THREE.PointsMaterial({ map: spriteTex, color: dustCfg.color ?? 0xe6b478, size: dustCfg.size ?? 0.19, transparent: true, opacity: dustCfg.opacity ?? 0.28, depthWrite: false }),
   );
-  dustPoints.name = "desert_pit_dust";
+  dustPoints.name = "desert_pit_dust_points";
+  dustPoints.frustumCulled = false;
   group.add(dustPoints);
 
   const puffCount = puffCfg.count || 12;
@@ -1447,42 +1593,40 @@ function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instanc
     puffGeo,
     new THREE.PointsMaterial({ map: spriteTex, color: puffCfg.color ?? 0xdfb27c, size: puffCfg.size ?? 9.2, transparent: true, opacity: puffCfg.opacity ?? 0.085, depthWrite: false }),
   );
-  puffPoints.name = "desert_pit_puffs";
+  puffPoints.name = "desert_pit_haze_puffs";
+  puffPoints.frustumCulled = false;
   group.add(puffPoints);
 
   const scrubInst = instancedMap.desert_scrub_tufts || null;
-  let shadowsActive = true;
-  let lastShadowX = 0;
-  let lastShadowZ = 0;
+  const fogByQ = meta.fogDensityByQuality || { low: 0.0088, medium: 0.0080, high: 0.0074 };
+  let curFogDensity = fogByQ[initialPreset.id] ?? meta.fogDensity ?? 0.0080;
   let lastDustT = -1;
 
+  const shadowCtrl = createShadowPresetController(sunLight, {
+    basePos: sunOffset,
+    targetY: 3.0,
+    parkY: -400,
+    near: dirCfg.near ?? 8.0,
+    far: dirCfg.far ?? 210.0,
+    lowParkedExtent: 1.0,
+    getShadowMapSize: (p, active) => (active ? (p.shadowMapSize || 1024) : 16),
+    getExtent: (p, active) => (active ? (p.shadowExtent || 22) + 26 : 1.0),
+    clampCenter: { minX: -26, maxX: 26, minZ: -24, maxZ: 24 },
+  });
+
   const updateShadowCenter = (focusPos) => {
-    const fx = focusPos ? focusPos.x : 0;
-    const fz = focusPos ? focusPos.z : 0;
-    if (shadowsActive) {
-      sunLight.target.position.set(fx, 3.0, fz);
-      sunLight.target.updateMatrixWorld();
-      sunLight.position.set(fx + sunOffset[0], sunOffset[1], fz + sunOffset[2]);
-    } else {
-      sunLight.target.position.set(0, -400, 0);
-      sunLight.target.updateMatrixWorld();
-      sunLight.position.set(sunOffset[0], -400 + sunOffset[1], sunOffset[2]);
+    if (!shadowCtrl.isActive()) {
+      shadowCtrl.centerOn(0, 0);
+      return false;
     }
-    lastShadowX = fx;
-    lastShadowZ = fz;
-    return true;
+    if (!focusPos) return false;
+    return shadowCtrl.centerOn(focusPos.x, focusPos.z, true);
   };
 
   const applyQualityPreset = (preset = QUALITY_PRESETS.medium, focusPos = null) => {
-    const p = preset || QUALITY_PRESETS.medium;
-    const enableSh = Boolean(p.shadowsEnabled);
-    shadowsActive = enableSh;
-    const mapSz = enableSh ? (p.shadowMapSize || 1024) : 16;
-    const extent = enableSh ? (p.shadowExtent || 22) + 26 : 1.0;
-    sunLight.castShadow = true;
-    resizeShadowMapInPlace(sunLight, mapSz);
-    setShadowCameraBounds(sunLight, -extent, extent, extent, -extent, dirCfg.near ?? 8.0, dirCfg.far ?? 210.0);
-    updateShadowCenter(focusPos || { x: 0, y: 3.0, z: 0 });
+    const p = resolveQualityPreset(preset, QUALITY_PRESETS.medium);
+    shadowCtrl.applyPreset(p, focusPos || { x: 0, y: 3.0, z: 0 });
+    curFogDensity = fogByQ[p.id] ?? meta.fogDensity ?? 0.0080;
     const isLow = p.id === "low";
     const showDust = p.dustEnabled !== false && !isLow;
     dustPoints.visible = showDust;
@@ -1496,24 +1640,22 @@ function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instanc
 
   applyQualityPreset(initialPreset, { x: 0, y: 3.0, z: 0 });
 
-  const fogByQ = meta.fogDensityByQuality || {};
-  const fogDensity = fogByQ[initialPreset.id] ?? meta.fogDensity ?? 0.0080;
-
   return {
     envMap,
     fogColor: fogHex,
-    fogDensity,
+    get fogDensity() { return curFogDensity; },
     applyQualityPreset,
     updateShadowCenter,
     updateAtmosphere(t, camPos, preset) {
       let movedShadow = false;
       if (camPos) {
         skyDome.position.set(camPos.x, 0, camPos.z);
-        if (shadowsActive && Math.hypot(camPos.x - lastShadowX, camPos.z - lastShadowZ) > 14.0) {
+        const last = shadowCtrl.getLastCenter();
+        if (shadowCtrl.isActive() && Math.hypot(camPos.x - (last.x || 0), camPos.z - (last.z || 0)) > 14.0) {
           movedShadow = updateShadowCenter(camPos);
         }
       }
-      const p = preset || initialPreset;
+      const p = resolveQualityPreset(preset, initialPreset);
       const isLow = p && p.id === "low";
       dustPoints.visible = p?.dustEnabled !== false && !isLow;
       puffPoints.visible = dustPoints.visible;
@@ -1538,14 +1680,13 @@ function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instanc
     },
     setWarmupPassActive(active, preset, focusPos) {
       if (active) {
-        shadowsActive = true;
-        setShadowCameraBounds(sunLight, -52, 52, 52, -52, dirCfg.near ?? 8.0, dirCfg.far ?? 210.0);
-        updateShadowCenter(focusPos || { x: 0, y: 3.0, z: 0 });
+        shadowCtrl.unparkForWarmup(52, focusPos || { x: 0, y: 3.0, z: 0 });
+        if (typeof dustGeo.setDrawRange === "function") dustGeo.setDrawRange(0, maxDust);
         dustPoints.visible = true;
         puffPoints.visible = true;
         if (scrubInst) scrubInst.visible = true;
       } else {
-        applyQualityPreset(preset || initialPreset, focusPos || { x: 0, y: 3.0, z: 0 });
+        applyQualityPreset(resolveQualityPreset(preset, initialPreset), focusPos || { x: 0, y: 3.0, z: 0 });
       }
     },
     sampleSurface: sampleDesertSurface,
@@ -1606,7 +1747,8 @@ function hydrateHarborHooks({ THREE, renderer, group, meta, texturesMap, staticM
   }
 
   const hemiCfg = meta.lights?.hemi || {};
-  group.add(new THREE.HemisphereLight(hemiCfg.sky ?? 0x28456b, hemiCfg.ground ?? 0x030509, hemiCfg.intensity ?? 0.28));
+  const hemi = new THREE.HemisphereLight(hemiCfg.sky ?? 0x28456b, hemiCfg.ground ?? 0x030509, hemiCfg.intensity ?? 0.28);
+  group.add(hemi);
   const moonCfg = meta.lights?.moon || {};
   const moonPos = moonCfg.pos || [-30, 50, 20];
   const moon = createDirectionalSun(THREE, { ...moonCfg, bias: -0.0004, normalBias: 0.02 }, 0x5b82b8, 0.38, moonPos);
@@ -1749,32 +1891,26 @@ function hydrateHarborHooks({ THREE, renderer, group, meta, texturesMap, staticM
     if (ripInst.instanceColor) ripInst.instanceColor.needsUpdate = true;
   };
 
-  const applyShadowFrustum = (active, ext = moonCfg.ext ?? 50) => {
-    if (active) {
-      moon.target.position.set(0, 0, 0);
-      moon.target.updateMatrixWorld();
-      moon.position.set(moonPos[0], moonPos[1], moonPos[2]);
-      setShadowCameraBounds(moon, -ext, ext, ext, -ext, moonCfg.near ?? 0.5, moonCfg.far ?? 140);
-    } else {
-      moon.target.position.set(0, 500, 0);
-      moon.target.updateMatrixWorld();
-      moon.position.set(moonPos[0], 500 + moonPos[1], moonPos[2]);
-      setShadowCameraBounds(moon, -0.05, 0.05, 0.05, -0.05, 0.1, 1.0);
-    }
-  };
+  const shadowCtrl = createShadowPresetController(moon, {
+    basePos: moonPos,
+    targetY: 0,
+    parkY: 500,
+    near: moonCfg.near ?? 0.5,
+    far: moonCfg.far ?? 140,
+    defaultExtent: moonCfg.ext ?? 50,
+    getShadowMapSize: (p, active) => (active ? (p.shadowMapSize || 1024) : 16),
+    getExtent: (_p, active) => (active ? (moonCfg.ext ?? 50) : 0.05),
+  });
 
   const applyQualityPreset = (preset = QUALITY_PRESETS.high) => {
-    const p = preset || QUALITY_PRESETS.high;
-    const shEnabled = Boolean(p.shadowsEnabled);
-    moon.castShadow = true;
-    resizeShadowMapInPlace(moon, shEnabled ? (p.shadowMapSize || 1024) : 16);
-    applyShadowFrustum(shEnabled, moonCfg.ext ?? 50);
+    const p = resolveQualityPreset(preset, QUALITY_PRESETS.high);
+    shadowCtrl.applyPreset(p);
     updateTexturesAnisotropyInPlace(renderer, managedTextures, Math.min(getHwMaxAniso(renderer), p.maxAnisotropy || 4));
   };
 
   const setWarmupPassActive = (active, preset = QUALITY_PRESETS.high) => {
-    if (active) applyShadowFrustum(true, moonCfg.ext ?? 50);
-    else applyQualityPreset(preset);
+    if (active) shadowCtrl.unparkForWarmup(moonCfg.ext ?? 50);
+    else applyQualityPreset(resolveQualityPreset(preset, QUALITY_PRESETS.high));
   };
 
   applyQualityPreset(initialPreset);
@@ -1783,6 +1919,7 @@ function hydrateHarborHooks({ THREE, renderer, group, meta, texturesMap, staticM
     envMap,
     fogColor: fogHex,
     fogDensity,
+    lights: { hemi, moon, warmFill },
     applyQualityPreset,
     setWarmupPassActive,
     updateAtmosphere: () => false,
@@ -1795,10 +1932,14 @@ function hydrateHarborHooks({ THREE, renderer, group, meta, texturesMap, staticM
 }
 
 export async function hydrateMapRuntimeHooks(opts) {
-  const { mapId } = opts;
-  if (mapId === "military") return hydrateMilitaryHooks(opts);
-  if (mapId === "biolab") return hydrateBiolabHooks(opts);
-  if (mapId === "desert") return hydrateDesertHooks(opts);
-  if (mapId === "harbor") return hydrateHarborHooks(opts);
+  const resolvedOpts = {
+    ...opts,
+    initialPreset: resolveQualityPreset(opts.initialPreset, QUALITY_PRESETS.high),
+  };
+  const { mapId } = resolvedOpts;
+  if (mapId === "military") return hydrateMilitaryHooks(resolvedOpts);
+  if (mapId === "biolab") return hydrateBiolabHooks(resolvedOpts);
+  if (mapId === "desert") return hydrateDesertHooks(resolvedOpts);
+  if (mapId === "harbor") return hydrateHarborHooks(resolvedOpts);
   throw new Error(`Unsupported mapId in hydrateMapRuntimeHooks: ${mapId}`);
 }
