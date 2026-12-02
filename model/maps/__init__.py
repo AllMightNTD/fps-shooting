@@ -38,6 +38,12 @@ from .desert_spec import (
     sample_desert_height,
 )
 from .desert_textures import DesertTextures, build_desert_textures, write_desert_surface_pngs
+from .harbor_spec import (
+    HARBOR_BOUNDS,
+    build_harbor_colliders,
+    build_harbor_layout,
+    export_harbor_shared_json,
+)
 from .layout_spec import (
     MILITARY_BOUNDS,
     build_military_colliders,
@@ -64,6 +70,7 @@ __all__ = [
     "BiolabTextures",
     "DESERT_BOUNDS",
     "DesertTextures",
+    "HARBOR_BOUNDS",
     "MILITARY_BOUNDS",
     "MilitaryMapTextures",
     "build_barbed_wire_nodes",
@@ -94,6 +101,8 @@ __all__ = [
     "build_desert_textures",
     "build_desert_watchtower_nodes",
     "build_fence_nodes",
+    "build_harbor_colliders",
+    "build_harbor_layout",
     "build_military_colliders",
     "build_military_layout",
     "build_military_textures",
@@ -107,6 +116,7 @@ __all__ = [
     "build_wrecked_truck_nodes",
     "export_biolab_shared_json",
     "export_desert_shared_json",
+    "export_harbor_shared_json",
     "export_military_shared_json",
     "sample_desert_height",
     "write_desert_surface_pngs",
