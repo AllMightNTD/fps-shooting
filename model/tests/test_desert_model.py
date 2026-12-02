@@ -5,17 +5,16 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-import struct
 import tempfile
 import unittest
 
-from model.build import build_desert_assets, inspect_glb_stats
+from model.build import build_unified_maps, inspect_glb_stats
+from model.core import parse_glb
 from model.maps.desert_spec import (
     DESERT_BOUNDS,
     build_desert_colliders,
     build_desert_heightfield,
     build_desert_layout,
-    export_desert_shared_json,
     sample_desert_height,
 )
 
@@ -141,42 +140,65 @@ class TestDesertModel(unittest.TestCase):
                         f"Spawn {group_name}[{idx}] ({x},{y},{z}) overlaps obb {obb}",
                     )
 
-    def test_desert_glbs_and_shared_json_export(self) -> None:
+    def test_unified_desert_glb_and_shared_json_export(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            artifacts = build_desert_assets(output_dir=tmp_path / "dist", texture_size=128)
-            names = {a.name for a in artifacts}
-            self.assertEqual(
-                names,
-                {
-                    "map_desert_jeep",
-                    "map_desert_watchtower",
-                    "map_desert_catwalk_stair",
-                    "map_desert_suspension_bridge",
-                    "map_desert_radar",
-                    "map_desert_cliff_buttress",
-                    "map_desert_rock_cluster",
-                    "map_desert_jersey_barrier",
-                    "map_desert_ammo_crate",
-                    "map_desert_sandbag",
-                },
-            )
-            for art in artifacts:
-                raw = art.glb_path.read_bytes()
-                stats = inspect_glb_stats(raw)
-                self.assertGreater(stats["triangles"], 100)
-                self.assertLess(stats["triangles"], 12000)
-                # Ensure zero Draco extension so Three.js r128 GLTFLoader loads offline directly
-                json_len = struct.unpack_from("<I", raw, 12)[0]
-                gltf = json.loads(raw[20 : 20 + json_len].decode("utf-8"))
-                self.assertNotIn("KHR_draco_mesh_compression", gltf.get("extensionsRequired", []))
+            dist_dir = tmp_path / "dist"
+            shared_dir = tmp_path / "shared"
+            assets_dir = tmp_path / "assets"
+            js_manifest = tmp_path / "js" / "maps_manifest.js"
 
-            layout_path, colliders_path = export_desert_shared_json(tmp_path / "shared", write_browser_module=False)
-            self.assertTrue(layout_path.exists())
-            self.assertTrue(colliders_path.exists())
+            artifacts, manifest = build_unified_maps(
+                output_dir=dist_dir,
+                map_ids=("desert",),
+                texture_size=256,
+                seed=42,
+                shared_maps_dir=shared_dir,
+                manifest_js_path=js_manifest,
+                assets_dir=assets_dir,
+                prune_legacy=True,
+            )
+            self.assertEqual([a.name for a in artifacts], ["map_desert"])
+            glb_path = dist_dir / "map_desert.glb"
+            self.assertTrue(glb_path.is_file())
+            self.assertFalse((dist_dir / "map_desert.bundle.js").exists())
+            self.assertEqual(list(assets_dir.glob("desert_*.png")), [])
+
+            raw = glb_path.read_bytes()
+            self.assertLess(len(raw), 25 * 1024 * 1024)
+            stats = inspect_glb_stats(raw)
+            self.assertGreater(stats["triangles"], 1000)
+
+            # Ensure zero Draco extension so Three.js r128 GLTFLoader loads offline directly
+            gltf, _ = parse_glb(raw)
+            self.assertNotIn("KHR_draco_mesh_compression", gltf.get("extensionsRequired", []))
+            meta = gltf["scenes"][0]["extras"]["fpsMapMeta"]
+            self.assertEqual(meta["mapId"], "desert")
+            for inst in meta["bvhInstances"]:
+                self.assertIn(inst["protoName"], meta["bvhPrototypes"])
+
+            layout_path = shared_dir / "desert_layout.json"
+            colliders_path = shared_dir / "desert_colliders.json"
+            self.assertTrue(layout_path.is_file())
+            self.assertTrue(colliders_path.is_file())
             col = json.loads(colliders_path.read_text(encoding="utf-8"))
             self.assertEqual(col["mapId"], "desert")
             self.assertEqual(col["heightfield"]["gridW"], 97)
+            self.assertEqual(manifest["maps"]["desert"]["bytes"], len(raw))
+
+    def test_unified_maps_cli_manifest_and_bvh_completeness(self) -> None:
+        manifest = json.loads(Path("shared/maps/maps_manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest["maps"].keys()), {"military", "biolab", "desert", "harbor"})
+        for map_id, entry in manifest["maps"].items():
+            glb_path = Path("model/dist") / f"map_{map_id}.glb"
+            self.assertTrue(glb_path.is_file())
+            self.assertLess(glb_path.stat().st_size, 25 * 1024 * 1024)
+            self.assertEqual(entry["bytes"], glb_path.stat().st_size)
+            gltf, _ = parse_glb(glb_path.read_bytes())
+            meta = gltf["scenes"][0]["extras"]["fpsMapMeta"]
+            for inst in meta["bvhInstances"]:
+                self.assertIn(inst["protoName"], meta["bvhPrototypes"])
+        self.assertEqual(list(Path("public/assets").glob("desert_*.png")), [])
 
     def test_every_layout_visual_has_matching_collider_and_clean_heights(self) -> None:
         layout = build_desert_layout()

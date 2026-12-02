@@ -2,147 +2,143 @@
 
 from __future__ import annotations
 
-import base64
+import hashlib
 import json
 from pathlib import Path
-import re
-import struct
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
-from model.build import build_map_assets, inspect_glb_stats
-from model.maps.layout_spec import ASSET_DIMS, MILITARY_BOUNDS, export_military_shared_json
-
-
-def _parse_glb_positions_normals(glb_bytes: bytes) -> tuple[dict, np.ndarray, np.ndarray, np.ndarray]:
-    json_len, _ = struct.unpack_from("<II", glb_bytes, 12)
-    gltf = json.loads(glb_bytes[20 : 20 + json_len].decode("utf-8"))
-    bin_off = 20 + json_len + 8
-    bin_bytes = glb_bytes[bin_off:]
-
-    all_pos = []
-    all_norm = []
-    all_tris = []
-    v_offset = 0
-    accessors = gltf["accessors"]
-    bvs = gltf["bufferViews"]
-
-    for mesh in gltf["meshes"]:
-        for prim in mesh["primitives"]:
-            pa = accessors[prim["attributes"]["POSITION"]]
-            pbv = bvs[pa["bufferView"]]
-            pos = np.frombuffer(bin_bytes, dtype="<f4", count=pa["count"] * 3, offset=pbv["byteOffset"]).reshape(-1, 3)
-
-            na = accessors[prim["attributes"]["NORMAL"]]
-            nbv = bvs[na["bufferView"]]
-            norm = np.frombuffer(bin_bytes, dtype="<f4", count=na["count"] * 3, offset=nbv["byteOffset"]).reshape(-1, 3)
-
-            ia = accessors[prim["indices"]]
-            ibv = bvs[ia["bufferView"]]
-            dt = "<u2" if ia["componentType"] == 5123 else "<u4"
-            idx = np.frombuffer(bin_bytes, dtype=dt, count=ia["count"], offset=ibv["byteOffset"]).astype(np.int64)
-
-            all_pos.append(pos)
-            all_norm.append(norm)
-            all_tris.append(idx.reshape(-1, 3) + v_offset)
-            v_offset += len(pos)
-
-    return gltf, np.vstack(all_pos), np.vstack(all_norm), np.vstack(all_tris)
+from model.build import build_unified_maps, inspect_glb_stats, main
+from model.core import parse_glb
+from model.maps.layout_spec import MILITARY_BOUNDS, export_military_shared_json
 
 
 class TestMilitaryMapAssets(unittest.TestCase):
-    def test_build_map_assets_budget_bounds_and_normals(self) -> None:
-        # Arrange
-        expected_names = {
-            "map_container",
-            "map_warehouse",
-            "map_wrecked_truck",
-            "map_watchtower",
-            "map_sandbag",
-            "map_concrete_wall",
-            "map_fence",
-            "map_wood_crate",
-            "map_oil_barrel",
-            "map_wood_pallet",
-            "map_tire_stack",
-            "map_barbed_wire",
-        }
+    def test_unified_military_build_cli_pruning_and_soldier_invariance(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
-            out_dir = Path(tmpdir)
+            root = Path(tmpdir)
+            dist_dir = root / "dist"
+            shared_dir = root / "shared"
+            assets_dir = root / "assets"
+            js_manifest = root / "js" / "maps_manifest.js"
+            dist_dir.mkdir(parents=True)
+            assets_dir.mkdir(parents=True)
 
-            # Act
-            artifacts = build_map_assets(output_dir=out_dir, texture_size=256, seed=101)
+            # Seed legacy split map artifacts + non-map files that must survive pruning
+            (dist_dir / "map_container.glb").write_bytes(b"legacy")
+            (dist_dir / "map_container.bundle.js").write_text("legacy", encoding="utf-8")
+            (dist_dir / "soldier.glb").write_bytes(b"keep-soldier")
+            (assets_dir / "biolab_floor_albedo.png").write_bytes(b"legacy-png")
+            (assets_dir / "desert_sand_albedo.png").write_bytes(b"legacy-png")
+            (assets_dir / "map_military_thumb.webp").write_bytes(b"keep-thumb")
+            (assets_dir / "fps_arms_female_albedo.png").write_bytes(b"keep-arms")
 
-            # Assert all 8 assets exist, total GLB <= 10 MB, and every model sits cleanly at y=0
-            self.assertEqual({a.name for a in artifacts}, expected_names)
-            total_glb_bytes = sum(a.glb_bytes_len for a in artifacts)
-            self.assertLessEqual(total_glb_bytes, 10 * 1024 * 1024)
+            artifacts, manifest = build_unified_maps(
+                output_dir=dist_dir,
+                map_ids=("military",),
+                texture_size=256,
+                seed=42,
+                shared_maps_dir=shared_dir,
+                manifest_js_path=js_manifest,
+                assets_dir=assets_dir,
+                prune_legacy=True,
+            )
 
-            for art in artifacts:
-                glb_bytes = art.glb_path.read_bytes()
-                bundle_text = art.bundle_path.read_text(encoding="utf-8")
-                stats = inspect_glb_stats(glb_bytes)
-                self.assertGreater(stats["triangles"], 50)
+            self.assertEqual([a.name for a in artifacts], ["map_military"])
+            glb_path = dist_dir / "map_military.glb"
+            self.assertTrue(glb_path.is_file())
+            raw = glb_path.read_bytes()
+            self.assertLess(len(raw), 25 * 1024 * 1024)
+            stats = inspect_glb_stats(raw)
+            self.assertGreater(stats["triangles"], 1000)
 
-                gltf, pos, norm, tris = _parse_glb_positions_normals(glb_bytes)
-                self.assertGreaterEqual(len(gltf["images"]), 1)
+            gltf, _ = parse_glb(raw)
+            meta = gltf["scenes"][0]["extras"]["fpsMapMeta"]
+            self.assertEqual(meta["mapId"], "military")
+            for inst in meta["bvhInstances"]:
+                self.assertIn(inst["protoName"], meta["bvhPrototypes"])
 
-                # Bottom-center grounding check: min Y near 0.0
-                min_y = float(pos[:, 1].min())
-                self.assertGreaterEqual(min_y, -0.02, f"{art.name} below y=0: {min_y}")
-                self.assertLessEqual(min_y, 0.02, f"{art.name} floating above y=0: {min_y}")
+            # Shared JSON + manifests
+            self.assertTrue((shared_dir / "military_layout.json").is_file())
+            self.assertTrue((shared_dir / "military_colliders.json").is_file())
+            self.assertTrue((shared_dir / "maps_manifest.json").is_file())
+            self.assertTrue(js_manifest.is_file())
+            self.assertEqual(manifest["maps"]["military"]["bytes"], len(raw))
+            self.assertEqual(manifest["maps"]["military"]["hash"], hashlib.sha256(raw).hexdigest()[:12])
 
-                # Horizontal centering check (within 0.15m of origin)
-                mid_x = 0.5 * (float(pos[:, 0].min()) + float(pos[:, 0].max()))
-                mid_z = 0.5 * (float(pos[:, 2].min()) + float(pos[:, 2].max()))
-                self.assertAlmostEqual(mid_x, 0.0, delta=0.20, msg=f"{art.name} X off-center")
-                self.assertAlmostEqual(mid_z, 0.0, delta=0.25, msg=f"{art.name} Z off-center")
+            # Legacy split map artifacts pruned; non-map assets preserved
+            self.assertFalse((dist_dir / "map_container.glb").exists())
+            self.assertFalse((dist_dir / "map_container.bundle.js").exists())
+            self.assertFalse((dist_dir / "map_military.bundle.js").exists())
+            self.assertFalse((assets_dir / "biolab_floor_albedo.png").exists())
+            self.assertFalse((assets_dir / "desert_sand_albedo.png").exists())
+            self.assertTrue((dist_dir / "soldier.glb").is_file())
+            self.assertTrue((assets_dir / "map_military_thumb.webp").is_file())
+            self.assertTrue((assets_dir / "fps_arms_female_albedo.png").is_file())
 
-                # Normal unit length & outward winding consistency check
-                n_lens = np.linalg.norm(norm, axis=1)
-                self.assertTrue(np.allclose(n_lens, 1.0, atol=1e-2), f"{art.name} unnormalized normals")
+        # CLI dispatch checks (mocked so unit test stays fast and side-effect-free)
+        for argv, expected_ids, expect_build_all in (
+            (["--maps"], ("military", "biolab", "desert", "harbor"), False),
+            (["--map", "harbor"], ("harbor",), False),
+            (["--military-only"], ("military",), False),
+            (["--biolab-only"], ("biolab",), False),
+            (["--desert-only"], ("desert",), False),
+            (["--harbor-only"], ("harbor",), False),
+            (["--all"], ("military", "biolab", "desert", "harbor"), True),
+        ):
+            with (
+                mock.patch("model.build.build_unified_maps", return_value=([], {})) as m_maps,
+                mock.patch("model.build.build_all", return_value=[]) as m_all,
+                mock.patch("model.build.build_fps_arms_variant_assets", return_value=[]),
+            ):
+                rc = main(argv)
+                self.assertEqual(rc, 0)
+                m_maps.assert_called_once()
+                self.assertEqual(tuple(m_maps.call_args.kwargs["map_ids"]), expected_ids)
+                if expect_build_all:
+                    m_all.assert_called_once()
+                else:
+                    m_all.assert_not_called()
 
-                v0 = pos[tris[:, 0]]
-                v1 = pos[tris[:, 1]]
-                v2 = pos[tris[:, 2]]
-                face_n = np.cross(v1 - v0, v2 - v0)
-                avg_vert_n = (norm[tris[:, 0]] + norm[tris[:, 1]] + norm[tris[:, 2]]) / 3.0
-                dots = np.sum(face_n * avg_vert_n, axis=1)
-                valid_area = np.linalg.norm(face_n, axis=1) > 1e-8
-                self.assertGreater(float(np.mean(dots[valid_area] > 0.0)), 0.99, f"{art.name} inverted normals")
+    def test_unified_maps_cli_manifest_and_bvh_completeness(self) -> None:
+        manifest_path = Path("shared/maps/maps_manifest.json")
+        manifest_js_path = Path("public/js/maps_manifest.js")
+        self.assertTrue(manifest_path.is_file())
+        self.assertTrue(manifest_js_path.is_file())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest["maps"].keys()), {"military", "biolab", "desert", "harbor"})
 
-                # Verify exact target dimensions for the 4 hero assets
-                asset_key = art.name.removeprefix("map_")
-                exp_w, exp_d, exp_h = ASSET_DIMS[asset_key]
-                actual_w = float(pos[:, 0].max() - pos[:, 0].min())
-                actual_d = float(pos[:, 2].max() - pos[:, 2].min())
-                actual_h = float(pos[:, 1].max() - pos[:, 1].min())
-                self.assertAlmostEqual(actual_w, exp_w, delta=0.80, msg=f"{art.name} width mismatch")
-                self.assertAlmostEqual(actual_d, exp_d, delta=0.80, msg=f"{art.name} depth mismatch")
-                self.assertAlmostEqual(actual_h, exp_h, delta=0.35, msg=f"{art.name} height mismatch")
+        for map_id, entry in manifest["maps"].items():
+            glb_path = Path("model/dist") / f"map_{map_id}.glb"
+            self.assertTrue(glb_path.is_file(), f"Missing {glb_path}")
+            self.assertLess(glb_path.stat().st_size, 25 * 1024 * 1024)
+            raw = glb_path.read_bytes()
+            self.assertEqual(entry["bytes"], len(raw))
+            self.assertEqual(entry["hash"], hashlib.sha256(raw).hexdigest()[:12])
+            self.assertTrue((Path("shared/maps") / f"{map_id}_layout.json").is_file())
+            self.assertTrue((Path("shared/maps") / f"{map_id}_colliders.json").is_file())
 
-                # Verify JS bundle matches exact GLB bytes
-                match = re.search(rf'FPS_MODELS\["{art.name}"\]\s*=\s*"([^"]+)"', bundle_text)
-                self.assertIsNotNone(match)
-                self.assertEqual(base64.b64decode(match.group(1)), glb_bytes)
+            gltf, _ = parse_glb(raw)
+            meta = gltf["scenes"][0]["extras"]["fpsMapMeta"]
+            self.assertEqual(meta["mapId"], map_id)
+            for inst in meta["bvhInstances"]:
+                self.assertIn(inst["protoName"], meta["bvhPrototypes"])
 
-                # Verify baked vertical foot AO (COLOR_0) on grounded architectural/prop assets
-                if art.name in {"map_concrete_wall", "map_container", "map_warehouse", "map_wood_crate"}:
-                    prim0 = gltf["meshes"][0]["primitives"][0]
-                    self.assertIn("COLOR_0", prim0["attributes"], f"{art.name} missing COLOR_0 foot AO")
-                    ca = gltf["accessors"][prim0["attributes"]["COLOR_0"]]
-                    cbv = gltf["bufferViews"][ca["bufferView"]]
-                    bin_off = 20 + struct.unpack_from("<II", glb_bytes, 12)[0] + 8
-                    cols = np.frombuffer(glb_bytes[bin_off:], dtype="<f4", count=ca["count"] * 3, offset=cbv["byteOffset"]).reshape(-1, 3)
-                    pa = gltf["accessors"][prim0["attributes"]["POSITION"]]
-                    pbv = gltf["bufferViews"][pa["bufferView"]]
-                    p0 = np.frombuffer(glb_bytes[bin_off:], dtype="<f4", count=pa["count"] * 3, offset=pbv["byteOffset"]).reshape(-1, 3)
-                    low_mask = p0[:, 1] < 0.08
-                    high_mask = p0[:, 1] > 0.45
-                    if np.any(low_mask) and np.any(high_mask):
-                        self.assertLess(float(cols[low_mask].mean()), float(cols[high_mask].mean()))
+        # Legacy split artifacts must be cleaned up; preserved assets must remain
+        kept_glbs = {f"map_{m}.glb" for m in ("military", "biolab", "desert", "harbor")}
+        extra_split_glbs = [p.name for p in Path("model/dist").glob("map_*.glb") if p.name not in kept_glbs]
+        self.assertEqual(extra_split_glbs, [])
+        self.assertEqual(list(Path("model/dist").glob("map_*.bundle.js")), [])
+        self.assertEqual(list(Path("public/assets").glob("biolab_*.png")), [])
+        self.assertEqual(list(Path("public/assets").glob("desert_*.png")), [])
+        self.assertTrue(Path("model/dist/soldier.glb").is_file())
+        self.assertTrue(Path("model/dist/soldier_female.glb").is_file())
+        for map_id in ("military", "biolab", "desert", "harbor"):
+            self.assertTrue((Path("public/assets") / f"map_{map_id}_thumb.webp").is_file())
+        self.assertTrue(Path("public/assets/fps_arms_female_albedo.png").is_file())
 
     def test_military_layout_and_colliders_sightlines_and_openings(self) -> None:
         # Arrange

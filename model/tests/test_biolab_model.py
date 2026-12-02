@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
-import struct
 import tempfile
 import unittest
 from pathlib import Path
 
 import numpy as np
 
-from model.build import build_biolab_assets, inspect_glb_stats, write_biolab_surface_pngs
+from model.build import build_unified_maps, inspect_glb_stats
+from model.core import parse_glb
+from model.maps.biolab_map_builder import build_biolab_textures as _real_build_biolab_textures
 from model.maps.biolab_spec import (
     BIOLAB_BOUNDS,
     build_biolab_colliders,
@@ -18,28 +19,6 @@ from model.maps.biolab_spec import (
     export_biolab_shared_json,
 )
 from model.maps.biolab_textures import build_biolab_textures
-
-
-def _parse_glb_metadata(glb_bytes: bytes) -> tuple[dict, np.ndarray]:
-    json_len, _ = struct.unpack_from("<II", glb_bytes, 12)
-    gltf = json.loads(glb_bytes[20 : 20 + json_len].decode("utf-8"))
-    bin_off = 20 + json_len + 8
-    bin_bytes = glb_bytes[bin_off:]
-    accessors = gltf["accessors"]
-    bvs = gltf["bufferViews"]
-    positions = []
-    for mesh in gltf["meshes"]:
-        for prim in mesh["primitives"]:
-            pa = accessors[prim["attributes"]["POSITION"]]
-            pbv = bvs[pa["bufferView"]]
-            pos = np.frombuffer(
-                bin_bytes,
-                dtype="<f4",
-                count=pa["count"] * 3,
-                offset=pbv.get("byteOffset", 0),
-            ).reshape(-1, 3)
-            positions.append(pos)
-    return gltf, np.vstack(positions)
 
 
 class TestBiolabMapAssets(unittest.TestCase):
@@ -87,78 +66,68 @@ class TestBiolabMapAssets(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_biolab_textures(tex_size=128, surface_size=300)
 
-    def test_build_biolab_assets_valid_glb_budget_and_materials(self) -> None:
-        # Arrange
-        expected = {
-            "map_bio_core",
-            "map_bio_stasis_pod",
-            "map_bio_server_rack",
-            "map_bio_desk_crt",
-            "map_bio_pelican_case",
-            "map_bio_stair",
-            "map_bio_blast_door",
-        }
-        with tempfile.TemporaryDirectory() as tmpdir:
-            # Act
-            artifacts = build_biolab_assets(output_dir=Path(tmpdir), texture_size=128, seed=707)
-
-            # Assert all 7 GLBs + JS bundles exist under 6 MB total
-            self.assertEqual({a.name for a in artifacts}, expected)
-            total_bytes = sum(a.glb_bytes_len for a in artifacts)
-            self.assertLessEqual(total_bytes, 6 * 1024 * 1024)
-
-            by_name = {a.name: a for a in artifacts}
-            for name, art in by_name.items():
-                stats = inspect_glb_stats(art.glb_path.read_bytes())
-                self.assertGreater(stats["triangles"], 16, f"{name} must contain geometry triangles")
-                self.assertTrue(art.bundle_path.exists())
-                gltf, pos = _parse_glb_metadata(art.glb_path.read_bytes())
-                self.assertGreaterEqual(len(gltf["materials"]), 1)
-                self.assertGreater(float(pos[:, 1].min()), -0.05, f"{name} bottom dips below floor")
-
-            # Assert emissive reactor & server LEDs and alphaMode MASK grating exist
-            core_gltf, _ = _parse_glb_metadata(by_name["map_bio_core"].glb_path.read_bytes())
-            self.assertTrue(
-                any("emissiveFactor" in m for m in core_gltf["materials"]),
-                "bio_core should include glowing emissive containment materials",
-            )
-            rack_gltf, _ = _parse_glb_metadata(by_name["map_bio_server_rack"].glb_path.read_bytes())
-            self.assertTrue(
-                any("emissiveTexture" in m for m in rack_gltf["materials"]),
-                "bio_server_rack should embed LED emissiveTexture",
-            )
-            stair_gltf, _ = _parse_glb_metadata(by_name["map_bio_stair"].glb_path.read_bytes())
-            self.assertTrue(
-                any(m.get("alphaMode") == "MASK" for m in stair_gltf["materials"]),
-                "bio_stair treads should use alphaMode=MASK perforated grate",
-            )
-            self.assertGreaterEqual(
-                len(stair_gltf["materials"]),
-                3,
-                "bio_stair should include steel frame, alpha grate treads, and yellow-black safety nosing",
-            )
-
-    def test_biolab_build_reuses_shared_textures_without_double_generation(self) -> None:
-        # Arrange
+    def test_unified_biolab_build_materials_and_single_texture_pass(self) -> None:
         from unittest import mock
 
-        tex = build_biolab_textures(tex_size=128, seed=707)
         with tempfile.TemporaryDirectory() as tmpdir:
-            out_dir = Path(tmpdir) / "dist"
-            assets_dir = Path(tmpdir) / "assets"
+            root = Path(tmpdir)
+            out_dir = root / "dist"
+            shared_dir = root / "shared"
+            assets_dir = root / "assets"
+            js_manifest = root / "js" / "maps_manifest.js"
 
-            # Act: pass precomputed textures into both builders and verify build_biolab_textures is NOT re-invoked
-            with mock.patch("model.build.build_biolab_textures", side_effect=AssertionError("Must reuse textures")):
-                arts = build_biolab_assets(output_dir=out_dir, textures=tex)
-                pngs = write_biolab_surface_pngs(assets_dir=assets_dir, textures=tex)
+            with mock.patch(
+                "model.maps.biolab_map_builder.build_biolab_textures",
+                wraps=_real_build_biolab_textures,
+            ) as m_tex:
+                artifacts, manifest = build_unified_maps(
+                    output_dir=out_dir,
+                    map_ids=("biolab",),
+                    texture_size=256,
+                    seed=42,
+                    shared_maps_dir=shared_dir,
+                    manifest_js_path=js_manifest,
+                    assets_dir=assets_dir,
+                    prune_legacy=True,
+                )
 
-            # Assert
-            self.assertEqual(len(arts), 7)
-            png_names = {p.name for p in pngs}
-            self.assertIn("biolab_floor_albedo.png", png_names)
-            self.assertIn("biolab_decal_oil.png", png_names)
-            self.assertIn("biolab_decal_crack.png", png_names)
-            self.assertIn("biolab_decal_hazard.png", png_names)
+            self.assertEqual(m_tex.call_count, 1, "BioLab unified build should generate textures only once")
+            self.assertEqual([a.name for a in artifacts], ["map_biolab"])
+            glb_path = out_dir / "map_biolab.glb"
+            self.assertTrue(glb_path.is_file())
+            self.assertFalse((out_dir / "map_biolab.bundle.js").exists())
+            self.assertEqual(list(assets_dir.glob("biolab_*.png")), [])
+            self.assertTrue((shared_dir / "biolab_layout.json").is_file())
+            self.assertTrue((shared_dir / "biolab_colliders.json").is_file())
+            self.assertIn("biolab", manifest["maps"])
+
+            raw = glb_path.read_bytes()
+            self.assertLess(len(raw), 25 * 1024 * 1024)
+            stats = inspect_glb_stats(raw)
+            self.assertGreater(stats["triangles"], 500)
+
+            gltf, _ = parse_glb(raw)
+            meta = gltf["scenes"][0]["extras"]["fpsMapMeta"]
+            self.assertEqual(meta["mapId"], "biolab")
+            for inst in meta["bvhInstances"]:
+                self.assertIn(inst["protoName"], meta["bvhPrototypes"])
+            self.assertTrue(any("emissiveFactor" in m for m in gltf["materials"]))
+            self.assertTrue(any("emissiveTexture" in m for m in gltf["materials"]))
+            self.assertTrue(any(m.get("alphaMode") == "MASK" for m in gltf["materials"]))
+
+    def test_unified_maps_cli_manifest_and_bvh_completeness(self) -> None:
+        manifest = json.loads(Path("shared/maps/maps_manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest["maps"].keys()), {"military", "biolab", "desert", "harbor"})
+        for map_id, entry in manifest["maps"].items():
+            glb_path = Path("model/dist") / f"map_{map_id}.glb"
+            self.assertTrue(glb_path.is_file())
+            self.assertLess(glb_path.stat().st_size, 25 * 1024 * 1024)
+            self.assertEqual(entry["bytes"], glb_path.stat().st_size)
+            gltf, _ = parse_glb(glb_path.read_bytes())
+            meta = gltf["scenes"][0]["extras"]["fpsMapMeta"]
+            for inst in meta["bvhInstances"]:
+                self.assertIn(inst["protoName"], meta["bvhPrototypes"])
+        self.assertEqual(list(Path("public/assets").glob("biolab_*.png")), [])
 
     def test_biolab_layout_symmetry_spawns_and_stair_step_rise(self) -> None:
         # Arrange & Act

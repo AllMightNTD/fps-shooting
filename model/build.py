@@ -12,55 +12,28 @@ from typing import Sequence
 from model.characters import build_fps_arms_glb, build_fps_arms_variant_textures, build_soldier_nodes
 from model.core import export_glb, export_js_bundle
 from model.maps import (
-    BiolabTextures,
-    DesertTextures,
-    build_barbed_wire_nodes,
-    build_bio_blast_door_nodes,
-    build_bio_core_nodes,
-    build_bio_desk_crt_nodes,
-    build_bio_pelican_case_nodes,
-    build_bio_server_rack_nodes,
-    build_bio_stair_nodes,
-    build_bio_stasis_pod_nodes,
-    build_biolab_textures,
-    build_concrete_wall_nodes,
-    build_container_nodes,
-    build_desert_ammo_crate_nodes,
-    build_desert_catwalk_stair_nodes,
-    build_desert_cliff_buttress_nodes,
-    build_desert_jeep_nodes,
-    build_desert_jersey_barrier_nodes,
-    build_desert_radar_nodes,
-    build_desert_rock_cluster_nodes,
-    build_desert_sandbag_nodes,
-    build_desert_suspension_bridge_nodes,
-    build_desert_textures,
-    build_desert_watchtower_nodes,
-    build_fence_nodes,
-    build_military_textures,
-    build_oil_barrel_nodes,
-    build_sandbag_nodes,
-    build_tire_stack_nodes,
-    build_warehouse_nodes,
-    build_watchtower_nodes,
-    build_wood_crate_nodes,
-    build_wood_pallet_nodes,
-    build_wrecked_truck_nodes,
+    build_unified_biolab_glb,
+    build_unified_desert_glb,
+    build_unified_harbor_glb,
+    build_unified_military_glb,
     export_biolab_shared_json,
     export_desert_shared_json,
+    export_harbor_shared_json,
     export_military_shared_json,
-    write_desert_surface_pngs,
+    write_maps_manifest,
 )
 from model.weapons import build_awm_glb, build_m416_nodes, build_pistol_glb
+
+ALL_MAP_IDS: tuple[str, ...] = ("military", "biolab", "desert", "harbor")
 
 
 @dataclass(frozen=True)
 class BuildArtifact:
-    """Summary of a generated 3D weapon asset."""
+    """Summary of a generated 3D asset."""
 
     name: str
     glb_path: Path
-    bundle_path: Path
+    bundle_path: Path | None
     glb_bytes_len: int
     bundle_bytes_len: int
     node_count: int
@@ -144,138 +117,6 @@ def build_all(output_dir: Path, texture_size: int = 512, seed: int = 42) -> list
     return artifacts
 
 
-def build_biolab_assets(
-    output_dir: Path,
-    texture_size: int = 256,
-    seed: int = 707,
-    surface_size: int | None = None,
-    textures: BiolabTextures | None = None,
-) -> list[BuildArtifact]:
-    """Build all Bio Lab 01 .glb models (+ JS bundles) into ``output_dir``, reusing ``textures`` when provided."""
-    output_dir.mkdir(parents=True, exist_ok=True)
-    bio_tex = textures or build_biolab_textures(
-        tex_size=max(128, min(512, texture_size)),
-        seed=seed,
-        surface_size=surface_size,
-    )
-    bio_specs = [
-        ("map_bio_core", lambda: export_glb(build_bio_core_nodes(bio_tex), scene_name="Map_BioCore_Scene")),
-        ("map_bio_stasis_pod", lambda: export_glb(build_bio_stasis_pod_nodes(bio_tex), scene_name="Map_BioPod_Scene")),
-        ("map_bio_server_rack", lambda: export_glb(build_bio_server_rack_nodes(bio_tex), scene_name="Map_BioRack_Scene")),
-        ("map_bio_desk_crt", lambda: export_glb(build_bio_desk_crt_nodes(bio_tex), scene_name="Map_BioDesk_Scene")),
-        ("map_bio_pelican_case", lambda: export_glb(build_bio_pelican_case_nodes(bio_tex), scene_name="Map_BioCase_Scene")),
-        ("map_bio_stair", lambda: export_glb(build_bio_stair_nodes(bio_tex), scene_name="Map_BioStair_Scene")),
-        ("map_bio_blast_door", lambda: export_glb(build_bio_blast_door_nodes(bio_tex), scene_name="Map_BioDoor_Scene")),
-    ]
-    artifacts: list[BuildArtifact] = []
-    for name, build_fn in bio_specs:
-        glb_bytes = build_fn()
-        stats = inspect_glb_stats(glb_bytes)
-        glb_path = output_dir / f"{name}.glb"
-        bundle_path = output_dir / f"{name}.bundle.js"
-        glb_path.write_bytes(glb_bytes)
-        export_js_bundle(glb_bytes, bundle_path, model_key=name)
-        artifacts.append(
-            BuildArtifact(
-                name=name,
-                glb_path=glb_path,
-                bundle_path=bundle_path,
-                glb_bytes_len=len(glb_bytes),
-                bundle_bytes_len=bundle_path.stat().st_size,
-                node_count=stats["nodes"],
-                mesh_count=stats["meshes"],
-                total_vertices=stats["vertices"],
-                total_triangles=stats["triangles"],
-            )
-        )
-    return artifacts
-
-
-def write_biolab_surface_pngs(
-    assets_dir: Path,
-    texture_size: int = 256,
-    seed: int = 707,
-    surface_size: int | None = None,
-    textures: BiolabTextures | None = None,
-) -> list[Path]:
-    """Export seamless surface, decal & stencil signage PNGs for public/js/biolab_map.js."""
-    assets_dir = Path(assets_dir)
-    assets_dir.mkdir(parents=True, exist_ok=True)
-    bio_tex = textures or build_biolab_textures(
-        tex_size=max(128, min(512, texture_size)),
-        seed=seed,
-        surface_size=surface_size,
-    )
-    files = {
-        "biolab_concrete_albedo.png": bio_tex.concrete_albedo,
-        "biolab_concrete_mr.png": bio_tex.concrete_mr,
-        "biolab_concrete_normal.png": bio_tex.concrete_normal,
-        "biolab_floor_albedo.png": bio_tex.floor_albedo,
-        "biolab_floor_mr.png": bio_tex.floor_mr,
-        "biolab_floor_normal.png": bio_tex.floor_normal,
-        "biolab_steel_albedo.png": bio_tex.steel_albedo,
-        "biolab_steel_mr.png": bio_tex.steel_mr,
-        "biolab_steel_normal.png": bio_tex.steel_normal,
-        "biolab_grate_rgba.png": bio_tex.grate_rgba,
-        "biolab_grate_mr.png": bio_tex.grate_mr,
-        "biolab_grate_normal.png": bio_tex.grate_normal,
-        "biolab_sign_biolab.png": bio_tex.sign_biolab_rgba,
-        "biolab_sign_server.png": bio_tex.sign_server_rgba,
-        "biolab_sign_catwalk.png": bio_tex.sign_catwalk_rgba,
-        "biolab_decal_oil.png": bio_tex.decal_oil_rgba,
-        "biolab_decal_crack.png": bio_tex.decal_crack_rgba,
-        "biolab_decal_hazard.png": bio_tex.decal_hazard_rgba,
-    }
-    written: list[Path] = []
-    for fname, payload in files.items():
-        out_p = assets_dir / fname
-        out_p.write_bytes(payload)
-        written.append(out_p)
-    return written
-
-
-def build_map_assets(output_dir: Path, texture_size: int = 256, seed: int = 101) -> list[BuildArtifact]:
-    """Build all Khu Quân Sự Cũ 5v5 map .glb/.bundle.js models into ``output_dir``."""
-    output_dir.mkdir(parents=True, exist_ok=True)
-    map_tex = build_military_textures(tex_size=max(128, min(512, texture_size)), seed=seed)
-    map_specs = [
-        ("map_container", lambda: export_glb(build_container_nodes(map_tex), scene_name="Map_Container_Scene")),
-        ("map_warehouse", lambda: export_glb(build_warehouse_nodes(map_tex), scene_name="Map_Warehouse_Scene")),
-        ("map_wrecked_truck", lambda: export_glb(build_wrecked_truck_nodes(map_tex), scene_name="Map_Truck_Scene")),
-        ("map_watchtower", lambda: export_glb(build_watchtower_nodes(map_tex), scene_name="Map_Watchtower_Scene")),
-        ("map_sandbag", lambda: export_glb(build_sandbag_nodes(map_tex), scene_name="Map_Sandbag_Scene")),
-        ("map_concrete_wall", lambda: export_glb(build_concrete_wall_nodes(map_tex), scene_name="Map_ConcreteWall_Scene")),
-        ("map_fence", lambda: export_glb(build_fence_nodes(map_tex), scene_name="Map_Fence_Scene")),
-        ("map_wood_crate", lambda: export_glb(build_wood_crate_nodes(map_tex), scene_name="Map_WoodCrate_Scene")),
-        ("map_oil_barrel", lambda: export_glb(build_oil_barrel_nodes(map_tex), scene_name="Map_OilBarrel_Scene")),
-        ("map_wood_pallet", lambda: export_glb(build_wood_pallet_nodes(map_tex), scene_name="Map_WoodPallet_Scene")),
-        ("map_tire_stack", lambda: export_glb(build_tire_stack_nodes(map_tex), scene_name="Map_TireStack_Scene")),
-        ("map_barbed_wire", lambda: export_glb(build_barbed_wire_nodes(map_tex), scene_name="Map_BarbedWire_Scene")),
-    ]
-    artifacts: list[BuildArtifact] = []
-    for name, build_fn in map_specs:
-        glb_bytes = build_fn()
-        stats = inspect_glb_stats(glb_bytes)
-        glb_path = output_dir / f"{name}.glb"
-        bundle_path = output_dir / f"{name}.bundle.js"
-        glb_path.write_bytes(glb_bytes)
-        export_js_bundle(glb_bytes, bundle_path, model_key=name)
-        artifacts.append(
-            BuildArtifact(
-                name=name,
-                glb_path=glb_path,
-                bundle_path=bundle_path,
-                glb_bytes_len=len(glb_bytes),
-                bundle_bytes_len=bundle_path.stat().st_size,
-                node_count=stats["nodes"],
-                mesh_count=stats["meshes"],
-                total_vertices=stats["vertices"],
-                total_triangles=stats["triangles"],
-            )
-        )
-    return artifacts
-
-
 def build_fps_arms_variant_assets(assets_dir: Path, texture_size: int = 1024) -> list[Path]:
     """Write standalone PNG PBR maps for character-synced FPP arms runtime swapping."""
     assets_dir = Path(assets_dir)
@@ -289,94 +130,105 @@ def build_fps_arms_variant_assets(assets_dir: Path, texture_size: int = 1024) ->
     return written
 
 
-def _build_biolab_bundle(
-    output_dir: Path,
-    assets_dir: Path,
-    prop_tex_size: int,
-    surface_tex_size: int,
-    seed: int,
-) -> tuple[list[BuildArtifact], list[Path]]:
-    """Generate shared BioLab textures once and write both GLBs and standalone surface PNGs."""
-    shared_maps_dir = Path(__file__).resolve().parents[1] / "shared" / "maps"
-    export_biolab_shared_json(shared_maps_dir)
-    bio_tex = build_biolab_textures(
-        tex_size=max(128, min(512, prop_tex_size)),
-        seed=seed,
-        surface_size=max(128, min(512, surface_tex_size)),
-    )
-    artifacts = build_biolab_assets(output_dir=output_dir, textures=bio_tex)
-    surface_paths = write_biolab_surface_pngs(assets_dir=assets_dir, textures=bio_tex)
-    return artifacts, surface_paths
+def prune_legacy_map_assets(output_dir: Path, assets_dir: Path) -> list[Path]:
+    """Remove obsolete split map GLBs, map JS bundles, and standalone surface PNGs."""
+    kept_glbs = {f"map_{m}.glb" for m in ALL_MAP_IDS}
+    removed: list[Path] = []
+    if output_dir.is_dir():
+        for path in sorted(output_dir.glob("map_*.glb")):
+            if path.name not in kept_glbs:
+                path.unlink()
+                removed.append(path)
+        for path in sorted(output_dir.glob("map_*.bundle.js")):
+            path.unlink()
+            removed.append(path)
+    if assets_dir.is_dir():
+        for pattern in ("biolab_*.png", "desert_*.png"):
+            for path in sorted(assets_dir.glob(pattern)):
+                path.unlink()
+                removed.append(path)
+    return removed
 
 
-def build_desert_assets(
+def build_unified_maps(
     output_dir: Path,
-    texture_size: int = 256,
-    seed: int = 909,
-    surface_size: int | None = None,
-    textures: DesertTextures | None = None,
-) -> list[BuildArtifact]:
-    """Build all Khu Sa Mạc .glb models (+ JS bundles) into ``output_dir``, reusing ``textures`` when provided."""
+    map_ids: Sequence[str] = ALL_MAP_IDS,
+    texture_size: int = 512,
+    seed: int = 42,
+    shared_maps_dir: Path | None = None,
+    manifest_js_path: Path | None = None,
+    assets_dir: Path | None = None,
+    prune_legacy: bool = True,
+) -> tuple[list[BuildArtifact], dict[str, object]]:
+    """Build unified single-GLB map assets, export shared JSONs, prune legacy files, and write manifest."""
+    if not map_ids:
+        raise ValueError("map_ids must not be empty")
+    invalid = [m for m in map_ids if m not in ALL_MAP_IDS]
+    if invalid:
+        raise ValueError(f"Unknown map id(s): {invalid}")
+
+    repo_root = Path(__file__).resolve().parents[1]
+    default_shared = repo_root / "shared" / "maps"
+    target_shared = Path(shared_maps_dir) if shared_maps_dir is not None else default_shared
+    target_js = Path(manifest_js_path) if manifest_js_path is not None else repo_root / "public" / "js" / "maps_manifest.js"
+    target_assets = Path(assets_dir) if assets_dir is not None else repo_root / "public" / "assets"
+    custom_shared = target_shared.resolve() != default_shared.resolve()
+
     output_dir.mkdir(parents=True, exist_ok=True)
-    desert_tex = textures or build_desert_textures(
-        tex_size=max(128, min(512, texture_size)),
-        seed=seed,
-        surface_size=surface_size,
-    )
-    desert_specs = [
-        ("map_desert_jeep", lambda: export_glb(build_desert_jeep_nodes(desert_tex), scene_name="Map_DesertJeep_Scene")),
-        ("map_desert_watchtower", lambda: export_glb(build_desert_watchtower_nodes(desert_tex), scene_name="Map_DesertTower_Scene")),
-        ("map_desert_catwalk_stair", lambda: export_glb(build_desert_catwalk_stair_nodes(desert_tex), scene_name="Map_DesertStair_Scene")),
-        ("map_desert_suspension_bridge", lambda: export_glb(build_desert_suspension_bridge_nodes(desert_tex), scene_name="Map_DesertBridge_Scene")),
-        ("map_desert_radar", lambda: export_glb(build_desert_radar_nodes(desert_tex), scene_name="Map_DesertRadar_Scene")),
-        ("map_desert_cliff_buttress", lambda: export_glb(build_desert_cliff_buttress_nodes(desert_tex), scene_name="Map_DesertCliffButtress_Scene")),
-        ("map_desert_rock_cluster", lambda: export_glb(build_desert_rock_cluster_nodes(desert_tex), scene_name="Map_DesertRockCluster_Scene")),
-        ("map_desert_jersey_barrier", lambda: export_glb(build_desert_jersey_barrier_nodes(desert_tex), scene_name="Map_DesertBarrier_Scene")),
-        ("map_desert_ammo_crate", lambda: export_glb(build_desert_ammo_crate_nodes(desert_tex), scene_name="Map_DesertAmmoCrate_Scene")),
-        ("map_desert_sandbag", lambda: export_glb(build_desert_sandbag_nodes(desert_tex), scene_name="Map_DesertSandbag_Scene")),
-    ]
+    prop_tex = min(256, texture_size)
+    surf_tex = min(512, texture_size)
+
+    def _export_shared(map_id: str) -> None:
+        if map_id == "military":
+            js_p = target_shared / "military_map_data.js" if custom_shared else None
+            export_military_shared_json(target_shared, js_out_path=js_p)
+        elif map_id == "biolab":
+            js_p = target_shared / "biolab_map_data.js" if custom_shared else None
+            export_biolab_shared_json(target_shared, js_out_path=js_p)
+        elif map_id == "desert":
+            export_desert_shared_json(target_shared, write_browser_module=not custom_shared)
+        elif map_id == "harbor":
+            export_harbor_shared_json(target_shared)
+
+    builders = {
+        "military": lambda: build_unified_military_glb(tex_size=prop_tex, surface_size=surf_tex, seed=seed + 59),
+        "biolab": lambda: build_unified_biolab_glb(tex_size=prop_tex, surface_size=surf_tex, seed=seed + 665),
+        "desert": lambda: build_unified_desert_glb(tex_size=prop_tex, surface_size=surf_tex, seed=seed + 867),
+        "harbor": lambda: build_unified_harbor_glb(tex_size=surf_tex),
+    }
+
     artifacts: list[BuildArtifact] = []
-    for name, build_fn in desert_specs:
-        glb_bytes = build_fn()
+    for map_id in map_ids:
+        _export_shared(map_id)
+        glb_bytes = builders[map_id]()
         stats = inspect_glb_stats(glb_bytes)
-        glb_path = output_dir / f"{name}.glb"
-        bundle_path = output_dir / f"{name}.bundle.js"
+        glb_path = output_dir / f"map_{map_id}.glb"
         glb_path.write_bytes(glb_bytes)
-        export_js_bundle(glb_bytes, bundle_path, model_key=name)
         artifacts.append(
             BuildArtifact(
-                name=name,
+                name=f"map_{map_id}",
                 glb_path=glb_path,
-                bundle_path=bundle_path,
+                bundle_path=None,
                 glb_bytes_len=len(glb_bytes),
-                bundle_bytes_len=bundle_path.stat().st_size,
+                bundle_bytes_len=0,
                 node_count=stats["nodes"],
                 mesh_count=stats["meshes"],
                 total_vertices=stats["vertices"],
                 total_triangles=stats["triangles"],
             )
         )
-    return artifacts
 
+    if prune_legacy:
+        prune_legacy_map_assets(output_dir=output_dir, assets_dir=target_assets)
 
-def _build_desert_bundle(
-    output_dir: Path,
-    assets_dir: Path,
-    prop_tex_size: int,
-    surface_tex_size: int,
-    seed: int,
-) -> tuple[list[BuildArtifact], list[Path]]:
-    """Generate shared Desert textures once and write heightmap/layout JSON, GLBs, and surface PNGs."""
-    shared_maps_dir = Path(__file__).resolve().parents[1] / "shared" / "maps"
-    export_desert_shared_json(shared_maps_dir)
-    desert_tex = build_desert_textures(
-        tex_size=max(128, min(512, prop_tex_size)),
-        seed=seed,
-        surface_size=max(128, min(512, surface_tex_size)),
+    present_ids = tuple(m for m in ALL_MAP_IDS if (output_dir / f"map_{m}.glb").is_file())
+    manifest = write_maps_manifest(
+        dist_dir=output_dir,
+        shared_maps_dir=target_shared,
+        js_out_path=target_js,
+        map_ids=present_ids,
     )
-    artifacts = build_desert_assets(output_dir=output_dir, textures=desert_tex)
-    surface_paths = write_desert_surface_pngs(assets_dir=assets_dir, textures=desert_tex)
-    return artifacts, surface_paths
+    return artifacts, manifest
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -389,19 +241,46 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--tex-size", type=int, default=None, help="PBR texture size (power of 2; default 1024 for --arms-only, 512 otherwise)")
     parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
-    parser.add_argument("--maps", action="store_true", help="Build only Khu Quân Sự Cũ + Bio Lab + Khu Sa Mạc map models + shared JSON")
-    parser.add_argument("--biolab-only", action="store_true", help="Build only Bio Lab 01 .glb/.bundle.js, shared JSON, and surface PNGs")
-    parser.add_argument("--desert-only", action="store_true", help="Build only Khu Sa Mạc .glb/.bundle.js, heightmap/shared JSON, and surface PNGs")
+    parser.add_argument("--maps", action="store_true", help="Build all 4 unified map_<id>.glb models, shared JSONs, and manifest, and prune legacy split map assets")
+    parser.add_argument("--map", choices=ALL_MAP_IDS, default=None, help="Build a single unified map_<id>.glb, export its shared JSON, and refresh maps_manifest")
+    parser.add_argument("--military-only", action="store_true", help="Alias for --map military")
+    parser.add_argument("--biolab-only", action="store_true", help="Alias for --map biolab")
+    parser.add_argument("--desert-only", action="store_true", help="Alias for --map desert")
+    parser.add_argument("--harbor-only", action="store_true", help="Alias for --map harbor")
     parser.add_argument("--arms-only", action="store_true", help="Build only fps_arms.glb/.bundle.js and female arm variant PNGs without overwriting Blender-baked soldiers")
     parser.add_argument("--weapons-only", action="store_true", help="Build only m416, pistol, and awm .glb/.bundle.js without overwriting Blender-baked soldiers")
     parser.add_argument("--awm-only", action="store_true", help="Build only awm.glb/.bundle.js without overwriting Blender-baked soldiers")
-    parser.add_argument("--all", action="store_true", help="Build both weapon/character models and map models")
+    parser.add_argument("--all", action="store_true", help="Build both weapon/character models and unified map models")
     args = parser.parse_args(argv)
 
     tex_size = args.tex_size if args.tex_size is not None else (1024 if args.arms_only else 512)
     results: list[BuildArtifact] = []
     variant_paths: list[Path] = []
     assets_dir = Path(__file__).resolve().parents[1] / "public" / "assets"
+
+    alias_map = next(
+        (
+            m
+            for flag, m in (
+                (args.military_only, "military"),
+                (args.biolab_only, "biolab"),
+                (args.desert_only, "desert"),
+                (args.harbor_only, "harbor"),
+            )
+            if flag
+        ),
+        None,
+    )
+    if args.map is not None:
+        selected_maps: tuple[str, ...] = (args.map,)
+    elif alias_map is not None:
+        selected_maps = (alias_map,)
+    elif args.maps or args.all:
+        selected_maps = ALL_MAP_IDS
+    else:
+        selected_maps = ()
+
+    non_map_only = args.awm_only or args.arms_only or args.weapons_only
     if args.awm_only:
         args.out.mkdir(parents=True, exist_ok=True)
         glb_bytes = build_awm_glb(texture_size=tex_size)
@@ -472,53 +351,30 @@ def main(argv: Sequence[str] | None = None) -> int:
                     total_triangles=stats["triangles"],
                 )
             )
-    elif args.biolab_only:
-        bio_artifacts, variant_paths = _build_biolab_bundle(
-            output_dir=args.out,
-            assets_dir=assets_dir,
-            prop_tex_size=min(256, tex_size),
-            surface_tex_size=min(512, tex_size),
-            seed=args.seed + 665,
-        )
-        results.extend(bio_artifacts)
-    elif args.desert_only:
-        desert_artifacts, variant_paths = _build_desert_bundle(
-            output_dir=args.out,
-            assets_dir=assets_dir,
-            prop_tex_size=min(256, tex_size),
-            surface_tex_size=min(512, tex_size),
-            seed=args.seed + 867,
-        )
-        results.extend(desert_artifacts)
-    elif not args.maps:
+    elif args.all or not selected_maps:
         results.extend(build_all(output_dir=args.out, texture_size=tex_size, seed=args.seed))
         variant_paths = build_fps_arms_variant_assets(assets_dir, texture_size=tex_size)
-    if args.maps or args.all:
-        shared_maps_dir = Path(__file__).resolve().parents[1] / "shared" / "maps"
-        export_military_shared_json(shared_maps_dir)
-        results.extend(build_map_assets(output_dir=args.out, texture_size=min(256, tex_size), seed=args.seed + 59))
-        bio_artifacts, bio_tex_paths = _build_biolab_bundle(
+
+    if selected_maps and not non_map_only:
+        map_artifacts, _ = build_unified_maps(
             output_dir=args.out,
+            map_ids=selected_maps,
+            texture_size=tex_size,
+            seed=args.seed,
             assets_dir=assets_dir,
-            prop_tex_size=min(256, tex_size),
-            surface_tex_size=min(512, tex_size),
-            seed=args.seed + 665,
+            prune_legacy=bool(args.maps or args.all),
         )
-        results.extend(bio_artifacts)
-        desert_artifacts, desert_tex_paths = _build_desert_bundle(
-            output_dir=args.out,
-            assets_dir=assets_dir,
-            prop_tex_size=min(256, tex_size),
-            surface_tex_size=min(512, tex_size),
-            seed=args.seed + 867,
-        )
-        results.extend(desert_artifacts)
-        variant_paths = [*variant_paths, *bio_tex_paths, *desert_tex_paths]
+        results.extend(map_artifacts)
+
     for item in results:
+        bundle_info = (
+            f", {item.bundle_path} ({item.bundle_bytes_len:,} B)"
+            if item.bundle_path is not None
+            else ""
+        )
         print(
             f"[model.build] {item.name}: "
-            f"{item.glb_path} ({item.glb_bytes_len:,} B), "
-            f"{item.bundle_path} ({item.bundle_bytes_len:,} B) | "
+            f"{item.glb_path} ({item.glb_bytes_len:,} B){bundle_info} | "
             f"nodes={item.node_count}, meshes={item.mesh_count}, "
             f"verts={item.total_vertices:,}, tris={item.total_triangles:,}"
         )
