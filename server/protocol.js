@@ -68,6 +68,7 @@ export const MSG = Object.freeze({
   ROOM_KICKED: "room.kicked",
   ROOM_CLOSED: "room.closed",
   SNAPSHOT: "snapshot",
+  POS_CORRECT: "posCorrect",
   EVENT_FIRE: "event.fire",
   EVENT_HIT: "event.hit",
   EVENT_KILL: "event.kill",

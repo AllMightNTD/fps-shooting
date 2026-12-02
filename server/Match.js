@@ -34,9 +34,26 @@ export const INVULNERABLE_MS = SPAWN_RULES.TDM.protectMs;
 export const IFRAMES_MS = SPAWN_RULES.TDM.iFramesMs;
 export { SPAWN_RULES, getSpawnRuleForMode };
 export const RELOAD_TOLERANCE_MS = 80;
-export const FIRE_JITTER_MS = 25;
+export const FIRE_JITTER_MS = 45;
 export const EQUIP_TOLERANCE_MS = 30;
 export const MOVE_ALLOWANCE_MAX = 1.2;
+export const STALL_CREDIT_MAX = 4.0;
+export const STALL_CREDIT_TTL_MS = 600;
+export const STANCE_TRANSITION_MS = 350;
+export const POS_CORRECT_COOLDOWN_MS = 100;
+
+function isLadderExitStep(player, clamped, arena) {
+  const ladders = arena && Array.isArray(arena.ladders) ? arena.ladders : null;
+  if (!ladders || !ladders.length) return false;
+  for (let i = 0; i < ladders.length; i++) {
+    const l = ladders[i];
+    const nearBase = Math.hypot((player.x || 0) - l.x, (player.z || 0) - l.z) <= (l.radius || 0.75) + 0.65;
+    const nearTop = (player.y || 0) >= l.maxY - 0.8 && clamped.y >= l.maxY - 0.25;
+    const nearExit = Math.hypot(clamped.x - l.exitX, clamped.z - l.exitZ) <= 0.65;
+    if (nearBase && nearTop && nearExit) return true;
+  }
+  return false;
+}
 
 function finiteVec3(v) {
   return (
@@ -127,6 +144,11 @@ export class Match {
     player.lastStateAt = now;
     player.lastShotAt = 0;
     player.moveAllowance = MOVE_ALLOWANCE_MAX;
+    player.stallCredit = 0;
+    player.stallCreditExpiresAt = 0;
+    player.lastPosCorrectAt = 0;
+    player.prevStanceEyeHeight = getEyeHeight(0);
+    player.stanceChangedAt = 0;
     this.poseHistory.record(player, now);
     this.syncPlayerWeapons(player, now);
   }
@@ -201,6 +223,13 @@ export class Match {
       incomingFlags &= ~FLAG.RELOADING;
     }
 
+    const prevEye = getEyeHeight(player.flags || 0);
+    const nextEye = getEyeHeight(incomingFlags);
+    if (Math.abs(nextEye - prevEye) > 1e-4) {
+      player.prevStanceEyeHeight = prevEye;
+      player.stanceChangedAt = now;
+    }
+
     const prevMult = getMoveSpeedMultiplier(player.prevFlags || 0, player.prevWeaponId || player.activeWeaponId);
     const curMult = getMoveSpeedMultiplier(incomingFlags, player.activeWeaponId);
     const allowedSpeed = BASE_MOVE_SPEED * Math.max(prevMult, curMult);
@@ -211,18 +240,38 @@ export class Match {
       const dtSec = Math.min(1.2, Math.max(0, (now - (player.lastStateAt || now)) / 1000));
       const baseMax = allowedSpeed * dtSec * 1.15;
       const allowance = Number.isFinite(player.moveAllowance) ? player.moveAllowance : MOVE_ALLOWANCE_MAX;
-      const maxDist = baseMax + allowance;
+      if (player.stallCreditExpiresAt > 0 && now > player.stallCreditExpiresAt) {
+        player.stallCredit = 0;
+        player.stallCreditExpiresAt = 0;
+      }
+      const stallCredit = Number.isFinite(player.stallCredit) ? player.stallCredit : 0;
+      const ladderExit = isLadderExitStep(player, clamped, this.room.arena);
+      const maxDist = ladderExit ? Math.max(baseMax + allowance + stallCredit, 2.45) : baseMax + allowance + stallCredit;
       const d = Math.hypot(clamped.x - player.x, clamped.z - player.z);
-      if (d <= baseMax) {
+      if (ladderExit && d <= maxDist) {
+        player.x = clamped.x;
+        player.y = clamped.y;
+        player.z = clamped.z;
+      } else if (d <= baseMax) {
         player.x = clamped.x;
         player.y = clamped.y;
         player.z = clamped.z;
         player.moveAllowance = Math.min(MOVE_ALLOWANCE_MAX, allowance + Math.max(0, baseMax - d) * 0.5);
+        // Bank unused wall-clock budget briefly after a >=120ms stall so queued burst packets catch up smoothly
+        if (dtSec >= 0.12) {
+          player.stallCredit = Math.min(STALL_CREDIT_MAX, stallCredit + Math.max(0, baseMax - d));
+          player.stallCreditExpiresAt = now + STALL_CREDIT_TTL_MS;
+        }
       } else if (d <= maxDist) {
         player.x = clamped.x;
         player.y = clamped.y;
         player.z = clamped.z;
-        player.moveAllowance = Math.max(0, allowance - (d - baseMax));
+        let excess = d - baseMax;
+        const usedStall = Math.min(stallCredit, excess);
+        player.stallCredit = Math.max(0, stallCredit - usedStall);
+        if (player.stallCredit <= 0) player.stallCreditExpiresAt = 0;
+        excess -= usedStall;
+        player.moveAllowance = Math.max(0, allowance - excess);
       } else {
         const k = d > 0 ? maxDist / d : 0;
         const stepPos = clampAndResolvePlayerPos(
@@ -239,10 +288,26 @@ export class Match {
         player.y = stepPos.y;
         player.z = stepPos.z;
         player.moveAllowance = 0;
+        player.stallCredit = 0;
+        player.stallCreditExpiresAt = 0;
+        let action = "none";
         const tamperMargin = dtSec > 0 ? 0.45 : 0.05;
         if (d > maxDist + tamperMargin) {
           const ac = this.antiCheat.recordViolation(player.id, "SPEED_TAMPER", now);
-          this._applyAntiCheatAction(player, ac);
+          action = this._applyAntiCheatAction(player, ac);
+        }
+        if (
+          action !== "kick" &&
+          typeof this.room.sendTo === "function" &&
+          now - (player.lastPosCorrectAt || 0) >= POS_CORRECT_COOLDOWN_MS
+        ) {
+          player.lastPosCorrectAt = now;
+          this.room.sendTo(player.id, {
+            type: MSG.POS_CORRECT,
+            x: Number(player.x.toFixed(3)),
+            y: Number(player.y.toFixed(3)),
+            z: Number(player.z.toFixed(3)),
+          });
         }
       }
       player.lastStateAt = now;
@@ -418,7 +483,12 @@ export class Match {
       y: (player.y || 0) + getEyeHeight(player.flags || 0),
       z: player.z || 0,
     };
-    const originCheck = validateShotOrigin(authEye, msg.origin, arena);
+    const inStanceLerp =
+      player.stanceChangedAt > 0 &&
+      now - player.stanceChangedAt <= STANCE_TRANSITION_MS &&
+      Number.isFinite(player.prevStanceEyeHeight);
+    const extraEyeY = inStanceLerp ? (player.y || 0) + player.prevStanceEyeHeight : null;
+    const originCheck = validateShotOrigin(authEye, msg.origin, arena, extraEyeY);
     if (originCheck.tampered) {
       const ac = this.antiCheat.recordViolation(player.id, "ORIGIN_TAMPER", now);
       if (this._applyAntiCheatAction(player, ac) === "kick") {

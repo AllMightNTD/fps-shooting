@@ -6,18 +6,19 @@
 
 _(ghi đè mỗi lần cập nhật)_
 
-- **Cập nhật lần cuối:** 2026-12-02 — Hoàn tất tối ưu 4 nhóm hiệu năng build & đồ họa cho **Map 4 Khu Sa Mạc (`desert`)** và toàn luồng khởi tạo game (giữ nguyên mức **Cao**: bóng `2048px`, `16×` anisotropy, `pixelRatioScale 1.0`, hình ảnh sắc nét không giật lag):
-  1. **Khởi tạo song song & Warmup 1 pha (`game.js`, `scene_manager.js`):** Nạp song song `buildMapAssetsAsync` + `loadAllSharedModelsAsync` + `precomputeAudioBuffersAsync` qua `Promise.all(...)`; gộp 3 lần biên dịch shader vũ khí (`M416 / Glock-17 / AWM`) thành **1 pass duy nhất** trước khi bật lại đúng súng đang cầm; đồng bộ warmup `toneMappingExposure = 0.98`.
-  2. **Khử trùng lặp texture GLB & nâng props lên `512px` (`model/maps/desert_assets.py`, `desert_map.js`):** Bỏ nhúng trùng 19 PNG `256px` (`wood/steel/bunker/rock`) khỏi các `.glb` Khu Sa Mạc; bind trực tiếp mesh GLB theo `material.name` + `attributes.color` sang shared `512px` PBR materials (`woodMat`, `steelMat`, `concretePropMat`, `concreteDishMat`, `towerRoofMat`, `rockMat` + biến thể `vertexColors`), giữ texture riêng trong `jeep`, `ammo_crate`, `sandbag`. Tổng 10 `.glb` Khu Sa Mạc giảm từ `6.68 MB` xuống **`1.09 MB`**, VRAM tải giảm `119 → 80` texture (**-32.8%**).
-  3. **Cắt tam giác, Draw Calls, Ground Mask & BVH thừa (`desert_assets.py`, `desert_map.js`, `desert_details.js`):** Tinh gọn lưới `sandbag` (`7,500 → 2,700` tris), `suspension_bridge` (`6,568 → 1,760` tris), `ammo_crate` (`1,152 → 648` tris); gộp tĩnh `pitAlcoves`, `cliffOutposts` và 16 cọc `camoCanopy` vào 8 mesh kiến trúc chính + gộp 4 bạt ngụy trang rũ thành `1` mesh; gộp `oil_barrel` vào `InstancedMesh` với `instanceColor`; thu gọn ground splat mask `512 → 256`; bỏ BVH thừa cho `terrain`/`adobe`/`bunker`/`rockArch`/`wood`/`steel` (giữ BVH cho `jeep`, `watchtower`, `catwalk_stair`, `suspension_bridge`); tắt `castShadow` cho `rockClusters` thấp. Khung hình đạt **`67` draw calls** (giảm từ `185`, **-63.8%**) & **`154,608` tris** (giảm từ `251,392`, **-38.5%**).
-  4. **Giảm tần suất pass bóng (`graphics_quality.js`, `desert_map.js`):** Đặt `shadowUpdateInterval = 4` (Cao) / `6` (Trung bình), nới deadzone dịch tâm bóng `9.0m → 14.0m`, giữ `2048px` & `16×` anisotropy.
-  5. **Kiểm định sau tối ưu:** `model.build --desert-only` `2.22s` (giữ nguyên sha256 `soldier*.glb`), `build_static.mjs` `1.47s` (`164` file, `39.30 MB`), `45/45` Python PASS, `126/126` Node PASS, `6/6` LAN PASS, OWASP scan sạch, Playwright Chrome `verify_desert_e2e.py --write-thumb` PASS (`t_ready = 12.76s` trên SwiftShader từ `14.22s`, `0` compileShader, `0` linkProgram, `0` lỗi) + kiểm tra trực quan toàn bộ screenshot mới.
-- **Dự án / Giai đoạn:** FPS Web Game — Hoàn tất tối ưu 4 nhóm hiệu năng Map 4 **Khu Sa Mạc (`desert`)** & boot game.
+- **Cập nhật lần cuối:** 2026-12-02 — Sửa triệt để lỗi người chơi mới đăng nhập/chơi lần đầu bị báo Anti-Cheat giả:
+  1. **Sửa vòng xoáy kẹt `SPEED_TAMPER` khi mạng giật & leo thang Khu Sa Mạc (`server/Match.js`, `server/protocol.js`, `public/js/game.js`):** Thêm `stallCredit` (`max 4.0m`, TTL `600ms`) hứng gói tụ dồn hợp lệ sau nghẽn `>= 120ms`, tự điều phối đồng bộ vị trí qua `MSG.POS_CORRECT` khi server clamp (`cooldown 100ms`), và nhận diện bước thoát thang (`isLadderExitStep`, ngưỡng `2.45m` cho thang tháp canh Sa Mạc) mà vẫn chặn/kick speedhack cố tình bỏ qua `POS_CORRECT`.
+  2. **Đồng bộ camera theo tư thế trước khi bắn & cửa sổ chuyển tư thế (`server/anti_cheat.js`, `server/Match.js`, `public/js/game.js`):** Cho phép `validateShotOrigin` chấp nhận khoảng `eyeHeight` cũ→mới trong `STANCE_TRANSITION_MS = 350ms` (`extraEyeY`) khi vừa ấn `C`/`Z` (vẫn giữ trần/tường LoS & `horiz <= 0.75`), đồng bộ `syncCameraToPlayerPose` trước `combat.stepWeaponUpdate` & khi `startLanMatch`, đồng thời tăng `FIRE_JITTER_MS` (`25 → 45ms`) để chịu rung mạng bình thường trên M416 `86ms`.
+  3. **Khóa vật lý/gửi `STATE` khi map LAN chưa cache xong & hiện cảnh báo trong trận (`public/js/game.js`, `public/FPS.html`):** Thêm cờ `awaitingMapReady` (+ `lanMapLoadEpoch`) trong `startLanMatch` tránh người chơi mới vừa vào phòng `desert`/`biolab`/`harbor` mô phỏng trên collider `military` khi map đang tải; chuyển `showErrorBanner` lúc đang ở trong trận sang `game.showInMatchNotice` (`hudUi.showKillAlert`, dùng `textContent` an toàn).
+  4. **Kiểm chứng:** `129/129` Node `.mjs` + `6/6` `test_lan_v2.js` + Playwright Chrome `repro_anticheat.py` (crouch/prone+fire tức thì và join giữa trận map `desert` chưa cache đều `0` `acEvents`, `0` `[DEBUG_AC]`).
+- **Dự án / Giai đoạn:** FPS Web Game — Hoàn tất sửa false-positive Anti-Cheat khi người chơi mới vào trận.
 - **Nhánh Git đang làm:** `main`
 - **Đang làm dở:** Không có.
 - **Blocker:** Không có.
 
 ## 2. Quyết định đã chốt
+
+- [2026-12-02] **Anti-Cheat Tolerance + `MSG.POS_CORRECT` + Client Map-Ready Guard:** Bổ sung `stallCredit`, `POS_CORRECT` reconciliation, `isLadderExitStep`, cửa sổ `STANCE_TRANSITION_MS = 350ms` (`FIRE_JITTER_MS = 45ms`), và khóa vật lý client `awaitingMapReady` khi map LAN đang tải để loại bỏ cảnh báo/kick giả với người chơi mới hoặc mạng giật nhưng vẫn giữ nguyên kỷ luật chặn hack (`wall-peek`, `silent aim`, `macro`, `speedhack`).
 
 - [2026-12-02] **Tối ưu 4 nhóm hiệu năng Khu Sa Mạc & Startup Boot:** Chọn share vật liệu `512px` ở client thay vì nhúng trùng PNG `256px` trong 10 GLB, gộp `cliffOutposts` + `pitAlcoves` + cọc `camoCanopy` vào `mergeStaticBoxesWithWorldUV` hỗ trợ hộp xoay, gộp warmup 3 súng về 1 pass và nâng `shadowUpdateInterval` lên `4/6` (Cao/Trung bình) để giảm draw calls `-63.8%`, tam giác `-38.5%`, VRAM textures `-32.8%` và kích thước GLB `-83%` mà không hạ độ nét `2048px`/`512px`/`16×`.
 
@@ -32,6 +33,10 @@ _(ghi đè mỗi lần cập nhật)_
 - [x] Map 4 Khu Sa Mạc (`desert`) 3 tầng + đại tu độ chân thật hẻm núi/ánh sáng/kiến trúc/props quân sự — Ưu tiên: cao
 
 ## 4. Nhật ký bàn giao (mới nhất ở trên cùng)
+
+### [2026-12-02] Sửa lỗi Anti-Cheat báo giả cho người chơi mới / vừa vào trận
+- **Đã làm:** Thêm `MSG.POS_CORRECT` (`server/protocol.js`), cập nhật `validateShotOrigin(..., extraEyeY)` (`server/anti_cheat.js`), bổ sung `stallCredit` / `isLadderExitStep` / `STANCE_TRANSITION_MS = 350ms` / `FIRE_JITTER_MS = 45ms` (`server/Match.js`), thêm `awaitingMapReady` + `syncCameraToPlayerPose` trước khi bắn + handler `POS_CORRECT` + `showInMatchNotice` (`public/js/game.js`, `public/FPS.html`) và regression tests (`test_server_hitreg_anticheat.mjs`, `test_desert_map.mjs`).
+- **Kiểm chứng:** `node --test server/tests/*.mjs` + `node server/tests/test_lan_v2.js` (`135/135` Node tests PASS) và Playwright Chrome E2E (`Part 1` Military crouch/prone+fire & `Part 2` Desert mid-match join chưa cache đều `0` `[DEBUG_AC]` / `0` cảnh báo).
 
 ### [2026-12-02] Tối ưu 4 nhóm hiệu năng build & đồ họa Khu Sa Mạc (`desert`) + Startup Boot
 - **Đã làm:** (1) `Promise.all` khởi tạo song song + gộp warmup 3 vũ khí thành 1 pass (`game.js`, `scene_manager.js`); (2) Bỏ nhúng trùng 19 PNG 256px khỏi GLB Khu Sa Mạc và chia sẻ vật liệu `512px` trên client (`desert_assets.py`, `desert_map.js`); (3) Tinh gọn lưới `sandbag`/`suspension_bridge`/`ammo_crate`, gộp tĩnh `pitAlcoves`/`cliffOutposts`/`camoCanopies`, batch `oil_barrel` thành `InstancedMesh`, thu gọn splat mask `256×256` & bỏ BVH thừa trên box/terrain tĩnh (`desert_map.js`, `desert_details.js`); (4) Nâng `shadowUpdateInterval` lên `4/6` và deadzone bóng `14.0m` (`graphics_quality.js`, `desert_map.js`).

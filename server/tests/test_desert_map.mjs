@@ -122,6 +122,31 @@ test("Relative prop height allows jumping onto crates/sandbags on y=4.2m ring ro
     col.stepPlayerMovement(stLad, { moveForward: 1, isMoving: true, jumpHeld: false }, 1 / 60);
   }
   assert.ok(Math.abs(stLad.y - 8.2) < 0.08, `Expected watchtower deck 8.2m, got y=${stLad.y}`);
+
+  // Climbing any Desert ladder in LAN Match.handleState must not trigger SPEED_TAMPER or desync on exit
+  let now = 10_000;
+  const rmLad = new RoomManager(() => now);
+  const wsLad = { closed: false, sendText() {}, sendJson() {}, sendPing() {}, close() {} };
+  const sessLad = rmLad.handleHello(wsLad, { name: "Climber" });
+  const roomLad = rmLad.createRoom(sessLad, { mode: GAME_MODE.TDM, map: "desert", allowSoloTest: true }).room;
+  roomLad.startMatch(sessLad.id, now);
+  for (let i = 0; i < 5; i++) { now += 1000; rmLad.stepAll(now); }
+  const pLad = roomLad.players.get(sessLad.id);
+  for (const lad of DESERT_COLLIDERS.ladders) {
+    now += 1000;
+    Object.assign(pLad, { x: lad.x, y: lad.minY, z: lad.z, flags: 0, prevFlags: 0, moveAllowance: 1.2, lastStateAt: now });
+    const stL = { x: lad.x, y: lad.minY, z: lad.z, vy: 0, grounded: true, onLadder: false };
+    for (let f = 1; f <= 120; f++) {
+      now += 16.6667;
+      col.stepPlayerMovement(stL, { moveForward: 1, isMoving: true, jumpHeld: false }, 1 / 60);
+      if (f % 3 === 0 || !stL.onLadder) {
+        roomLad.match.handleState(pLad, { pos: { x: stL.x, y: stL.y, z: stL.z }, flags: stL.grounded ? 0 : 8 }, Math.round(now));
+      }
+      if (stL.y >= lad.maxY && stL.grounded) break;
+    }
+    assert.equal(roomLad.match.antiCheat.getScore(pLad.id, now), 0, `Ladder ${lad.id} must not trigger SPEED_TAMPER`);
+    assert.ok(Math.hypot(pLad.x - stL.x, pLad.z - stL.z) < 0.05, `Ladder ${lad.id} exit desynced client/server`);
+  }
 });
 
 test("All Desert spawns are elevation-clear and Bot AI + RoomManager run cleanly on desert", () => {

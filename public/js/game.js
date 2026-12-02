@@ -355,6 +355,8 @@ export function createGameEngine({
   let meAlive = true;
   let meInvuln = false;
   let awaitingInitialSpawnSnap = false;
+  let awaitingMapReady = false;
+  let lanMapLoadEpoch = 0;
   let hp = 100;
   let respawnMs = 0;
   let respawnTotalMs = SPAWN_RULES.TDM.respawnDelayMs;
@@ -727,7 +729,7 @@ export function createGameEngine({
     MSG,
     INTERP_DELAY_MS,
     flushStateBeforeFire: () => {
-      if (engineMode === "lan" && meAlive && activeState === "play") {
+      if (engineMode === "lan" && meAlive && activeState === "play" && !awaitingInitialSpawnSnap && !awaitingMapReady) {
         sendLanState(performance.now());
       }
       if (engineMode === "lan" && meProtState.active) {
@@ -1073,6 +1075,16 @@ export function createGameEngine({
   }
 
   net.on(MSG.SNAPSHOT, (msg) => applySnapshot(msg));
+  net.on(MSG.POS_CORRECT, (msg) => {
+    if (engineMode !== "lan" || !meAlive || !msg) return;
+    if (Number.isFinite(msg.x) && Number.isFinite(msg.y) && Number.isFinite(msg.z)) {
+      P.set(msg.x, msg.y, msg.z);
+      velX = 0;
+      velZ = 0;
+      vy = 0;
+      syncCameraToPlayerPose(0, { withShake: false });
+    }
+  });
   net.on(MSG.EVENT_SCOPE, (ev) => {
     if (!ev || ev.playerId === net.playerId || engineMode !== "lan") return;
     _remoteScopePos.set(ev.x || 0, ev.y || 0, ev.z || 0);
@@ -1147,8 +1159,30 @@ export function createGameEngine({
     return canRiseTo(STAND_UP_CLEARANCE);
   }
 
+  function syncCameraToPlayerPose(mvRatio = 0, { withShake = true } = {}) {
+    if (testSpecCam) {
+      cam.position.set(testSpecCam.x, testSpecCam.y, testSpecCam.z);
+      cam.rotation.set(testSpecCam.pitch, testSpecCam.yaw, 0);
+      cam.updateMatrixWorld(true);
+      return;
+    }
+    const camCanAct = engineMode === "solo" || (meAlive && activeState === "play" && !awaitingMapReady);
+    const sk = withShake ? combat.getShake() * 0.05 : 0;
+    const bobScale = camCanAct && mvRatio > 0 && grounded ? Math.min(1.35, mvRatio) * (1 - 0.72 * vmAnim.getAds()) : 0;
+    const lateralBob = Math.cos(bob) * 0.011 * bobScale;
+    const snCam = Math.sin(yaw);
+    const csCam = Math.cos(yaw);
+    cam.position.set(
+      P.x + csCam * lateralBob + (sk ? rnd(-sk, sk) : 0),
+      P.y + eyeHeight - landDip + Math.sin(bob * 2.02) * 0.030 * bobScale,
+      P.z - snCam * lateralBob,
+    );
+    cam.rotation.set(pitch + combat.getKick() + (sk ? rnd(-sk, sk) : 0), yaw, 0);
+    cam.updateMatrixWorld(true);
+  }
+
   function stepPhysicsFixed(dtFixed, nowMs) {
-    const canAct = engineMode === "solo" || (meAlive && activeState === "play");
+    const canAct = engineMode === "solo" || (meAlive && activeState === "play" && !awaitingMapReady);
     combat.syncMagazineResetOnReloadComplete(nowMs);
     if (!canAct) {
       curFlags = 0;
@@ -1380,7 +1414,7 @@ export function createGameEngine({
 
   function updateGameplay(dt) {
     const nowMs = performance.now();
-    const canAct = engineMode === "solo" || (meAlive && activeState === "play");
+    const canAct = engineMode === "solo" || (meAlive && activeState === "play" && !awaitingMapReady);
     const activeSlot = combat.getActiveSlot();
     const isM416Active = SLOT_TO_WEAPON_ID[activeSlot] === "m416";
     const isSniperActive = SLOT_TO_WEAPON_ID[activeSlot] === "sniper";
@@ -1495,35 +1529,24 @@ export function createGameEngine({
       }
     }
 
+    const speedHoriz = Math.hypot(velX, velZ);
+    const mvRatio = speedHoriz > 0.25 ? +Math.min(1.45, speedHoriz / BASE_MOVE_SPEED).toFixed(2) : 0;
+    if (canAct) {
+      syncCameraToPlayerPose(mvRatio, { withShake: false });
+    }
+
     combat.stepWeaponUpdate(dt, nowMs, canAct, activeControl, chatOpen, isSprinting, crouched, grounded, velX, velZ, lookProxy, prone);
 
     const curW = combat.activeWeapon();
-    const speedHoriz = Math.hypot(velX, velZ);
-    const mvRatio = speedHoriz > 0.25 ? +Math.min(1.45, speedHoriz / BASE_MOVE_SPEED).toFixed(2) : 0;
     const hideSniperModel = curW.cfg.scopeOverlay && combat.getScopeOut().hideWeaponModel;
     gun.visible = !testSpecCam && canAct && !hideSniperModel;
     const { armsRoot: activeArmsRoot } = assetLoader.getArms();
     if (activeArmsRoot) activeArmsRoot.visible = !testSpecCam && canAct && !hideSniperModel;
 
-    const sk = combat.getShake() * 0.05;
-    const bobScale = canAct && mvRatio > 0 && grounded ? Math.min(1.35, mvRatio) * (1 - 0.72 * vmAnim.getAds()) : 0;
-    const lateralBob = Math.cos(bob) * 0.011 * bobScale;
-    const snCam = Math.sin(yaw);
-    const csCam = Math.cos(yaw);
-    if (testSpecCam) {
-      cam.position.set(testSpecCam.x, testSpecCam.y, testSpecCam.z);
-      cam.rotation.set(testSpecCam.pitch, testSpecCam.yaw, 0);
-    } else {
-      cam.position.set(
-        P.x + csCam * lateralBob + rnd(-sk, sk),
-        P.y + eyeHeight - landDip + Math.sin(bob * 2.02) * 0.030 * bobScale,
-        P.z - snCam * lateralBob,
-      );
-      cam.rotation.set(pitch + combat.getKick() + rnd(-sk, sk), yaw, 0);
-    }
+    syncCameraToPlayerPose(mvRatio, { withShake: true });
     vmAnim.gunAnim(dt, canAct ? mvRatio : 0);
 
-    if (engineMode === "lan" && canAct && activeState === "play" && !awaitingInitialSpawnSnap) {
+    if (engineMode === "lan" && canAct && activeState === "play" && !awaitingInitialSpawnSnap && !awaitingMapReady) {
       if (curFlags !== lastSentFlags || nowMs - lastInputSentAt >= 50) {
         sendLanState(nowMs, mvRatio);
       }
@@ -1707,7 +1730,27 @@ export function createGameEngine({
     sceneMgr.setRoomPreviewState({ active: false });
     syncRoomRoster(room);
     const targetMap = normalizeMapId(room && room.map ? room.map : "military");
-    if (!sceneMgr.activateSyncIfCached(targetMap).ok) sceneMgr.ensureMapActive(targetMap);
+    const epoch = ++lanMapLoadEpoch;
+    const mapReadySync = sceneMgr.activateSyncIfCached(targetMap).ok;
+    awaitingMapReady = !mapReadySync;
+    if (!mapReadySync) {
+      Promise.resolve(sceneMgr.ensureMapActive(targetMap))
+        .then(() => {
+          if (epoch !== lanMapLoadEpoch || engineMode !== "lan" || activeState !== "play") return;
+          awaitingMapReady = false;
+          physicsAccum = 0;
+          velX = velZ = vy = 0;
+          clock.getDelta();
+          syncCameraToPlayerPose(0, { withShake: false });
+          if (!hudUi.isControlActive() && !hudUi.isChatOpen()) {
+            hudUi.onPointerLockFailed();
+          }
+        })
+        .catch((err) => {
+          console.error("Failed to activate LAN map:", err);
+          if (epoch === lanMapLoadEpoch) awaitingMapReady = false;
+        });
+    }
 
     combat.clearAllDrones();
     remoteMgr.clearRemotePlayers();
@@ -1776,6 +1819,7 @@ export function createGameEngine({
         meTeam = meSnap.team || "FFA";
         meAlive = meSnap.alive;
         meInvuln = meSnap.invulnerable;
+        syncCameraToPlayerPose(0, { withShake: false });
         syncLanProtectionState(performance.now(), meSnap.invulnerable, meSnap.iFrames, meSnap.protectExpiring);
       }
       if (unpacked) applySnapshot(unpacked);
@@ -1783,12 +1827,14 @@ export function createGameEngine({
     combat.armFreshFireGate();
     vmAnim.gunAnim(0, 0);
     hudUi.hud();
-    input.tryLock();
-    setTimeout(() => {
-      if (engineMode === "lan" && activeState === "play" && !hudUi.isControlActive() && !hudUi.isChatOpen()) {
-        hudUi.onPointerLockFailed();
-      }
-    }, 90);
+    if (!awaitingMapReady) {
+      input.tryLock();
+      setTimeout(() => {
+        if (engineMode === "lan" && activeState === "play" && !awaitingMapReady && !hudUi.isControlActive() && !hudUi.isChatOpen()) {
+          hudUi.onPointerLockFailed();
+        }
+      }, 90);
+    }
   }
 
   function startBotMatch(botConfig = {}) {
@@ -2009,6 +2055,8 @@ export function createGameEngine({
     engineMode = "idle";
     activeBotMatch = null;
     awaitingInitialSpawnSnap = false;
+    awaitingMapReady = false;
+    lanMapLoadEpoch++;
     deathInfo = null;
     deathTimeSec = 0;
     lanProtUntil = 0;
@@ -2135,6 +2183,7 @@ export function createGameEngine({
     stopEngine,
     applySnapshot,
     syncRoomRoster,
+    showInMatchNotice: (text, color = "#ff6b4a") => hudUi.showKillAlert(text, color),
     setLocalCharacter,
     getLocalCharacter: () => localCharacterId,
     shoot: () => combat.shoot(),

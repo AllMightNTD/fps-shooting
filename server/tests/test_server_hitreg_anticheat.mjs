@@ -595,3 +595,168 @@ test("Important fixes: AWM quickscope cone, AWM segment-boundary zone priority, 
   assert.match(combatSrc, /flushStateBeforeFire/);
   assert.match(combatSrc, /Math\.min\(\s*curEquipEnd/);
 });
+
+import { BASE_MOVE_SPEED, getMoveSpeedMultiplier } from "../weapons.js";
+import { createMapCollision } from "../../public/js/map_collision.js";
+
+test("Anti-cheat tolerates realistic network jitter bursts & reconciles clamped positions without death spiral, while still kicking persistent speedhacks", () => {
+  let now = 600_000;
+  const mgr = new RoomManager(() => now);
+  const sentA = [];
+  const sentB = [];
+  const mkWs = (buf) => ({
+    closed: false,
+    sendText(t) { buf.push(JSON.parse(t)); return true; },
+    sendJson(o) { buf.push(o); return true; },
+    sendPing() { return true; },
+    close() { this.closed = true; },
+  });
+  const sA = mgr.handleHello(mkWs(sentA), { name: "JitterLegit" });
+  const sB = mgr.handleHello(mkWs(sentB), { name: "Peer" });
+  const room = mgr.createRoom(sA, { mode: GAME_MODE.TDM, map: "military", killLimit: 5 }).room;
+  mgr.joinRoom(sB, room.id);
+  room.setReady(sB.id, true);
+  room.startMatch(sA.id, now);
+  for (let i = 0; i < 5; i++) { now += 1000; mgr.stepAll(now); }
+
+  const pA = room.players.get(sA.id);
+  const col = createMapCollision(room.arena);
+  room.match.handleSwitchWeapon(pA, { slot: 2 }, now);
+  now += 500;
+  Object.assign(pA, { x: 0, y: 0, z: -20, flags: 0, prevFlags: 0, prevWeaponId: "pistol", moveAllowance: 1.2, lastStateAt: now });
+
+  // 1. 250ms network stall queueing 5 legitimate 50ms pistol-sprint packets arriving 1ms apart
+  const st = { x: 0, y: 0, z: -20, vy: 0, grounded: true, onLadder: false };
+  const queued = [];
+  for (let f = 1; f <= 15; f++) {
+    const flags = FLAG.SPRINT | FLAG.MOVE_FWD;
+    const speed = BASE_MOVE_SPEED * getMoveSpeedMultiplier(flags, "pistol");
+    st.z += speed / 60;
+    col.stepPlayerMovement(st, { moveForward: 1, isMoving: true }, 1 / 60);
+    if (f % 3 === 0) queued.push({ pos: { x: st.x, y: st.y, z: st.z }, flags });
+  }
+  now += 250;
+  for (const pkt of queued) {
+    now += 1;
+    room.match.handleState(pA, pkt, now);
+  }
+  for (let i = 0; i < 6; i++) {
+    for (let sub = 0; sub < 3; sub++) {
+      const flags = FLAG.SPRINT | FLAG.MOVE_FWD;
+      const speed = BASE_MOVE_SPEED * getMoveSpeedMultiplier(flags, "pistol");
+      st.z += speed / 60;
+      col.stepPlayerMovement(st, { moveForward: 1, isMoving: true }, 1 / 60);
+    }
+    now += 50;
+    room.match.handleState(pA, { pos: { x: st.x, y: st.y, z: st.z }, flags: FLAG.SPRINT | FLAG.MOVE_FWD }, now);
+  }
+  assert.equal(room.match.antiCheat.getScore(pA.id, now), 0, "Legit 250ms packet burst must not trigger SPEED_TAMPER");
+  assert.ok(Math.hypot(pA.x - st.x, pA.z - st.z) < 0.05);
+
+  // 2. If server does clamp an extreme jump, it sends MSG.POS_CORRECT to break any death spiral
+  sentA.length = 0;
+  now += 50;
+  room.match.handleState(pA, { pos: { x: 10, y: 0, z: -10 }, flags: 0 }, now);
+  const corr = sentA.find((m) => m.type === MSG.POS_CORRECT);
+  assert.ok(corr && Number.isFinite(corr.x) && Number.isFinite(corr.z), "Clamped movement must emit MSG.POS_CORRECT");
+
+  // Legit client accepts correction and continues cleanly without further violations
+  now += 50;
+  room.match.handleState(pA, { pos: { x: corr.x + 0.25, y: corr.y, z: corr.z }, flags: 0 }, now);
+  assert.equal(room.match.antiCheat.getScore(pA.id, now), 10);
+
+  // Persistent cheater ignoring POS_CORRECT keeps getting flagged and gets auto-kicked at >=100
+  for (let k = 0; k < 12 && room.players.has(sA.id); k++) {
+    now += 50;
+    room.match.handleState(pA, { pos: { x: 25, y: 0, z: 25 }, flags: 0 }, now);
+  }
+  assert.equal(room.players.has(sA.id), false, "Persistent speedhacker ignoring POS_CORRECT must still be auto-kicked");
+});
+
+test("Anti-cheat tolerates stance-transition eyeHeight lerp & 35ms M416 fire jitter while still blocking wall-peeks & rapid-fire macros", () => {
+  let now = 700_000;
+  const mgr = new RoomManager(() => now);
+  const mkWs = () => ({ closed: false, sendText() { return true; }, sendJson() { return true; }, sendPing() { return true; }, close() {} });
+  const sA = mgr.handleHello(mkWs(), { name: "DropShotter" });
+  const sB = mgr.handleHello(mkWs(), { name: "Target" });
+  const room = mgr.createRoom(sA, { mode: GAME_MODE.TDM, map: "military", killLimit: 5 }).room;
+  mgr.joinRoom(sB, room.id);
+  room.setReady(sB.id, true);
+  room.startMatch(sA.id, now);
+  for (let i = 0; i < 5; i++) { now += 1000; mgr.stepAll(now); }
+
+  const pA = room.players.get(sA.id);
+  Object.assign(pA, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, flags: 0, prevFlags: 0, lastStateAt: now });
+
+  // 1. Player presses Prone (Z) and shoots immediately while visual camera eyeHeight is still near EYE_HEIGHT_STAND
+  now += 16;
+  room.match.handleState(pA, { pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, flags: FLAG.PRONE }, now);
+  const dropShot = room.match.handleFire(pA, {
+    origin: { x: 0, y: EYE_HEIGHT_STAND, z: 0 },
+    dir: { x: 0, y: 0, z: -1 },
+    yaw: 0,
+    pitch: 0,
+    flags: FLAG.PRONE,
+    clientTime: now,
+  }, now);
+  assert.equal(dropShot.ok, true);
+  assert.equal(room.match.antiCheat.getScore(pA.id, now), 0, "Immediate drop-shot during stance lerp must not trigger ORIGIN_TAMPER");
+
+  // After stance transition settles (>450ms), stale high origin must be flagged as ORIGIN_TAMPER
+  now += 500;
+  const staleOriginShot = room.match.handleFire(pA, {
+    origin: { x: 0, y: EYE_HEIGHT_STAND, z: 0 },
+    dir: { x: 0, y: 0, z: -1 },
+    yaw: 0,
+    pitch: 0,
+    flags: FLAG.PRONE,
+    clientTime: now,
+  }, now);
+  assert.equal(staleOriginShot.ok, true);
+  assert.equal(room.match.antiCheat.getScore(pA.id, now), 20, "Stale stand origin long after proning must flag ORIGIN_TAMPER");
+
+  // 2. M416 fire with 35ms network transit jitter between shot 1 (+35ms delay) and shot 2 (0ms delay -> 51ms server delta) succeeds without RAPID_FIRE
+  now += 500;
+  room.match.antiCheat.clear(pA.id);
+  const shot1 = room.match.handleFire(pA, {
+    origin: { x: 0, y: EYE_HEIGHT_PRONE, z: 0 },
+    dir: { x: 0, y: 0, z: -1 },
+    yaw: 0,
+    pitch: 0,
+    flags: FLAG.PRONE,
+    clientTime: now,
+  }, now + 35);
+  assert.equal(shot1.ok, true);
+  const shot2 = room.match.handleFire(pA, {
+    origin: { x: 0, y: EYE_HEIGHT_PRONE, z: 0 },
+    dir: { x: 0, y: 0, z: -1 },
+    yaw: 0,
+    pitch: 0,
+    flags: FLAG.PRONE,
+    clientTime: now + 86,
+  }, now + 86);
+  assert.equal(shot2.ok, true, "35ms transit jitter on 86ms M416 shot must not falsely trigger RAPID_FIRE");
+  assert.equal(room.match.antiCheat.getScore(pA.id, now + 86), 0);
+
+  // True 25ms rapid-fire spam still blocked and penalized
+  const macroShot = room.match.handleFire(pA, {
+    origin: { x: 0, y: EYE_HEIGHT_PRONE, z: 0 },
+    dir: { x: 0, y: 0, z: -1 },
+    yaw: 0,
+    pitch: 0,
+    flags: FLAG.PRONE,
+    clientTime: now + 111,
+  }, now + 111);
+  assert.equal(macroShot.code, ERR.RATE_LIMITED);
+  assert.ok(room.match.antiCheat.getScore(pA.id, now + 111) > 0);
+});
+
+test("Client game.js guards uncached map physics, syncs camera before shoot, and FPS.html surfaces in-match errors", () => {
+  const gameSrc = fs.readFileSync(path.join(ROOT_DIR, "public", "js", "game.js"), "utf8");
+  const htmlSrc = fs.readFileSync(path.join(ROOT_DIR, "public", "FPS.html"), "utf8");
+
+  assert.match(gameSrc, /awaitingMapReady/);
+  assert.match(gameSrc, /POS_CORRECT/);
+  assert.match(gameSrc, /syncCameraToPlayerPose/);
+  assert.match(htmlSrc, /showInMatchNotice|showKillAlert/);
+});

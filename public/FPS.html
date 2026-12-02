@@ -4433,6 +4433,15 @@
       }
 
       function showErrorBanner(msgText) {
+        if (
+          screenRoom.style.display !== "grid" &&
+          screenLobby.style.display !== "grid" &&
+          game &&
+          typeof game.showInMatchNotice === "function"
+        ) {
+          game.showInMatchNotice(msgText, "#ff6b4a");
+          return;
+        }
         const activeErr =
           screenRoom.style.display === "grid"
             ? document.getElementById("roomError")

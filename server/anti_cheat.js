@@ -31,8 +31,9 @@ function finiteVec3(v) {
 
 /**
  * Validate client-supplied shot origin against authoritative eye coordinates and wall LoS.
+ * Optional `extraEyeY` accommodates smooth client eyeHeight lerping during recent stance transitions.
  */
-export function validateShotOrigin(authEye, clientOrigin, arena) {
+export function validateShotOrigin(authEye, clientOrigin, arena, extraEyeY = null) {
   const safeEye = {
     x: Number.isFinite(authEye?.x) ? authEye.x : 0,
     y: Number.isFinite(authEye?.y) ? authEye.y : EYE_HEIGHT_STAND,
@@ -45,8 +46,9 @@ export function validateShotOrigin(authEye, clientOrigin, arena) {
     return { origin: safeEye, tampered: true, reason: "NON_FINITE_ORIGIN" };
   }
   const horiz = Math.hypot(clientOrigin.x - safeEye.x, clientOrigin.z - safeEye.z);
-  const vert = Math.abs(clientOrigin.y - safeEye.y);
-  if (horiz > 0.75 || vert > 0.55) {
+  const minEyeY = Number.isFinite(extraEyeY) ? Math.min(safeEye.y, extraEyeY) : safeEye.y;
+  const maxEyeY = Number.isFinite(extraEyeY) ? Math.max(safeEye.y, extraEyeY) : safeEye.y;
+  if (horiz > 0.75 || clientOrigin.y < minEyeY - 0.55 || clientOrigin.y > maxEyeY + 0.55) {
     return { origin: safeEye, tampered: true, reason: "ORIGIN_OFFSET_EXCEEDED" };
   }
   if (
