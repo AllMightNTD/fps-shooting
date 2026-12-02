@@ -2,7 +2,48 @@
  * Combat System: Weapons, Firing, M416 Recoil, AWM Ballistic Scope & Projectiles, Solo Drones.
  */
 
-import { ALLY_IFF_META, getEnemyHighlightPreset } from "/js/iff_system.js";
+import { ALLY_IFF_META, getEnemyHighlightPreset } from "./iff_system.js";
+
+/**
+ * Compute shot inaccuracy (radians) for the active weapon.
+ * Stationary scoped AWM shots with clear reticle settle onto pinpoint accuracy instead of waiting for post-ADS blur fade.
+ */
+export function computeEffectiveShotSpread(cfg, curFlags, scopeOut, horizSpeed, grounded, { computeWeaponSpreadFn, awmProfile } = {}) {
+  if (!cfg) return 0;
+  if (cfg.id === "sniper" && scopeOut && awmProfile) {
+    const scopeVisible = scopeOut.overlayAlpha >= 0.35 || scopeOut.adsT >= 0.78;
+    const spd = Number.isFinite(horizSpeed) ? Math.max(0, horizSpeed) : 0;
+    if (scopeVisible) {
+      if (spd <= 0.45 && grounded !== false) {
+        return awmProfile.settledSpread;
+      }
+      const moveRatio = Math.min(1.35, spd / Math.max(0.1, awmProfile.moveBlurSpeedRef));
+      return (
+        awmProfile.settledSpread +
+        moveRatio * awmProfile.moveMaxSpread +
+        (grounded === false ? awmProfile.airMaxSpread : 0)
+      );
+    }
+    if (scopeOut.adsT >= 0.5) return scopeOut.scopedSpread;
+  }
+  return typeof computeWeaponSpreadFn === "function" ? computeWeaponSpreadFn(cfg, curFlags) : cfg.baseSpread || 0;
+}
+
+/**
+ * Apply circular angular spread (radians) around camera right/up axes independent of FOV & aspect ratio.
+ */
+export function applyAngularSpread(dirVec, rightAxis, upAxis, spreadRad, u1 = 0.5, u2 = 0) {
+  if (!(spreadRad > 0) || !Number.isFinite(spreadRad)) return dirVec.normalize();
+  const clampedU1 = Math.max(0, Math.min(1, Number.isFinite(u1) ? u1 : 0.5));
+  const clampedU2 = Math.max(0, Math.min(1, Number.isFinite(u2) ? u2 : 0));
+  const r = Math.sqrt(clampedU1) * spreadRad;
+  const theta = clampedU2 * Math.PI * 2;
+  const dPitch = r * Math.sin(theta);
+  const dYaw = r * Math.cos(theta);
+  if (dPitch !== 0) dirVec.applyAxisAngle(rightAxis, dPitch);
+  if (dYaw !== 0) dirVec.applyAxisAngle(upAxis, dYaw);
+  return dirVec.normalize();
+}
 
 export function createCombatSystem({
   THREE,
@@ -67,6 +108,7 @@ export function createCombatSystem({
   const _muzFrom = new Vec();
   const _launchDir = new Vec();
   const _rightAxis = new Vec();
+  const _upAxis = new Vec();
   const _fallbackEnd = new Vec();
   const _awmPrevPos = new Vec();
   const _awmSeg = new Vec();
@@ -91,6 +133,7 @@ export function createCombatSystem({
   let scopeOut = awmScope.tick({ dt: 0, nowSec: 0 });
   let prevScopeSwayX = 0;
   let prevScopeSwayY = 0;
+  let lastHorizSpeed = 0;
   const awmProjectiles = [];
 
   let weapons = {};
@@ -565,7 +608,7 @@ export function createCombatSystem({
     }
   }
 
-  function buildLanFirePayload(weaponId, originVec, dirVec, shotSeed) {
+  function buildLanFirePayload(weaponId, originVec, dirVec, shotSeed, shotPitch = getPlayState().pitch) {
     const ps = getPlayState();
     return {
       weapon: weaponId,
@@ -573,11 +616,117 @@ export function createCombatSystem({
       origin: { x: originVec.x, y: originVec.y, z: originVec.z },
       dir: { x: dirVec.x, y: dirVec.y, z: dirVec.z },
       yaw: +ps.yaw.toFixed(4),
-      pitch: +(ps.pitch + kick).toFixed(4),
+      pitch: +shotPitch.toFixed(4),
       clientTime: Math.round(Date.now() + (net.clockOffsetMs || 0) - INTERP_DELAY_MS),
       seed: shotSeed,
       seq: localShotSeq,
     };
+  }
+
+  function applyPostShotRecoilAndEffects(cfg, st, ps, adsNow, nowMs) {
+    recoil = cfg.recoil || 0.07;
+    if (cfg.id === "m416") {
+      m416Recoil.onShotFired(
+        nowMs / 1000,
+        computeRecoilModifiers({ crouched: ps.crouched, prone: ps.prone, ads: adsNow > 0.5, grounded: ps.grounded }),
+      );
+      m416WasFiring = true;
+    } else {
+      kick += lerp(cfg.kickHip || 0.014, cfg.kickAds || 0.009, adsNow);
+    }
+    flashDur = cfg.id === "sniper" ? 0.058 : cfg.id === "pistol" ? 0.038 : 0.048;
+    flashPeak = cfg.id === "sniper" ? 3.4 : cfg.id === "pistol" ? 2.0 : 2.6;
+    flash = flashDur;
+    flashL.intensity = flashPeak;
+    shake = Math.min(0.24, shake + (cfg.id === "sniper" ? 0.075 : cfg.id === "pistol" ? 0.045 : 0.055) * (1 - 0.35 * adsNow));
+
+    muzzleFlashRig.trigger(cfg.id);
+    vmAnim.onShotFired(cfg.id, st.mag > 0, nowMs);
+    if (cfg.id === "sniper") {
+      awmScope.onShotFired(nowMs / 1000);
+      if (st.mag <= 0) awmScope.cancelAutoRescope();
+      input.adsToggled = false;
+      input.adsHeld = false;
+      testAimHeld = false;
+      audioEngine.snd.sniperShot();
+    } else if (cfg.id === "pistol") {
+      audioEngine.snd.pistolShot();
+    } else {
+      audioEngine.snd.shot();
+    }
+    if (cfg.id !== "sniper" || st.mag > 0) {
+      const militaryData = sceneMgr.getMilitaryData();
+      const underWater =
+        sceneMgr.getActiveMapId() === "harbor" ||
+        Boolean(militaryData && militaryData.samplePuddle && militaryData.samplePuddle(ps.P.x, ps.P.z) > 0.35);
+      audioEngine.snd.shell(underWater, cfg.id);
+    }
+    hudUi.hud();
+  }
+
+  function spawnAwmProjectile(originVec, dirVec, maxRange, shotSeed) {
+    awmProjectiles.push({
+      pos: originVec.clone(),
+      vel: dirVec.clone().multiplyScalar(AWM_SCOPE_PROFILE.muzzleVelocity),
+      traveled: 0,
+      maxRange: maxRange || 180,
+      seed: shotSeed,
+      weaponId: "sniper",
+    });
+    stepAwmProjectiles(0.012);
+  }
+
+  function fireAwmShot(cfg, st, ps, spread, shotPitch, shotSeed, maxDist) {
+    ray.setFromCamera({ x: 0, y: 0 }, cam);
+    _rightAxis.set(1, 0, 0).applyQuaternion(cam.quaternion).normalize();
+    _upAxis.set(0, 1, 0).applyQuaternion(cam.quaternion).normalize();
+    _launchDir.copy(ray.ray.direction);
+    applyAngularSpread(_launchDir, _rightAxis, _upAxis, spread, rnd(0, 1), rnd(0, 1));
+    const zeroRad = scopeOut.adsT >= 0.5 || scopeOut.overlayAlpha > 0 ? (scopeOut.zeroAngleDeg || 0) * DEG2RAD : 0;
+    if (zeroRad > 0) _launchDir.applyAxisAngle(_rightAxis, zeroRad).normalize();
+
+    if (scopeOut.hideWeaponModel) {
+      _muzFrom.copy(cam.position).addScaledVector(_upAxis, -0.032).addScaledVector(_launchDir, 0.45);
+    } else {
+      getViewmodelWorldPoint(muz, _muzFrom);
+    }
+
+    ray.set(ray.ray.origin, _launchDir);
+    ray.far = maxDist;
+    const candidates = gatherEnemyTargets();
+    const predEntity = candidates.length ? ray.intersectObjects(candidates, false)[0] : null;
+    const predWorld = raycastWorldWithSurface(ray.ray.origin, _launchDir, maxDist);
+    const end =
+      predEntity && (!predWorld || predEntity.distance <= predWorld.distance)
+        ? predEntity.point
+        : predWorld
+          ? predWorld.point
+          : _fallbackEnd.copy(ray.ray.origin).addScaledVector(_launchDir, maxDist);
+
+    ballisticsVfx.spawnMuzzleSmokeAndSparks(_muzFrom, _launchDir, cfg.id);
+    if (shouldSpawnTracer({ weaponId: cfg.id, shotIndex: localShotSeq, magRemaining: st.mag, isRemote: false })) {
+      ballisticsVfx.spawnTracer(_muzFrom, end, {
+        speed: 420,
+        length: 8.5,
+        width: 1.25,
+        opacity: 0.94,
+        fadeNearEnd: 1.4,
+        colorHex: 0xfff5d4,
+      });
+    }
+
+    if (ps.engineMode === "lan") {
+      if (typeof flushStateBeforeFire === "function") flushStateBeforeFire();
+      net.send(MSG.FIRE, buildLanFirePayload(cfg.id, ray.ray.origin, _launchDir, shotSeed, shotPitch));
+      spawnAwmProjectile(ray.ray.origin, _launchDir, cfg.maxRange, shotSeed);
+      return;
+    }
+    const botShotRes = ps.engineMode === "bots" && typeof onBotFire === "function"
+      ? onBotFire(cfg.id, ray.ray.origin, _launchDir, shotSeed)
+      : null;
+    if (!botShotRes || !botShotRes.hit) {
+      spawnAwmProjectile(ray.ray.origin, _launchDir, cfg.maxRange, shotSeed);
+    }
   }
 
   function shoot() {
@@ -607,163 +756,60 @@ export function createCombatSystem({
     st.nextFireAt = nowMs + cfg.fireInterval;
     localShotSeq++;
     const shotSeed = (Math.random() * 999999) | 0;
-
-    recoil = cfg.recoil || 0.07;
     const adsNow = vmAnim.getAds();
-    if (cfg.id === "m416") {
-      m416Recoil.onShotFired(
-        nowMs / 1000,
-        computeRecoilModifiers({ crouched: ps.crouched, prone: ps.prone, ads: adsNow > 0.5, grounded: ps.grounded }),
-      );
-      m416WasFiring = true;
-    } else {
-      kick += lerp(cfg.kickHip || 0.014, cfg.kickAds || 0.009, adsNow);
-    }
-    flashDur = cfg.id === "sniper" ? 0.058 : cfg.id === "pistol" ? 0.038 : 0.048;
-    flashPeak = cfg.id === "sniper" ? 3.4 : cfg.id === "pistol" ? 2.0 : 2.6;
-    flash = flashDur;
-    flashL.intensity = flashPeak;
-    shake = Math.min(0.24, shake + (cfg.id === "sniper" ? 0.14 : cfg.id === "pistol" ? 0.045 : 0.055) * (1 - 0.35 * adsNow));
+    const horizSpeed = Number.isFinite(ps.velX) && Number.isFinite(ps.velZ) ? Math.hypot(ps.velX, ps.velZ) : lastHorizSpeed;
+    const shotPitch = ps.pitch + kick;
 
-    muzzleFlashRig.trigger(cfg.id);
-    vmAnim.onShotFired(cfg.id, st.mag > 0, nowMs);
-    if (cfg.id === "sniper") {
-      awmScope.onShotFired(nowMs / 1000);
-      if (st.mag <= 0) awmScope.cancelAutoRescope();
-      input.adsToggled = false;
-      input.adsHeld = false;
-      testAimHeld = false;
-    }
-    if (cfg.id === "sniper") audioEngine.snd.sniperShot();
-    else if (cfg.id === "pistol") audioEngine.snd.pistolShot();
-    else audioEngine.snd.shot();
-    if (cfg.id !== "sniper" || st.mag > 0) {
-      const militaryData = sceneMgr.getMilitaryData();
-      const underWater =
-        sceneMgr.getActiveMapId() === "harbor" ||
-        Boolean(militaryData && militaryData.samplePuddle && militaryData.samplePuddle(ps.P.x, ps.P.z) > 0.35);
-      audioEngine.snd.shell(underWater, cfg.id);
-    }
-    hudUi.hud();
-
-    const spread =
-      cfg.id === "sniper" && scopeOut.adsT >= 0.5
-        ? scopeOut.scopedSpread
-        : computeWeaponSpread(cfg, ps.curFlags);
-    cam.rotation.set(ps.pitch + kick, ps.yaw, 0);
+    cam.rotation.set(shotPitch, ps.yaw, 0);
     cam.updateMatrixWorld(true);
-    ray.far = cfg.maxRange || 140;
-    ray.setFromCamera({ x: rnd(-spread, spread), y: rnd(-spread, spread) }, cam);
+    const maxDist = cfg.maxRange || 140;
+    ray.far = maxDist;
 
-    getViewmodelWorldPoint(muz, _muzFrom);
-    if (cfg.id === "sniper") {
-      const zeroRad = (scopeOut.zeroAngleDeg || 0) * DEG2RAD;
-      _launchDir.copy(ray.ray.direction);
-      if (zeroRad > 0) {
-        _rightAxis.set(1, 0, 0).applyQuaternion(cam.quaternion).normalize();
-        _launchDir.applyAxisAngle(_rightAxis, zeroRad).normalize();
-      }
-      const predHit = raycastWorldWithSurface(ray.ray.origin, _launchDir, cfg.maxRange || 180);
-      const end = predHit ? predHit.point : _fallbackEnd.copy(ray.ray.origin).addScaledVector(_launchDir, cfg.maxRange || 180);
-      ballisticsVfx.spawnMuzzleSmokeAndSparks(_muzFrom, _launchDir, cfg.id);
-      if (shouldSpawnTracer({ weaponId: cfg.id, shotIndex: localShotSeq, magRemaining: st.mag, isRemote: false })) {
-        ballisticsVfx.spawnTracer(_muzFrom, end, {
-          speed: 420,
-          length: 8.5,
-          width: 1.25,
-          opacity: 0.94,
-          fadeNearEnd: 1.4,
-          colorHex: 0xfff5d4,
-        });
-      }
-      if (ps.engineMode === "lan") {
-        if (typeof flushStateBeforeFire === "function") flushStateBeforeFire();
-        net.send(MSG.FIRE, buildLanFirePayload(cfg.id, ray.ray.origin, _launchDir, shotSeed));
-      } else if (ps.engineMode === "bots" && typeof onBotFire === "function") {
-        const botShotRes = onBotFire(cfg.id, ray.ray.origin, _launchDir, shotSeed);
-        if (!botShotRes || !botShotRes.hit) {
-          awmProjectiles.push({
-            pos: ray.ray.origin.clone(),
-            vel: _launchDir.clone().multiplyScalar(AWM_SCOPE_PROFILE.muzzleVelocity),
-            traveled: 0,
-            maxRange: cfg.maxRange || 180,
-            seed: shotSeed,
-            weaponId: "sniper",
-          });
-          stepAwmProjectiles(0.012);
-        }
-        if (st.mag === 0) reload();
-        return true;
-      }
-      awmProjectiles.push({
-        pos: ray.ray.origin.clone(),
-        vel: _launchDir.clone().multiplyScalar(AWM_SCOPE_PROFILE.muzzleVelocity),
-        traveled: 0,
-        maxRange: cfg.maxRange || 180,
-        seed: shotSeed,
-        weaponId: "sniper",
-      });
-      stepAwmProjectiles(0.012);
-      if (st.mag === 0) reload();
-      return true;
-    }
-
-    const candidates = gatherEnemyTargets();
-    const entityHit = candidates.length ? ray.intersectObjects(candidates, false)[0] : null;
-    const worldHit = raycastWorldWithSurface(ray.ray.origin, ray.ray.direction, ray.far);
-
-    let hitEntity = null;
-    let hitWorld = null;
-    if (entityHit && (!worldHit || entityHit.distance <= worldHit.distance)) {
-      hitEntity = entityHit;
-    } else if (worldHit) {
-      hitWorld = worldHit;
-    }
-
-    const end = hitEntity
-      ? hitEntity.point
-      : hitWorld
-        ? hitWorld.point
-        : ray.ray.at(cfg.maxRange || 110, _fallbackEnd);
-
-    ballisticsVfx.spawnMuzzleSmokeAndSparks(_muzFrom, ray.ray.direction, cfg.id);
-
-    if (shouldSpawnTracer({ weaponId: cfg.id, shotIndex: localShotSeq, magRemaining: st.mag, isRemote: false })) {
-      ballisticsVfx.spawnTracer(_muzFrom, end, {
-        speed: cfg.id === "pistol" ? 260 : 320,
-        length: cfg.id === "pistol" ? 4.4 : 6.0,
-        width: cfg.id === "pistol" ? 0.85 : 1.0,
-        opacity: 0.82,
-        fadeNearEnd: 1.85,
-        colorHex: 0xffe4a8,
-      });
-    }
-
-    if (ps.engineMode === "lan") {
-      if (typeof flushStateBeforeFire === "function") flushStateBeforeFire();
-      net.send(MSG.FIRE, buildLanFirePayload(cfg.id, ray.ray.origin, ray.ray.direction, shotSeed));
-    } else if (ps.engineMode === "bots" && typeof onBotFire === "function") {
-      const botShotRes = onBotFire(cfg.id, ray.ray.origin, ray.ray.direction, shotSeed);
-      if ((!botShotRes || !botShotRes.hit) && hitWorld) {
-        applyShotImpact({
-          hitEntity: null,
-          hitWorld,
-          dir: ray.ray.direction,
-          shotSeed,
-          weaponId: cfg.id,
-        });
-      }
-      if (st.mag === 0) reload();
-      return true;
-    }
-    applyShotImpact({
-      hitEntity,
-      hitWorld,
-      dir: ray.ray.direction,
-      shotSeed,
-      weaponId: cfg.id,
+    const spread = computeEffectiveShotSpread(cfg, ps.curFlags, scopeOut, horizSpeed, ps.grounded, {
+      computeWeaponSpreadFn: computeWeaponSpread,
+      awmProfile: AWM_SCOPE_PROFILE,
     });
 
+    if (cfg.id === "sniper") {
+      fireAwmShot(cfg, st, ps, spread, shotPitch, shotSeed, maxDist);
+    } else {
+      ray.setFromCamera({ x: rnd(-spread, spread), y: rnd(-spread, spread) }, cam);
+      getViewmodelWorldPoint(muz, _muzFrom);
+
+      const candidates = gatherEnemyTargets();
+      const entityHit = candidates.length ? ray.intersectObjects(candidates, false)[0] : null;
+      const worldHit = raycastWorldWithSurface(ray.ray.origin, ray.ray.direction, ray.far);
+      const hitEntity = entityHit && (!worldHit || entityHit.distance <= worldHit.distance) ? entityHit : null;
+      const hitWorld = !hitEntity && worldHit ? worldHit : null;
+      const end = hitEntity ? hitEntity.point : hitWorld ? hitWorld.point : ray.ray.at(cfg.maxRange || 110, _fallbackEnd);
+
+      ballisticsVfx.spawnMuzzleSmokeAndSparks(_muzFrom, ray.ray.direction, cfg.id);
+      if (shouldSpawnTracer({ weaponId: cfg.id, shotIndex: localShotSeq, magRemaining: st.mag, isRemote: false })) {
+        ballisticsVfx.spawnTracer(_muzFrom, end, {
+          speed: cfg.id === "pistol" ? 260 : 320,
+          length: cfg.id === "pistol" ? 4.4 : 6.0,
+          width: cfg.id === "pistol" ? 0.85 : 1.0,
+          opacity: 0.82,
+          fadeNearEnd: 1.85,
+          colorHex: 0xffe4a8,
+        });
+      }
+
+      if (ps.engineMode === "lan") {
+        if (typeof flushStateBeforeFire === "function") flushStateBeforeFire();
+        net.send(MSG.FIRE, buildLanFirePayload(cfg.id, ray.ray.origin, ray.ray.direction, shotSeed, shotPitch));
+        applyShotImpact({ hitEntity, hitWorld, dir: ray.ray.direction, shotSeed, weaponId: cfg.id });
+      } else if (ps.engineMode === "bots" && typeof onBotFire === "function") {
+        const botShotRes = onBotFire(cfg.id, ray.ray.origin, ray.ray.direction, shotSeed);
+        if ((!botShotRes || !botShotRes.hit) && hitWorld) {
+          applyShotImpact({ hitEntity: null, hitWorld, dir: ray.ray.direction, shotSeed, weaponId: cfg.id });
+        }
+      } else {
+        applyShotImpact({ hitEntity, hitWorld, dir: ray.ray.direction, shotSeed, weaponId: cfg.id });
+      }
+    }
+
+    applyPostShotRecoilAndEffects(cfg, st, ps, adsNow, nowMs);
     if (st.mag === 0) reload();
     return true;
   }
@@ -844,6 +890,7 @@ export function createCombatSystem({
   }
 
   function stepWeaponUpdate(dt, nowMs, canAct, activeControl, chatOpen, isSprinting, crouched, grounded, velX, velZ, lookState, prone = false) {
+    lastHorizSpeed = Math.hypot(velX || 0, velZ || 0);
     const isM416Active = SLOT_TO_WEAPON_ID[activeSlot] === "m416";
     const sCfg = settings ? settings.get() : { sens: 1, adsSens: 0.58, invertY: false, adsMode: "toggle", fov: 75 };
 
@@ -913,8 +960,9 @@ export function createCombatSystem({
       prevScopeSwayY = 0;
     }
 
-    recoil *= 1 - 12 * dt;
-    kick = Math.max(0, kick - dt * 0.12);
+    recoil *= 1 - Math.min(1, 12 * dt);
+    kick *= Math.exp(-18 * Math.min(Math.max(0, dt), 0.05));
+    if (kick < 1e-4) kick = 0;
     flash = Math.max(0, flash - dt);
     muzzleFlashRig.update(dt);
     flashL.intensity = flash > 0 ? Math.pow(Math.max(0, flash / Math.max(0.01, flashDur)), 1.4) * flashPeak : 0;
@@ -961,6 +1009,9 @@ export function createCombatSystem({
     triggerHurtShake: () => { shake = 0.25; },
     resetOnSetPose: () => {
       m416WasFiring = false;
+      kick = 0;
+      recoil = 0;
+      lastHorizSpeed = 0;
       m416Recoil.resetAll(nextMagazineSeed());
       awmScope.resetAll();
       scopeOut = awmScope.tick({ dt: 0, nowSec: 0 });
@@ -974,13 +1025,18 @@ export function createCombatSystem({
     resetVisualStateOnMatchStart: () => {
       flash = 0;
       flashL.intensity = 0;
+      kick = 0;
+      recoil = 0;
+      lastHorizSpeed = 0;
       localShotSeq = 0;
       testAimHeld = false;
     },
     resetOnStop: () => {
       flash = 0;
       flashL.intensity = 0;
-      localShotSeq = 0;
+      kick = 0;
+      recoil = 0;
+      lastHorizSpeed = 0;
       m416WasFiring = false;
       m416Recoil.resetAll(nextMagazineSeed());
       awmScope.resetAll();

@@ -336,6 +336,8 @@ export function createGameEngine({
 
   const _vmScratchPt = new Vec();
   function getViewmodelWorldPoint(node, outVec) {
+    vmCam.position.copy(cam.position);
+    vmCam.quaternion.copy(cam.quaternion);
     vmCam.updateMatrixWorld(true);
     node.getWorldPosition(_vmScratchPt);
     vmCam.worldToLocal(_vmScratchPt);
@@ -764,6 +766,8 @@ export function createGameEngine({
       P,
       yaw,
       pitch,
+      velX,
+      velZ,
       setHp: (next) => { hp = next; },
     }),
     onSoloGameOver: () => {

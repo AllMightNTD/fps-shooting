@@ -116,8 +116,8 @@ export const WEAPONS = Object.freeze({
     adsFov: 24,
     scopeOverlay: true,
     recoil: 0.14,
-    kickHip: 0.042,
-    kickAds: 0.028,
+    kickHip: 0.024,
+    kickAds: 0.011,
     damage: Object.freeze({ head: 180, body: 115, limb: 80 }),
     damageFalloff: Object.freeze({ startDist: 65, endDist: 160, minMultiplier: 0.92 }),
     ballistics: Object.freeze({

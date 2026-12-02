@@ -6,17 +6,19 @@
 
 _(ghi đè mỗi lần cập nhật)_
 
-- **Cập nhật lần cuối:** 2026-12-02 — Sửa triệt để lỗi người chơi mới đăng nhập/chơi lần đầu bị báo Anti-Cheat giả:
-  1. **Sửa vòng xoáy kẹt `SPEED_TAMPER` khi mạng giật & leo thang Khu Sa Mạc (`server/Match.js`, `server/protocol.js`, `public/js/game.js`):** Thêm `stallCredit` (`max 4.0m`, TTL `600ms`) hứng gói tụ dồn hợp lệ sau nghẽn `>= 120ms`, tự điều phối đồng bộ vị trí qua `MSG.POS_CORRECT` khi server clamp (`cooldown 100ms`), và nhận diện bước thoát thang (`isLadderExitStep`, ngưỡng `2.45m` cho thang tháp canh Sa Mạc) mà vẫn chặn/kick speedhack cố tình bỏ qua `POS_CORRECT`.
-  2. **Đồng bộ camera theo tư thế trước khi bắn & cửa sổ chuyển tư thế (`server/anti_cheat.js`, `server/Match.js`, `public/js/game.js`):** Cho phép `validateShotOrigin` chấp nhận khoảng `eyeHeight` cũ→mới trong `STANCE_TRANSITION_MS = 350ms` (`extraEyeY`) khi vừa ấn `C`/`Z` (vẫn giữ trần/tường LoS & `horiz <= 0.75`), đồng bộ `syncCameraToPlayerPose` trước `combat.stepWeaponUpdate` & khi `startLanMatch`, đồng thời tăng `FIRE_JITTER_MS` (`25 → 45ms`) để chịu rung mạng bình thường trên M416 `86ms`.
-  3. **Khóa vật lý/gửi `STATE` khi map LAN chưa cache xong & hiện cảnh báo trong trận (`public/js/game.js`, `public/FPS.html`):** Thêm cờ `awaitingMapReady` (+ `lanMapLoadEpoch`) trong `startLanMatch` tránh người chơi mới vừa vào phòng `desert`/`biolab`/`harbor` mô phỏng trên collider `military` khi map đang tải; chuyển `showErrorBanner` lúc đang ở trong trận sang `game.showInMatchNotice` (`hudUi.showKillAlert`, dùng `textContent` an toàn).
-  4. **Kiểm chứng:** `129/129` Node `.mjs` + `6/6` `test_lan_v2.js` + Playwright Chrome `repro_anticheat.py` (crouch/prone+fire tức thì và join giữa trận map `desert` chưa cache đều `0` `acEvents`, `0` `[DEBUG_AC]`).
-- **Dự án / Giai đoạn:** FPS Web Game — Hoàn tất sửa false-positive Anti-Cheat khi người chơi mới vào trận.
+- **Cập nhật lần cuối:** 2026-12-02 — Sửa chuẩn đường đạn & độ giật AWM khi bật ống ngắm (`public/js/combat.js`, `server/weapons.js`, `public/js/game.js`):
+  1. **Tách giật hậu phát bắn khỏi tia đạn (`combat.js`):** Tính hướng tia bắn (`shotPitch = ps.pitch + kick`) **TRƯỚC** khi cộng `kick` mới (`applyPostShotRecoilAndEffects`), sửa dứt điểm lỗi viên đạn đầu tiên (AWM & Pistol) bị hất lên `+1.6°` vào trời; truyền `shotPitch` đồng bộ lên `buildLanFirePayload`.
+  2. **Chuẩn hóa độ tản mát ngắm AWM theo góc tròn thực (`combat.js`, `computeEffectiveShotSpread`, `applyAngularSpread`):** Khi đã mở rõ ống ngắm (`overlayAlpha >= 0.35 || adsT >= 0.78`) và đứng yên trên mặt đất (`horizSpeed <= 0.45 && grounded`), đạn tụ thẳng tâm đỏ (`settledSpread = 0.00018`) thay vì văng ngẫu nhiên qua NDC `±0.038` làm trượt đầu lên trời hay tụt xuống chân; vẫn giữ phạt di chuyển/nhảy/no-scope theo hình nón tròn radian độc lập FOV & aspect.
+  3. **Kiềm chế giật camera AWM & căn trục tracer (`server/weapons.js`, `combat.js`, `game.js`):** Giảm `WEAPONS.sniper.kickAds` `0.028 → 0.011`, `kickHip` `0.042 → 0.024`, hồi mượt theo `exp(-18 * dt)`, đặt gốc tracer ngang trục mắt khi `hideWeaponModel` bật, dừng tracer trên mục tiêu nếu trúng và đồng bộ `vmCam` trong `getViewmodelWorldPoint`.
+  4. **Kiểm chứng:** `132/132` Node `.mjs` (gồm [test_awm_ballistics.mjs](file:///home/dev_ntd/Documents/FPS/server/tests/test_awm_ballistics.mjs)) + `6/6` `test_lan_v2.js` + Playwright Chrome E2E `repro_awm_scope.py` (2.5x tâm đầu `1.78m` trúng `head 180 dmg`; 5.0x tâm dưới bụng `1.01m` trúng `body 115 dmg`).
+- **Dự án / Giai đoạn:** FPS Web Game — Hoàn tất fix đường đạn & độ giật AWM khi bật ống ngắm.
 - **Nhánh Git đang làm:** `main`
 - **Đang làm dở:** Không có.
 - **Blocker:** Không có.
 
 ## 2. Quyết định đã chốt
+
+- [2026-12-02] **AWM Scoped Pre-Shot Accuracy & Angular Spread (`combat.js`, `weapons.js`):** Giữ tia đạn xuất phát tại góc ngắm trước khi cộng `kick` hậu phát bắn (`applyPostShotRecoilAndEffects`), giải tỏa `quickscopeMaxSpread` thành `settledSpread` khi ống ngắm đã hiện rõ & người chơi đứng yên, dùng `applyAngularSpread` radian tròn đều độc lập FOV/aspect, và hạ `kickAds` AWM (`0.028 → 0.011`) + căn gốc tracer trong `#sniperScope`.
 
 - [2026-12-02] **Anti-Cheat Tolerance + `MSG.POS_CORRECT` + Client Map-Ready Guard:** Bổ sung `stallCredit`, `POS_CORRECT` reconciliation, `isLadderExitStep`, cửa sổ `STANCE_TRANSITION_MS = 350ms` (`FIRE_JITTER_MS = 45ms`), và khóa vật lý client `awaitingMapReady` khi map LAN đang tải để loại bỏ cảnh báo/kick giả với người chơi mới hoặc mạng giật nhưng vẫn giữ nguyên kỷ luật chặn hack (`wall-peek`, `silent aim`, `macro`, `speedhack`).
 
@@ -33,6 +35,10 @@ _(ghi đè mỗi lần cập nhật)_
 - [x] Map 4 Khu Sa Mạc (`desert`) 3 tầng + đại tu độ chân thật hẻm núi/ánh sáng/kiến trúc/props quân sự — Ưu tiên: cao
 
 ## 4. Nhật ký bàn giao (mới nhất ở trên cùng)
+
+### [2026-12-02] Fix đường đạn & độ giật khi ngắm bắn AWM
+- **Đã làm:** Tách `applyPostShotRecoilAndEffects` ra sau raycast, trích `fireAwmShot` + `computeEffectiveShotSpread` + `applyAngularSpread` (`public/js/combat.js`), hạ `kickAds`/`kickHip` của AWM (`0.011`/`0.024`, `server/weapons.js`), đồng bộ `vmCam` & `velX`/`velZ` (`public/js/game.js`), bổ sung `server/tests/test_awm_ballistics.mjs`.
+- **Kiểm chứng:** `node --test server/tests/*.mjs` + `node server/tests/test_lan_v2.js` (`138/138` Node tests PASS) và Playwright Chrome E2E (`2.5x` đầu `1.78m` → `head 180 dmg`; `5.0x` dưới bụng `1.01m` → `body 115 dmg`).
 
 ### [2026-12-02] Sửa lỗi Anti-Cheat báo giả cho người chơi mới / vừa vào trận
 - **Đã làm:** Thêm `MSG.POS_CORRECT` (`server/protocol.js`), cập nhật `validateShotOrigin(..., extraEyeY)` (`server/anti_cheat.js`), bổ sung `stallCredit` / `isLadderExitStep` / `STANCE_TRANSITION_MS = 350ms` / `FIRE_JITTER_MS = 45ms` (`server/Match.js`), thêm `awaitingMapReady` + `syncCameraToPlayerPose` trước khi bắn + handler `POS_CORRECT` + `showInMatchNotice` (`public/js/game.js`, `public/FPS.html`) và regression tests (`test_server_hitreg_anticheat.mjs`, `test_desert_map.mjs`).
