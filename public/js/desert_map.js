@@ -681,10 +681,17 @@ function createTriplanarTerrainMaterial({ THREE, sandMaps, dirtAlbedo, gravelAlb
         vec3 dGroundCol = diffuseColor.rgb;
         vec3 dDirtCol = diffuseColor.rgb;
         if (dRockW < 0.99 || dUp > 0.78) {
-          vec2 gUvA = vDesertWPos.xz * 0.24;
-          dDirtCol = mapTexelToLinear(texture2D(uDirtMap, gUvA)).rgb;
+          vec2 gUvA = vDesertWPos.xz * 0.28;
+          vec2 gUvRot = vec2(vDesertWPos.x * 0.8 + vDesertWPos.z * 0.6, -vDesertWPos.x * 0.6 + vDesertWPos.z * 0.8);
+          vec3 dDirtMacro = mapTexelToLinear(texture2D(uDirtMap, gUvA)).rgb;
+          vec3 dDirtMicro = mapTexelToLinear(texture2D(uDirtMap, gUvRot * 0.86 + vec2(0.41, 0.17))).rgb;
+          dDirtCol = mix(dDirtMacro, dDirtMicro, 0.44);
+          // Fine sandy mineral grain breaks macro tiling & foreground blur at 1m distance
+          dGroundCol = mix(dGroundCol, dGroundCol * (0.86 + 0.30 * dDirtMicro), 0.55);
           if (dRockW < 0.99) {
-            vec3 dGravelCol = mapTexelToLinear(texture2D(uGravelMap, vDesertWPos.xz * 0.34)).rgb;
+            vec3 dGravelMacro = mapTexelToLinear(texture2D(uGravelMap, vDesertWPos.xz * 0.36)).rgb;
+            vec3 dGravelMicro = mapTexelToLinear(texture2D(uGravelMap, gUvRot * 1.02 + vec2(0.23, 0.67))).rgb;
+            vec3 dGravelCol = mix(dGravelMacro, dGravelMicro, 0.42);
             dGroundCol = mix(dGroundCol, dDirtCol, clamp(dMask.r * 0.92, 0.0, 1.0));
             dGroundCol = mix(dGroundCol, dGravelCol, clamp(dMask.g * 0.88, 0.0, 1.0));
             float dBlotch = 0.84 + 0.30 * dMask.b;
@@ -753,11 +760,14 @@ function buildDesertSkyDome(THREE, sunDir) {
         float elev = clamp(d.y, 0.0, 1.0);
         vec3 zenith = vec3(0.18, 0.42, 0.74);
         vec3 midSky = vec3(0.56, 0.70, 0.82);
-        vec3 horizon = vec3(0.90, 0.72, 0.52);
-        vec3 col = mix(horizon, midSky, pow(elev, 0.38));
-        col = mix(col, zenith, pow(elev, 1.12));
+        vec3 horizon = vec3(0.92, 0.74, 0.54);
+        vec3 col = mix(horizon, midSky, pow(elev, 0.34));
+        col = mix(col, zenith, pow(elev, 1.10));
+        // Warm airborne desert dust horizon scatter + backlit Mie sun halo
+        col += vec3(0.95, 0.72, 0.44) * (1.0 - smoothstep(0.0, 0.28, elev)) * 0.14;
         float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
-        col += vec3(1.0, 0.82, 0.54) * pow(sunDot, 10.0) * 0.38;
+        col += vec3(1.0, 0.82, 0.54) * pow(sunDot, 3.0) * 0.20;
+        col += vec3(1.0, 0.86, 0.60) * pow(sunDot, 10.0) * 0.42;
         col += vec3(1.0, 0.95, 0.84) * smoothstep(0.9980, 0.9993, sunDot) * 1.5;
         gl_FragColor = vec4(col, 1.0);
       }
@@ -770,7 +780,7 @@ function buildDesertSkyDome(THREE, sunDir) {
 }
 
 /**
- * Pre-bake procedural desert canyon PMREM EnvMap (crisp azure sky + deep warm canyon bounce).
+ * Pre-bake procedural desert canyon PMREM EnvMap (crisp azure sky + warm sunlit sand bounce + solar specular spot).
  */
 function buildDesertEnvMap(THREE, renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -779,12 +789,20 @@ function buildDesertEnvMap(THREE, renderer) {
   const sunDir = new THREE.Vector3(DESERT_SUN_POS.x, DESERT_SUN_POS.y, DESERT_SUN_POS.z).normalize();
   envScene.add(buildDesertSkyDome(THREE, sunDir));
   const bounceGeo = new THREE.SphereGeometry(200, 16, 12, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
-  const bounceMat = new THREE.MeshBasicMaterial({ color: 0x8e562c, side: THREE.BackSide });
+  const bounceMat = new THREE.MeshBasicMaterial({ color: 0xb87e4c, side: THREE.BackSide });
   envScene.add(new THREE.Mesh(bounceGeo, bounceMat));
-  const rt = pmrem.fromScene(envScene, 0.035);
+  // Overhead bright sky fill panel + warm desert bounce key so gunmetal/steel receivers gleam crisply
+  const specSpotGeo = new THREE.SphereGeometry(22, 12, 8);
+  const specSpotMat = new THREE.MeshBasicMaterial({ color: 0xfff0d0 });
+  const specSpot = new THREE.Mesh(specSpotGeo, specSpotMat);
+  specSpot.position.copy(sunDir).multiplyScalar(140);
+  envScene.add(specSpot);
+  const rt = pmrem.fromScene(envScene, 0.026);
   pmrem.dispose();
   bounceGeo.dispose();
   bounceMat.dispose();
+  specSpotGeo.dispose();
+  specSpotMat.dispose();
   return rt.texture;
 }
 
@@ -881,6 +899,10 @@ function appendAdobeArchitecturalDetails({ adobeBoxes, woodBoxes, darkRecessBoxe
     { x0: -20.05, x1: -19.55, y0: 4.2, y1: 7.5, z0: 5.9, z1: 6.4 },
     { x0: -34.0, x1: -32.6, y0: 7.4, y1: 8.65, z0: -14.4, z1: -13.1 },
     { x0: -35.6, x1: -34.2, y0: 7.4, y1: 8.55, z0: 12.6, z1: 13.8 },
+    // Grounded mudbrick exterior plinth aprons grounding Adobe walls into sand
+    { x0: -34.62, x1: -24.42, y0: 4.2, y1: 4.62, z0: -14.94, z1: -14.70 },
+    { x0: -36.34, x1: -27.86, y0: 4.2, y1: 4.62, z0: 14.08, z1: 14.32 },
+    { x0: -20.14, x1: -19.86, y0: 4.2, y1: 4.62, z0: -2.6, z1: 6.2 },
   );
 
   // 2. Heavy dark timber doorway lintel headers across Adobe portals & courtyard archway
@@ -1197,7 +1219,7 @@ export function createDesertMapLoader({ renderer, THREE }) {
     injectDesertWallWeathering(adobeMat, "desert_wall_weather_v1");
 
     const bunkerMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xf4e4cf,
       map: bunkerMaps.albedo,
       roughnessMap: bunkerMaps.mr,
       normalMap: bunkerMaps.normal,
@@ -1851,15 +1873,17 @@ export function createDesertMapLoader({ renderer, THREE }) {
     sunLight.position.set(DESERT_SUN_POS.x, DESERT_SUN_POS.y, DESERT_SUN_POS.z);
     // Keep castShadow = true invariant across Low/Med/High so Low->High never recompiles shaders!
     sunLight.castShadow = true;
-    sunLight.shadow.bias = -0.00045;
-    sunLight.shadow.normalBias = 0.042;
+    sunLight.shadow.bias = -0.00035;
+    sunLight.shadow.normalBias = 0.016;
     sunLight.shadow.camera.near = 8;
     sunLight.shadow.camera.far = 210;
+    sunLight.layers.enableAll();
     group.add(sunLight);
     group.add(sunLight.target);
 
     // Warm sunlit terracotta ground bounce keeps shadowed soldier gear & interiors readable while shadows remain deep
     const hemiLight = new THREE.HemisphereLight(0x88b6e2, 0xb06a34, 0.66);
+    hemiLight.layers.enableAll();
     group.add(hemiLight);
 
     const envMap = trackTex(buildDesertEnvMap(THREE, renderer));
@@ -1935,7 +1959,7 @@ export function createDesertMapLoader({ renderer, THREE }) {
       collision,
       envMap,
       fogColor: DESERT_FOG_HEX,
-      fogDensity: initialPreset.id === "low" ? 0.0064 : initialPreset.id === "medium" ? 0.0055 : 0.0049,
+      fogDensity: initialPreset.id === "low" ? 0.0088 : initialPreset.id === "medium" ? 0.0080 : 0.0074,
       extraTextures: trackedTextures,
       applyQualityPreset,
       updateShadowCenter,

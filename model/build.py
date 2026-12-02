@@ -393,6 +393,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--biolab-only", action="store_true", help="Build only Bio Lab 01 .glb/.bundle.js, shared JSON, and surface PNGs")
     parser.add_argument("--desert-only", action="store_true", help="Build only Khu Sa Mạc .glb/.bundle.js, heightmap/shared JSON, and surface PNGs")
     parser.add_argument("--arms-only", action="store_true", help="Build only fps_arms.glb/.bundle.js and female arm variant PNGs without overwriting Blender-baked soldiers")
+    parser.add_argument("--weapons-only", action="store_true", help="Build only m416, pistol, and awm .glb/.bundle.js without overwriting Blender-baked soldiers")
     parser.add_argument("--awm-only", action="store_true", help="Build only awm.glb/.bundle.js without overwriting Blender-baked soldiers")
     parser.add_argument("--all", action="store_true", help="Build both weapon/character models and map models")
     args = parser.parse_args(argv)
@@ -444,6 +445,33 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
         variant_paths = build_fps_arms_variant_assets(assets_dir, texture_size=tex_size)
+    elif args.weapons_only:
+        args.out.mkdir(parents=True, exist_ok=True)
+        weapon_specs = [
+            ("m416", lambda: export_glb(build_m416_nodes(texture_size=tex_size, seed=args.seed), scene_name="M416_PBR_Scene")),
+            ("pistol", lambda: build_pistol_glb(texture_size=tex_size)),
+            ("awm", lambda: build_awm_glb(texture_size=tex_size)),
+        ]
+        for w_name, build_fn in weapon_specs:
+            glb_bytes = build_fn()
+            stats = inspect_glb_stats(glb_bytes)
+            glb_path = args.out / f"{w_name}.glb"
+            bundle_path = args.out / f"{w_name}.bundle.js"
+            glb_path.write_bytes(glb_bytes)
+            export_js_bundle(glb_bytes, bundle_path, model_key=w_name)
+            results.append(
+                BuildArtifact(
+                    name=w_name,
+                    glb_path=glb_path,
+                    bundle_path=bundle_path,
+                    glb_bytes_len=len(glb_bytes),
+                    bundle_bytes_len=bundle_path.stat().st_size,
+                    node_count=stats["nodes"],
+                    mesh_count=stats["meshes"],
+                    total_vertices=stats["vertices"],
+                    total_triangles=stats["triangles"],
+                )
+            )
     elif args.biolab_only:
         bio_artifacts, variant_paths = _build_biolab_bundle(
             output_dir=args.out,

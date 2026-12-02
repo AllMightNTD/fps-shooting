@@ -796,6 +796,15 @@ export function createGameEngine({
   });
 
   input.attach(R.domElement);
+  addEventListener("keydown", (e) => {
+    if (e.code === "F3") {
+      e.preventDefault();
+      const on = sceneMgr.toggleColliderDebug();
+      if (activeState === "play") {
+        hudUi.showKillAlert(on ? "Collider Debug (F3): BẬT" : "Collider Debug (F3): TẮT", on ? "#4dff6e" : "#b8c4d4");
+      }
+    }
+  });
 
   function syncIffPreferences(st = null) {
     const cfg = st || (settings && settings.get ? settings.get() : {});
@@ -1323,6 +1332,8 @@ export function createGameEngine({
     velX = lerp(velX, targetVx, accelFactor);
     velZ = lerp(velZ, targetVz, accelFactor);
 
+    const prevX = P.x;
+    const prevZ = P.z;
     P.x += velX * dtFixed;
     P.z += velZ * dtFixed;
     const wasGrounded = grounded;
@@ -1333,6 +1344,8 @@ export function createGameEngine({
       activeCollision.stepPlayerMovement(
         mState,
         {
+          prevX,
+          prevZ,
           moveForward: f,
           isMoving: hasMove,
           jumpHeld: activeInput && !chatOpen && input.isDown("jump"),
@@ -1506,11 +1519,14 @@ export function createGameEngine({
       $("scoreboard").style.display = "none";
     }
 
-    physicsAccum = Math.min(0.1, physicsAccum + dt);
-    while (physicsAccum >= FIXED_DT) {
+    physicsAccum = Math.min(FIXED_DT * 5, physicsAccum + dt);
+    let physSteps = 0;
+    while (physicsAccum >= FIXED_DT && physSteps < 5) {
       stepPhysicsFixed(FIXED_DT, nowMs);
       physicsAccum -= FIXED_DT;
+      physSteps++;
     }
+    if (physSteps >= 5) physicsAccum = Math.min(physicsAccum, FIXED_DT * 0.5);
 
     if (!meAlive && (engineMode === "lan" || engineMode === "bots") && activeState === "play") {
       deathTimeSec += dt;
@@ -2252,6 +2268,8 @@ export function createGameEngine({
         freezeVfxClock = Boolean(paused);
         if (!paused) clock.getDelta();
       },
+      toggleColliderDebug: () => sceneMgr.toggleColliderDebug(),
+      setColliderDebug: (enabled) => sceneMgr.setColliderDebug(enabled),
       triggerRemoteFireTest: (ev) => combat.handleRemoteFireVisuals(ev),
       getViewmodelState: () => {
         const { armsCtrl: curArmsCtrl, armsRoot: curArmsRoot } = assetLoader.getArms();

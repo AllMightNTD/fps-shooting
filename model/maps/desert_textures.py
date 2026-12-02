@@ -116,24 +116,25 @@ def _build_sand_pbr(size: int, seed: int) -> tuple[bytes, bytes, bytes]:
 
 
 def _build_compacted_dirt_pbr(size: int, seed: int) -> tuple[bytes, bytes, bytes]:
-    """Compacted dusty ochre-sienna dirt road with baked crust, dry cracks & small embedded stones."""
+    """Compacted dusty ochre-sienna dirt road with crisp fine desiccation cracks & embedded mineral grit."""
     macro = _periodic_fbm(size, seed=seed + 81, octaves=(4, 8, 16))
-    mid = _periodic_fbm(size, seed=seed + 82, octaves=(16, 32))
+    mid = _periodic_fbm(size, seed=seed + 82, octaves=(16, 32, 64))
     fine = _periodic_fbm(size, seed=seed + 83, octaves=(32, 64, 128))
-    crack_src = _periodic_fbm(size, seed=seed + 84, octaves=(8, 16, 32))
-    cracks = np.power(np.clip(1.0 - np.abs((crack_src - 0.5) * 2.0), 0.0, 1.0), 8.0) * 0.65
-    stones = np.clip((fine - 0.72) * 3.8, 0.0, 1.0)
+    crack_src = _periodic_fbm(size, seed=seed + 84, octaves=(16, 32, 64))
+    # Crisp thin hairline desert hardpan cracks (never wide blurry mud blotches)
+    cracks = np.power(np.clip(1.0 - np.abs((crack_src - 0.5) * 2.0), 0.0, 1.0), 14.0) * 0.52
+    stones = np.clip((fine - 0.68) * 3.9, 0.0, 1.0)
 
-    height = np.clip(0.45 * macro + 0.30 * mid + 0.18 * fine + 0.16 * stones - cracks * 0.42, 0.0, 1.0)
-    # Deeper sun-baked dusty terracotta-brown hardpack contrasting cleanly against lighter blown sand
-    r = (146.0 + macro * 38.0 + (mid - 0.5) * 20.0 - stones * 18.0) * (1.0 - cracks * 0.38)
-    g = (104.0 + macro * 30.0 + (mid - 0.5) * 16.0 - stones * 16.0) * (1.0 - cracks * 0.40)
-    b = (68.0 + macro * 22.0 + (mid - 0.5) * 12.0 - stones * 12.0) * (1.0 - cracks * 0.38)
-    albedo = np.stack([np.clip(r, 34, 212), np.clip(g, 26, 178), np.clip(b, 18, 140)], axis=-1).astype(np.uint8)
+    height = np.clip(0.38 * macro + 0.34 * mid + 0.22 * fine + 0.16 * stones - cracks * 0.38, 0.0, 1.0)
+    # Warm sun-baked terracotta hardpack with fine mineral flecks
+    r = (152.0 + macro * 32.0 + (mid - 0.5) * 22.0 + (fine - 0.5) * 16.0 - stones * 18.0) * (1.0 - cracks * 0.34)
+    g = (110.0 + macro * 26.0 + (mid - 0.5) * 18.0 + (fine - 0.5) * 13.0 - stones * 16.0) * (1.0 - cracks * 0.36)
+    b = (72.0 + macro * 18.0 + (mid - 0.5) * 13.0 + (fine - 0.5) * 9.0 - stones * 12.0) * (1.0 - cracks * 0.34)
+    albedo = np.stack([np.clip(r, 36, 216), np.clip(g, 28, 182), np.clip(b, 20, 142)], axis=-1).astype(np.uint8)
 
-    rough = np.clip(0.84 + cracks * 0.12 + (1.0 - mid) * 0.06, 0.78, 0.97)
+    rough = np.clip(0.84 + cracks * 0.10 + (1.0 - fine) * 0.06, 0.78, 0.97)
     metal = np.zeros_like(rough)
-    return _encode_png(albedo), _make_mr_png(rough, metal), _height_to_normal_png(height, strength=3.4)
+    return _encode_png(albedo), _make_mr_png(rough, metal), _height_to_normal_png(height, strength=3.6)
 
 
 def _build_gravel_scree_pbr(size: int, seed: int) -> tuple[bytes, bytes, bytes]:
@@ -261,14 +262,14 @@ def _build_bunker_concrete_pbr(size: int, seed: int) -> tuple[bytes, bytes, byte
 
     height = np.clip(0.52 * macro + 0.28 * pits + 0.08 * board_grain - lift_line * 0.30 - tie_holes * 0.44, 0.0, 1.0)
 
-    # Weathered military bunker grey-taupe concrete stained with desert ochre dust & dark drip streaks
-    sand_dust = np.clip((dust_n - 0.38) * 1.05, 0.0, 0.56)
-    drip_dark = np.clip((streak - 0.55) * 1.4, 0.0, 0.36)
-    grey = (122.0 + (macro - 0.5) * 34.0 + (pits - 0.5) * 18.0 - lift_line * 20.0 - tie_holes * 38.0) * (1.0 - drip_dark * 0.45)
-    r = grey * 1.04 * (1.0 - sand_dust * 0.44) + 182.0 * (sand_dust * 0.44)
-    g = grey * 1.00 * (1.0 - sand_dust * 0.44) + 146.0 * (sand_dust * 0.44)
-    b = grey * 0.90 * (1.0 - sand_dust * 0.44) + 104.0 * (sand_dust * 0.44)
-    albedo = np.stack([np.clip(r, 28, 214), np.clip(g, 26, 202), np.clip(b, 22, 184)], axis=-1).astype(np.uint8)
+    # Warm sun-baked desert sandstone-tinted bunker concrete stained with ochre sand dust & drip streaks (zero sterile blue-grey)
+    sand_dust = np.clip((dust_n - 0.24) * 1.15, 0.18, 0.74)
+    drip_dark = np.clip((streak - 0.52) * 1.45, 0.0, 0.40)
+    grey = (118.0 + (macro - 0.5) * 34.0 + (pits - 0.5) * 20.0 - lift_line * 22.0 - tie_holes * 40.0) * (1.0 - drip_dark * 0.48)
+    r = grey * 1.09 * (1.0 - sand_dust * 0.52) + 190.0 * (sand_dust * 0.52)
+    g = grey * 0.99 * (1.0 - sand_dust * 0.52) + 148.0 * (sand_dust * 0.52)
+    b = grey * 0.80 * (1.0 - sand_dust * 0.52) + 98.0 * (sand_dust * 0.52)
+    albedo = np.stack([np.clip(r, 28, 214), np.clip(g, 24, 194), np.clip(b, 18, 162)], axis=-1).astype(np.uint8)
 
     rough = np.clip(0.84 + lift_line * 0.08 + (1.0 - macro) * 0.08 + drip_dark * 0.05, 0.76, 0.98)
     metal = np.full_like(rough, 0.02)
@@ -410,28 +411,30 @@ def _build_ammo_crate_pbr(size: int, seed: int) -> tuple[bytes, bytes, bytes]:
 
 
 def _build_burlap_sandbag_pbr(size: int, seed: int) -> tuple[bytes, bytes, bytes]:
-    """Natural weathered desert burlap cloth with fine woven jute threads & dust settling (NO checkerboard)."""
+    """Natural weathered desert burlap cloth with organic irregular jute fibers & cloth creases (zero regular grid)."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
     u = xx / size
     v = yy / size
 
     macro = _periodic_fbm(size, seed=seed + 121, octaves=(4, 8, 16))
     crease = _periodic_fbm(size, seed=seed + 122, octaves=(8, 16, 32))
-    dust = np.clip((_periodic_fbm(size, seed=seed + 123, octaves=(4, 16)) - 0.45) * 1.4, 0.0, 0.55)
-    # Fine woven canvas warp+weft threads (orthogonal high-frequency linen, not diagonal polka waffle)
-    warp_t = 0.5 + 0.5 * np.sin((u * 64.0 + (macro - 0.5) * 0.6) * (2.0 * np.pi))
-    weft_t = 0.5 + 0.5 * np.sin((v * 64.0 + (crease - 0.5) * 0.6) * (2.0 * np.pi))
-    linen = 0.5 * warp_t + 0.5 * weft_t
+    fiber_fine = _periodic_fbm(size, seed=seed + 124, octaves=(32, 64, 128))
+    dust = np.clip((_periodic_fbm(size, seed=seed + 123, octaves=(4, 16)) - 0.42) * 1.5, 0.0, 0.62)
+    # Irregular organic warped burlap fibers + cloth fold crease lines (zero repetitive checkerboard dots!)
+    warp_t = 0.5 + 0.5 * np.sin((u * 92.0 + (macro - 0.5) * 3.8 + (crease - 0.5) * 1.6) * (2.0 * np.pi))
+    weft_t = 0.5 + 0.5 * np.sin((v * 92.0 + (crease - 0.5) * 3.6 + (macro - 0.5) * 1.5) * (2.0 * np.pi))
+    linen = 0.36 * warp_t + 0.36 * weft_t + 0.28 * fiber_fine
+    fold_crease = np.power(np.clip(1.0 - np.abs((crease - 0.5) * 2.0), 0.0, 1.0), 6.0) * 0.38
 
-    height = np.clip(0.42 * macro + 0.30 * crease + 0.28 * linen, 0.0, 1.0)
-    r = (148.0 + (macro - 0.5) * 26.0 + (linen - 0.5) * 14.0) * (1.0 - dust * 0.28) + 186.0 * (dust * 0.28)
-    g = (122.0 + (macro - 0.5) * 22.0 + (linen - 0.5) * 12.0) * (1.0 - dust * 0.28) + 148.0 * (dust * 0.28)
-    b = (86.0 + (macro - 0.5) * 16.0 + (linen - 0.5) * 9.0) * (1.0 - dust * 0.28) + 104.0 * (dust * 0.28)
-    albedo = np.stack([np.clip(r, 38, 214), np.clip(g, 32, 186), np.clip(b, 22, 146)], axis=-1).astype(np.uint8)
+    height = np.clip(0.36 * macro + 0.28 * crease + 0.36 * linen - fold_crease * 0.5, 0.0, 1.0)
+    r = (146.0 + (macro - 0.5) * 28.0 + (linen - 0.5) * 14.0) * (1.0 - dust * 0.32 - fold_crease * 0.28) + 188.0 * (dust * 0.32)
+    g = (118.0 + (macro - 0.5) * 24.0 + (linen - 0.5) * 12.0) * (1.0 - dust * 0.32 - fold_crease * 0.30) + 148.0 * (dust * 0.32)
+    b = (82.0 + (macro - 0.5) * 18.0 + (linen - 0.5) * 9.0) * (1.0 - dust * 0.32 - fold_crease * 0.28) + 102.0 * (dust * 0.32)
+    albedo = np.stack([np.clip(r, 34, 214), np.clip(g, 28, 186), np.clip(b, 20, 146)], axis=-1).astype(np.uint8)
 
-    rough = np.clip(0.90 + (1.0 - linen) * 0.07, 0.84, 0.99)
+    rough = np.clip(0.90 + (1.0 - linen) * 0.07 + fold_crease * 0.04, 0.84, 0.99)
     metal = np.zeros_like(rough)
-    return _encode_png(albedo), _make_mr_png(rough, metal), _height_to_normal_png(height, strength=2.6)
+    return _encode_png(albedo), _make_mr_png(rough, metal), _height_to_normal_png(height, strength=2.8)
 
 
 def build_desert_textures(
@@ -455,7 +458,7 @@ def build_desert_textures(
     camo_net_rgba = _build_camo_net_rgba(prop_sz, seed + 650)
     jeep_a, jeep_mr, jeep_n = _build_desert_jeep_pbr(prop_sz, seed + 700)
     ammo_a, ammo_mr, ammo_n = _build_ammo_crate_pbr(prop_sz, seed + 800)
-    sb_a, sb_mr, sb_n = _build_burlap_sandbag_pbr(prop_sz, seed + 900)
+    sb_a, sb_mr, sb_n = _build_burlap_sandbag_pbr(surf_sz, seed + 900)
 
     return DesertTextures(
         sand_albedo=sand_a,

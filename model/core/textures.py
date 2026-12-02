@@ -160,7 +160,7 @@ def create_rain_and_metal_textures(
     streak = row_streak + col_wave
     micro_grain = np_rng.normal(0.0, 0.022, (size, size)).astype(np.float32)
 
-    rough = np.full((size, size), 0.46, dtype=np.float32) + streak * 0.65 + micro_grain * 0.70
+    rough = np.full((size, size), 0.41, dtype=np.float32) + streak * 0.65 + micro_grain * 0.70
     bump = np.full((size, size), 0.35, dtype=np.float32) + micro_grain * 0.15
     metal = np.full((size, size), 230.0, dtype=np.float32)
     droplet_mask = np.zeros((size, size), dtype=np.float32)
@@ -222,11 +222,11 @@ def create_rain_and_metal_textures(
     bump_u8 = (bump * 255.0).astype(np.uint8)
     normal_rgb = _height_to_normal(bump, strength=normal_strength)
 
-    # Anodized gunmetal albedo with edge wear
-    gm_base = np.array([82.0, 88.0, 96.0], dtype=np.float32)
-    gm_mod = (1.0 + streak * 0.45 + micro_grain * 0.35 - droplet_mask * 0.08)[..., None]
+    # Anodized gunmetal albedo with edge wear (lifted sRGB prevents crushing receivers to flat black)
+    gm_base = np.array([108.0, 116.0, 126.0], dtype=np.float32)
+    gm_mod = (1.0 + streak * 0.45 + micro_grain * 0.35 - droplet_mask * 0.06)[..., None]
     gm_albedo = gm_base[None, None, :] * gm_mod
-    wear_rgb = np.array([182.0, 188.0, 196.0], dtype=np.float32)[None, None, :]
+    wear_rgb = np.array([204.0, 210.0, 218.0], dtype=np.float32)[None, None, :]
     gm_albedo = np.clip(gm_albedo * (1.0 - 0.65 * edge_wear[..., None]) + wear_rgb * (0.65 * edge_wear[..., None]), 0, 255).astype(np.uint8)
 
     gm_mr_rgb = np.zeros((size, size, 3), dtype=np.uint8)
@@ -235,7 +235,7 @@ def create_rain_and_metal_textures(
 
     # Matte polymer: isotropic mold micro-grain only (no brushed streaks, no glossy droplets, B=0)
     poly_grain = np_rng.normal(0.0, 0.032, (size, size)).astype(np.float32)
-    poly_base = np.array([64.0, 68.0, 74.0], dtype=np.float32)
+    poly_base = np.array([80.0, 85.0, 92.0], dtype=np.float32)
     poly_albedo = np.clip(poly_base[None, None, :] * (1.0 + poly_grain[..., None] * 1.1), 0, 255).astype(np.uint8)
 
     poly_mr_rgb = np.zeros((size, size, 3), dtype=np.uint8)

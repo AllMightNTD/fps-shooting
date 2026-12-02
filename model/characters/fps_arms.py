@@ -282,28 +282,31 @@ def _validate_arms_variant(variant: str) -> str:
 
 def _urban_digital_camo_pattern(u_grid: np.ndarray, v_grid: np.ndarray) -> np.ndarray:
     """Generate crisp fine-grain matte charcoal urban digital camo matched to VANGUARD uniform."""
-    cu = np.floor(u_grid * 56.0).astype(np.int64)
-    cv = np.floor(v_grid * 38.0).astype(np.int64)
-    fu = np.floor(u_grid * 112.0).astype(np.int64)
-    fv = np.floor(v_grid * 76.0).astype(np.int64)
+    # Multi-scale rectilinear digital pixels (medium clusters + crisp micro flecks, zero sine polka ovals)
+    mu = np.floor(u_grid * 88.0).astype(np.int64)
+    mv = np.floor(v_grid * 64.0).astype(np.int64)
+    cu = np.floor(u_grid * 196.0).astype(np.int64)
+    cv = np.floor(v_grid * 144.0).astype(np.int64)
+    fu = np.floor(u_grid * 392.0).astype(np.int64)
+    fv = np.floor(v_grid * 288.0).astype(np.int64)
+    h_macro = ((mu * 374761393) ^ (mv * 668265263)) & 255
     h_coarse = ((cu * 73856093) ^ (cv * 19349663) ^ ((cu >> 1) * 83492791)) & 255
     h_fine = ((fu * 2654435761) ^ (fv * 2246822519)) & 255
 
     camo_rgb = np.empty((*u_grid.shape, 3), dtype=np.float32)
-    camo_rgb[...] = np.array([40.0, 44.0, 50.0], dtype=np.float32)
-    m_dark = (h_coarse < 68) | ((h_coarse < 105) & (h_fine < 110))
-    camo_rgb[m_dark] = np.array([28.0, 31.0, 36.0], dtype=np.float32)
-    m_mid = (~m_dark) & ((h_coarse > 152) | ((h_coarse > 125) & (h_fine > 158)))
+    camo_rgb[...] = np.array([42.0, 46.0, 52.0], dtype=np.float32)
+    m_dark = (h_macro < 72) | ((h_coarse < 96) & (h_fine < 130))
+    camo_rgb[m_dark] = np.array([31.0, 34.0, 39.0], dtype=np.float32)
+    m_mid = (~m_dark) & ((h_macro > 168) | ((h_coarse > 142) & (h_fine > 148)))
     camo_rgb[m_mid] = np.array([56.0, 62.0, 70.0], dtype=np.float32)
-    m_light = (h_coarse > 214) & (h_fine > 96)
-    camo_rgb[m_light] = np.array([78.0, 86.0, 96.0], dtype=np.float32)
-    # Soft 1-tap neighbor blend removes harsh blocky stair-stepping when viewed close up in FPP
+    m_light = (h_coarse > 212) & (h_fine > 112) & (h_macro > 110)
+    camo_rgb[m_light] = np.array([72.0, 79.0, 88.0], dtype=np.float32)
     camo_smooth = (
-        camo_rgb * 0.56
-        + np.roll(camo_rgb, 1, axis=1) * 0.11
-        + np.roll(camo_rgb, -1, axis=1) * 0.11
-        + np.roll(camo_rgb, 1, axis=0) * 0.11
-        + np.roll(camo_rgb, -1, axis=0) * 0.11
+        camo_rgb * 0.52
+        + np.roll(camo_rgb, 1, axis=1) * 0.12
+        + np.roll(camo_rgb, -1, axis=1) * 0.12
+        + np.roll(camo_rgb, 1, axis=0) * 0.12
+        + np.roll(camo_rgb, -1, axis=0) * 0.12
     )
     return camo_smooth
 
@@ -373,15 +376,15 @@ def _paint_arms_sleeve(
         )
     else:
         v_grid_sl = yy / max(1.0, float(size - 1))
-        # Smooth continuous ripstop twill fabric micro-weave (zero binary pixel aliasing)
-        twill_u = 0.5 + 0.5 * np.sin(u_grid * (2.0 * np.pi * 190.0))
-        twill_v = 0.5 + 0.5 * np.sin(v_grid_sl * (2.0 * np.pi * 190.0))
+        # Smooth continuous ripstop twill fabric micro-weave (fine cordura threads, zero pixel aliasing)
+        twill_u = 0.5 + 0.5 * np.sin(u_grid * (2.0 * np.pi * 280.0))
+        twill_v = 0.5 + 0.5 * np.sin(v_grid_sl * (2.0 * np.pi * 280.0))
         rip_grid = np.clip((twill_u * 0.5 + twill_v * 0.5) ** 2.0, 0.0, 1.0).astype(np.float32)
-        rip_fine = (0.5 + 0.5 * np.sin((u_grid + v_grid_sl) * (2.0 * np.pi * 240.0))) * 0.024
+        rip_fine = (0.5 + 0.5 * np.sin((u_grid + v_grid_sl) * (2.0 * np.pi * 340.0))) * 0.018
         camo_base = _urban_digital_camo_pattern(u_grid, v_grid_sl)
         cuff_base = np.array([25.0, 28.0, 32.0], dtype=np.float32)  # matte dark charcoal cuff
 
-        sleeve_factor = (0.66 + 0.36 * crest_t) * (1.0 - 0.065 * rip_grid - rip_fine)
+        sleeve_factor = (0.68 + 0.34 * crest_t) * (1.0 - 0.045 * rip_grid - rip_fine)
         sleeve_rgb = camo_base * sleeve_factor[..., None]
         cuff_rgb = cuff_base[None, None, :] * (0.86 + 0.14 * rib_wave)[..., None] * (0.74 + 0.28 * crest_t)[..., None]
         sleeve_final_rgb = sleeve_rgb * (1.0 - cuff_t[..., None]) + cuff_rgb * cuff_t[..., None]

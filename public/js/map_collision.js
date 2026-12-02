@@ -5,11 +5,15 @@
  */
 
 import {
+  AUTO_STEP_HEIGHT,
+  MAX_LEDGE_ASSIST_DROP,
   PLAYER_RADIUS,
   STAND_UP_CLEARANCE,
+  WALKABLE_PROP_TAGS,
   computePropSupportFloorY,
   getColliderProfile,
   raycastHeightfield,
+  resolveHorizontalCollision,
   sampleHeightfieldNormal,
 } from "./spawn_rules.js";
 
@@ -313,71 +317,20 @@ export function createMapCollision({
     return null;
   }
 
-  function resolveHorizontal(pos, crouched, radius = PLAYER_RADIUS, prone = false, airCrouched = false, grounded = true) {
-    const { pHeight, footOffset } = getColliderProfile({ crouched, prone, grounded, airCrouched });
-    const minFootClear = pos.y + footOffset;
-    const maxHeadY = pos.y + pHeight;
-
-    // 2-pass push-out prevents corner snagging at warehouse doors and L-walls
-    for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < boxes.length; i++) {
-        const b = boxes[i];
-        if (b.bulletOnly) continue;
-        const by0 = b.y0 ?? 0;
-        if (maxHeadY <= by0 + 0.04 || minFootClear >= b.y1) continue;
-        const cx = Math.max(b.x0, Math.min(pos.x, b.x1));
-        const cz = Math.max(b.z0, Math.min(pos.z, b.z1));
-        const dx = pos.x - cx;
-        const dz = pos.z - cz;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < radius * radius) {
-          if (d2 > 1e-8) {
-            const d = Math.sqrt(d2);
-            pos.x += (dx / d) * (radius - d);
-            pos.z += (dz / d) * (radius - d);
-          } else {
-            // Inside box fallback: push out along minimum penetration axis
-            const ox0 = Math.abs(pos.x - b.x0);
-            const ox1 = Math.abs(b.x1 - pos.x);
-            const oz0 = Math.abs(pos.z - b.z0);
-            const oz1 = Math.abs(b.z1 - pos.z);
-            const m = Math.min(ox0, ox1, oz0, oz1);
-            if (m === ox0) pos.x = b.x0 - radius;
-            else if (m === ox1) pos.x = b.x1 + radius;
-            else if (m === oz0) pos.z = b.z0 - radius;
-            else pos.z = b.z1 + radius;
-          }
-        }
-      }
-
-      for (let i = 0; i < obbs.length; i++) {
-        const o = obbs[i];
-        if (o.bulletOnly) continue;
-        if (maxHeadY <= o.cy - o.hy + 0.04 || minFootClear >= o.cy + o.hy) continue;
-        const c = Math.cos(o.yaw);
-        const s = Math.sin(o.yaw);
-        const rx = pos.x - o.cx;
-        const rz = pos.z - o.cz;
-        const lx = rx * c - rz * s;
-        const lz = rx * s + rz * c;
-        const clx = Math.max(-o.hx, Math.min(lx, o.hx));
-        const clz = Math.max(-o.hz, Math.min(lz, o.hz));
-        const dx = lx - clx;
-        const dz = lz - clz;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < radius * radius) {
-          const d = Math.sqrt(d2) || 0.001;
-          const pushL = radius - d;
-          const plx = (dx / d) * pushL;
-          const plz = (dz / d) * pushL;
-          pos.x += plx * c + plz * s;
-          pos.z += -plx * s + plz * c;
-        }
-      }
-    }
-
-    pos.x = Math.max(bounds.minX + radius, Math.min(bounds.maxX - radius, pos.x));
-    pos.z = Math.max(bounds.minZ + radius, Math.min(bounds.maxZ - radius, pos.z));
+  function resolveHorizontal(pos, crouched, radius = PLAYER_RADIUS, prone = false, airCrouched = false, grounded = true, vy = 0) {
+    resolveHorizontalCollision(pos, {
+      boxes,
+      obbs,
+      walkableSlabs,
+      heightfield,
+      bounds,
+      radius,
+      crouched,
+      prone,
+      grounded,
+      airCrouched,
+      vy,
+    });
   }
 
   function canStandUp(x, y, z, radius = PLAYER_RADIUS - 0.03, targetHeight = STAND_UP_CLEARANCE) {
@@ -435,9 +388,10 @@ export function createMapCollision({
   }
 
   /**
-   * Step vertical motion, walkable slab/prop landings, ladder climb, auto step-up, and wall sliding.
+   * Step vertical motion, walkable slab/prop landings, heightfield cliff slide, ladder climb,
+   * auto step-up (≤ 0.50m), shared Ledge-Assist, and anti-tunneling fixed sub-stepping (max 4 steps).
    */
-  function stepPlayerMovement(state, { moveForward = 0, isMoving = false, jumpHeld = false, crouched = false, prone = false, airCrouched = false, radius = PLAYER_RADIUS }, dt) {
+  function stepPlayerMovementSingle(state, { moveForward = 0, isMoving = false, jumpHeld = false, crouched = false, prone = false, airCrouched = false, radius = PLAYER_RADIUS }, dt) {
     const ladder = prone ? null : findLadder(state.x, state.y, state.z);
     if (ladder && (state.onLadder || (moveForward > 0.1 || jumpHeld) || (state.y > 0.2 && moveForward < -0.1))) {
       stepLadderClimb(state, ladder, moveForward, jumpHeld, dt);
@@ -453,16 +407,15 @@ export function createMapCollision({
     clampAgainstCeiling(state, prevY, pHeight, radius);
 
     const floorY = getSupportFloorY(state.x, state.z, state.y);
-    // Block upward prop-snapping when rising or above normal jump peak unless Crouch-Jumping or grounded.
-    const maxSnapUp = (wasGrounded || isAirCrouch) ? 0.48 : 0.08;
+    // Allow snappy landings on walkable slabs/props while protecting Crouch-Jump gate on >1.22m vehicles
+    const maxSnapUp = (wasGrounded || isAirCrouch) ? (AUTO_STEP_HEIGHT + 0.04) : MAX_LEDGE_ASSIST_DROP;
     const canLandOnFloor = state.vy <= 0 && prevY >= floorY - maxSnapUp;
-    // Gentle downhill slope-sticking (e.g. desert sand ramps & descending stairs) without blocking cliff drops.
     const stickDownSlope =
       wasGrounded &&
       !jumpHeld &&
       state.vy <= 0 &&
       prevY > floorY &&
-      prevY - floorY <= 0.46;
+      prevY - floorY <= AUTO_STEP_HEIGHT + 0.02;
     if (state.y <= 0 || (canLandOnFloor && state.y <= floorY) || stickDownSlope) {
       state.y = Math.max(0, floorY);
       state.vy = 0;
@@ -471,16 +424,37 @@ export function createMapCollision({
       state.grounded = false;
     }
 
-    // Auto Step-Up: when grounded and moving (forward/back or strafe), snap over small ledges ≤ 0.44 m.
+    const inAir = !state.grounded;
+    resolveHorizontal(state, crouched, radius, prone, inAir && (airCrouched || crouched), state.grounded, state.vy);
+
+    // Auto Step-Up (≤ 0.50m): run after wall/cliff slide so grounded lateral movement steps smoothly without snagging
     if (state.grounded && (isMoving || moveForward !== 0)) {
-      const stepFloor = getSupportFloorY(state.x, state.z, state.y + 0.44);
-      if (stepFloor > state.y && stepFloor <= state.y + 0.44) {
+      const stepFloor = getSupportFloorY(state.x, state.z, state.y + AUTO_STEP_HEIGHT + 1e-4);
+      if (stepFloor > state.y && stepFloor <= state.y + AUTO_STEP_HEIGHT + 1e-4) {
         state.y = stepFloor;
+        state.vy = 0;
       }
     }
+  }
 
-    const inAir = !state.grounded;
-    resolveHorizontal(state, crouched, radius, prone, inAir && (airCrouched || crouched), state.grounded);
+  function stepPlayerMovement(state, opts = {}, rawDt = 1 / 60) {
+    const dt = Math.min(Math.max(Number(rawDt) || 0, 0), 1 / 12);
+    const subSteps = Math.min(4, Math.max(1, Math.ceil(dt / (1 / 60))));
+    const subDt = subSteps > 0 ? dt / subSteps : dt;
+    const hasPrev = Number.isFinite(opts.prevX) && Number.isFinite(opts.prevZ) && subSteps > 1;
+    const stepDx = hasPrev ? (state.x - opts.prevX) / subSteps : 0;
+    const stepDz = hasPrev ? (state.z - opts.prevZ) / subSteps : 0;
+    if (hasPrev) {
+      state.x = opts.prevX;
+      state.z = opts.prevZ;
+    }
+    for (let s = 0; s < subSteps; s++) {
+      if (hasPrev) {
+        state.x += stepDx;
+        state.z += stepDz;
+      }
+      stepPlayerMovementSingle(state, opts, subDt);
+    }
   }
 
   /**
@@ -634,6 +608,7 @@ export function createMapCollision({
     obbs,
     walkableSlabs,
     ladders,
+    heightfield,
     bvhEntries,
     getSupportFloorY,
     findLadder,
@@ -642,5 +617,116 @@ export function createMapCollision({
     stepPlayerMovement,
     raycastShot,
   };
+}
+
+/**
+ * Build lightweight color-coded wireframe overlay (`F3` debug) visualizing boxes, OBBs, walkable slabs, and steep heightfield cliffs.
+ */
+export function buildColliderDebugGroup(THREE, collision) {
+  const grp = new THREE.Group();
+  grp.name = "collider_debug_overlay";
+  if (!collision) return grp;
+
+  const WALKABLE_TAGS = WALKABLE_PROP_TAGS;
+  const solidBoxVerts = [];
+  const walkableVerts = [];
+  const moveOnlyVerts = [];
+  const solidObbVerts = [];
+  const cliffVerts = [];
+
+  const pushBox = (arr, cx, cy, cz, hx, hy, hz, yaw = 0) => {
+    const c = yaw ? Math.cos(yaw) : 1;
+    const s = yaw ? Math.sin(yaw) : 0;
+    const pts = [];
+    for (const sy of [-1, 1]) {
+      for (const [lx, lz] of [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]) {
+        pts.push(cx + lx * c + lz * s, cy + sy * hy, cz - lx * s + lz * c);
+      }
+    }
+    const edges = [
+      0, 1, 1, 2, 2, 3, 3, 0,
+      4, 5, 5, 6, 6, 7, 7, 4,
+      0, 4, 1, 5, 2, 6, 3, 7,
+    ];
+    for (let i = 0; i < edges.length; i++) {
+      const idx = edges[i] * 3;
+      arr.push(pts[idx], pts[idx + 1], pts[idx + 2]);
+    }
+  };
+
+  for (const b of collision.boxes || []) {
+    if (b.bulletOnly) continue;
+    const by0 = b.y0 ?? 0;
+    const cx = 0.5 * (b.x0 + b.x1);
+    const cy = 0.5 * (by0 + b.y1);
+    const cz = 0.5 * (b.z0 + b.z1);
+    const hx = 0.5 * (b.x1 - b.x0);
+    const hy = 0.5 * (b.y1 - by0);
+    const hz = 0.5 * (b.z1 - b.z0);
+    const target = b.moveOnly
+      ? moveOnlyVerts
+      : WALKABLE_TAGS.has(b.tag)
+        ? walkableVerts
+        : solidBoxVerts;
+    pushBox(target, cx, cy, cz, hx, hy, hz, 0);
+  }
+  for (const s of collision.walkableSlabs || []) {
+    pushBox(
+      walkableVerts,
+      0.5 * (s.x0 + s.x1),
+      0.5 * (s.y0 + s.y1),
+      0.5 * (s.z0 + s.z1),
+      0.5 * (s.x1 - s.x0),
+      0.5 * (s.y1 - s.y0),
+      0.5 * (s.z1 - s.z0),
+      0,
+    );
+  }
+  for (const o of collision.obbs || []) {
+    if (o.bulletOnly) continue;
+    const target = o.moveOnly
+      ? moveOnlyVerts
+      : WALKABLE_TAGS.has(o.tag)
+        ? walkableVerts
+        : solidObbVerts;
+    pushBox(target, o.cx, o.cy, o.cz, o.hx, o.hy, o.hz, o.yaw || 0);
+  }
+  const hf = collision.heightfield;
+  if (hf && Array.isArray(hf.heights) && hf.heights.length) {
+    const { gridW, gridD, minX, maxX, minZ, maxZ, heights } = hf;
+    const cellX = (maxX - minX) / Math.max(1, gridW - 1);
+    const cellZ = (maxZ - minZ) / Math.max(1, gridD - 1);
+    for (let iz = 1; iz < gridD - 1; iz++) {
+      const wz = minZ + iz * cellZ;
+      for (let ix = 1; ix < gridW - 1; ix++) {
+        const wx = minX + ix * cellX;
+        const i = iz * gridW + ix;
+        const n = sampleHeightfieldNormal(hf, wx, wz);
+        if (n.ny < 0.62) {
+          const h0 = heights[i] + 0.06;
+          const hx1 = heights[i + 1] + 0.06;
+          const hz1 = heights[i + gridW] + 0.06;
+          cliffVerts.push(wx, h0, wz, wx + cellX, hx1, wz, wx, h0, wz, wx, hz1, wz + cellZ);
+        }
+      }
+    }
+  }
+
+  const addLayer = (verts, colorHex, name) => {
+    if (!verts.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+    const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85, depthWrite: false });
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.name = name;
+    lines.frustumCulled = false;
+    grp.add(lines);
+  };
+  addLayer(solidBoxVerts, 0x00e5ff, "debug_solid_boxes");
+  addLayer(solidObbVerts, 0xff44ff, "debug_solid_obbs");
+  addLayer(walkableVerts, 0x4dff6e, "debug_walkable_surfaces");
+  addLayer(moveOnlyVerts, 0xffd633, "debug_move_only");
+  addLayer(cliffVerts, 0xff5522, "debug_heightfield_cliffs");
+  return grp;
 }
 

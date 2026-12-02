@@ -2,6 +2,7 @@
  * Scene Lifecycle, Graphics Quality Tiering, Multi-Map Cache, GPU Warmup & Weather.
  */
 
+import { buildColliderDebugGroup } from "/js/map_collision.js";
 import { computeRoomPreviewPlacement } from "/js/room_preview_math.js";
 
 export function createSceneManager({
@@ -102,6 +103,37 @@ export function createSceneManager({
   let pendingQualityApply = false;
   let suppressSettingsQualitySync = false;
   let activeQualityApplyPromise = Promise.resolve(activeQuality);
+
+  let colliderDebugEnabled = false;
+  let colliderDebugOverlay = null;
+  let colliderDebugMapId = null;
+
+  function disposeColliderDebugOverlay() {
+    if (!colliderDebugOverlay) return;
+    S.remove(colliderDebugOverlay);
+    colliderDebugOverlay.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
+    });
+    colliderDebugOverlay = null;
+    colliderDebugMapId = null;
+  }
+
+  function syncColliderDebugOverlay() {
+    if (!colliderDebugEnabled || !activeCollision) {
+      disposeColliderDebugOverlay();
+      return false;
+    }
+    if (colliderDebugOverlay && colliderDebugMapId === currentActiveMapId) {
+      colliderDebugOverlay.visible = true;
+      return true;
+    }
+    disposeColliderDebugOverlay();
+    colliderDebugOverlay = buildColliderDebugGroup(THREE, activeCollision);
+    colliderDebugMapId = currentActiveMapId;
+    S.add(colliderDebugOverlay);
+    return true;
+  }
 
   let lobbyViewMode = "home";
   let lobbyOrbitAngle = 0.45;
@@ -433,8 +465,8 @@ export function createSceneManager({
             o.material.needsUpdate = true;
           }
           const mName = o.material.name || "";
-          if (mName.includes("GunMetal") || mName.includes("Slide") || mName.includes("ScopePBR")) {
-            o.material.envMapIntensity = isMilitary || isDesert ? 1.18 : isBiolab ? 1.12 : 1.05;
+          if (mName.includes("GunMetal") || mName.includes("Slide") || mName.includes("ScopePBR") || mName.includes("Steel")) {
+            o.material.envMapIntensity = isMilitary || isDesert ? 1.38 : isBiolab ? 1.24 : 1.12;
           }
         }
       });
@@ -631,6 +663,12 @@ export function createSceneManager({
   }
 
   function activateCachedMap(mapId) {
+    const ok = activateCachedMapInner(mapId);
+    if (ok) syncColliderDebugOverlay();
+    return ok;
+  }
+
+  function activateCachedMapInner(mapId) {
     const target = normalizeMapId(mapId);
     ballisticsVfx.clear();
     if (target === "harbor") {
@@ -719,7 +757,7 @@ export function createSceneManager({
       cam.updateProjectionMatrix();
       S.background = new THREE.Color(desertData.fogColor);
       const desertFogDensity =
-        activeQuality.preset.id === "low" ? 0.0064 : activeQuality.preset.id === "medium" ? 0.0055 : 0.0049;
+        activeQuality.preset.id === "low" ? 0.0088 : activeQuality.preset.id === "medium" ? 0.0080 : 0.0074;
       S.fog = new THREE.FogExp2(desertData.fogColor, desertFogDensity);
       applySceneEnvMap(desertData.envMap, "desert");
       if (assetLoader && typeof assetLoader.applyIffSettings === "function") {
@@ -1354,6 +1392,17 @@ export function createSceneManager({
     activateSyncIfCached: (mapId) => mapGuard.activateSyncIfCached(mapId),
     buildMapAssetsAsync,
     activateCachedMap,
+    setColliderDebug: (enabled) => {
+      colliderDebugEnabled = Boolean(enabled);
+      syncColliderDebugOverlay();
+      return colliderDebugEnabled;
+    },
+    toggleColliderDebug: () => {
+      colliderDebugEnabled = !colliderDebugEnabled;
+      syncColliderDebugOverlay();
+      return colliderDebugEnabled;
+    },
+    isColliderDebugEnabled: () => colliderDebugEnabled,
     warmupGpuForMap,
     prepareMap,
     ensureMapActive,

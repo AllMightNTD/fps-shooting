@@ -1057,39 +1057,59 @@ def build_desert_layout() -> dict[str, Any]:
         _box(5.1, 9.7, 7.35, 7.65, -32.2, -27.7, "radar_bastion_cap"),
     ])
 
-    # Grounded Chiseled Angular Sandstone Rock Clusters (replaces flat disc boulders!)
+    # Grounded Chiseled Angular Sandstone Rock Clusters (strictly <1.10m walkable OR >=1.80m tall wall; zero 1.21-1.60m deadzone!)
     rock_clusters = [
-        # Pit floor corner talus scree (y=0.0m, strictly clear of spawns, containers & stairs)
-        {"pos": [-11.8, 0.0, -10.2], "rotY": 0.42, "scale": [0.95, 0.90, 0.92]},
-        {"pos": [-11.8, 0.0, 8.2], "rotY": 1.65, "scale": [0.88, 0.85, 0.90]},
-        {"pos": [11.8, 0.0, -9.8], "rotY": 2.40, "scale": [0.92, 0.92, 0.88]},
-        {"pos": [11.8, 0.0, 8.4], "rotY": -0.75, "scale": [0.86, 0.82, 0.88]},
+        # Pit floor corner talus scree (y=0.0m, walkable 0.92..1.05m boulder steps clear of spawns & stairs)
+        {"pos": [-11.8, 0.0, -10.2], "rotY": 0.42, "scale": [0.95, 0.78, 0.92]},
+        {"pos": [-11.8, 0.0, 8.2], "rotY": 1.65, "scale": [0.88, 0.76, 0.90]},
+        {"pos": [11.8, 0.0, -9.8], "rotY": 2.40, "scale": [0.92, 0.78, 0.88]},
+        {"pos": [11.8, 0.0, 8.4], "rotY": -0.75, "scale": [0.86, 0.74, 0.88]},
         {"pos": [-11.9, 0.0, 2.2], "rotY": 1.12, "scale": [0.72, 0.68, 0.74]},
         {"pos": [11.9, 0.0, -1.8], "rotY": -1.42, "scale": [0.76, 0.72, 0.74]},
         {"pos": [-3.0, 0.0, -11.4], "rotY": 0.28, "scale": [0.78, 0.70, 0.76]},
         {"pos": [4.2, 0.0, -11.4], "rotY": 2.95, "scale": [0.75, 0.68, 0.72]},
-        # North Pass & cliff toes (grounded on y=4.2m ring rim)
+        # North Pass & cliff toes (large >=1.81m wall boulders on y=4.2m ring rim, flanking wedge <=1.10m)
         {"pos": [-10.2, 4.2, -28.8], "rotY": 0.65, "scale": [1.45, 1.35, 1.40]},
         {"pos": [-16.8, 4.2, -28.2], "rotY": 1.88, "scale": [1.55, 1.42, 1.48]},
-        {"pos": [-25.0, 4.2, -27.2], "rotY": 2.74, "scale": [1.42, 1.32, 1.38]},
+        {"pos": [-25.0, 4.2, -27.2], "rotY": 2.74, "scale": [1.42, 1.34, 1.38]},
         {"pos": [10.6, 4.2, -28.4], "rotY": -0.52, "scale": [1.50, 1.40, 1.42]},
-        {"pos": [18.2, 4.2, -27.6], "rotY": -1.64, "scale": [1.40, 1.30, 1.36]},
+        {"pos": [18.2, 4.2, -27.6], "rotY": -1.64, "scale": [1.40, 1.34, 1.36]},
         {"pos": [26.2, 4.2, -26.2], "rotY": 0.94, "scale": [1.48, 1.36, 1.40]},
-        {"pos": [-34.6, 4.2, -24.2], "rotY": 2.15, "scale": [1.35, 1.28, 1.32]},
-        {"pos": [34.8, 4.2, -22.2], "rotY": -2.08, "scale": [1.38, 1.30, 1.34]},
-        # South ravine cliff base rocks (grounded on y=0.0m ravine floor)
-        {"pos": [-18.4, 0.0, 29.6], "rotY": 0.35, "scale": [1.08, 0.98, 1.04]},
-        {"pos": [-2.8, 0.0, 29.8], "rotY": 1.44, "scale": [1.02, 0.92, 0.98]},
-        {"pos": [3.4, 0.0, 29.6], "rotY": 2.68, "scale": [0.96, 0.88, 0.95]},
-        {"pos": [14.8, 0.0, 29.8], "rotY": -0.85, "scale": [1.06, 0.95, 1.02]},
-        {"pos": [-25.6, 4.2, 29.2], "rotY": 1.92, "scale": [1.32, 1.20, 1.26]},
-        {"pos": [22.4, 0.2, 29.6], "rotY": -1.54, "scale": [1.18, 1.05, 1.12]},
-        {"pos": [33.0, 2.0, 25.4], "rotY": 0.82, "scale": [1.34, 1.22, 1.28]},
-        # West & East cliff shoulders
-        {"pos": [-36.6, 4.2, -19.2], "rotY": 1.24, "scale": [1.26, 1.18, 1.22]},
-        {"pos": [-36.8, 4.2, 18.6], "rotY": 2.52, "scale": [1.28, 1.20, 1.24]},
-        {"pos": [36.6, 4.2, -16.2], "rotY": -1.18, "scale": [1.22, 1.14, 1.20]},
-        {"pos": [36.0, 4.2, 18.6], "rotY": -2.36, "scale": [1.26, 1.18, 1.22]},
+        {"pos": [-34.6, 4.2, -24.2], "rotY": 2.15, "scale": [1.35, 1.34, 1.32]},
+        {"pos": [34.8, 4.2, -22.2], "rotY": -2.08, "scale": [1.38, 1.34, 1.34]},
+        # South ravine cliff base rocks (walkable ~0.95..1.05m tactical cover or >=1.85m outer bank rock)
+        {"pos": [-18.4, 0.0, 29.6], "rotY": 0.35, "scale": [1.02, 0.76, 1.00]},
+        {"pos": [-2.8, 0.0, 29.8], "rotY": 1.44, "scale": [0.98, 0.75, 0.96]},
+        {"pos": [3.4, 0.0, 29.6], "rotY": 2.68, "scale": [0.94, 0.74, 0.94]},
+        {"pos": [14.8, 0.0, 29.8], "rotY": -0.85, "scale": [1.02, 0.76, 1.00]},
+        {"pos": [-25.6, 4.2, 29.2], "rotY": 1.92, "scale": [1.32, 1.34, 1.26]},
+        {"pos": [22.4, 0.2, 29.6], "rotY": -1.54, "scale": [1.14, 0.78, 1.10]},
+        {"pos": [33.0, 2.0, 25.4], "rotY": 0.82, "scale": [1.34, 1.34, 1.28]},
+        # West & East cliff shoulders (>=1.85m solid cliff-foot anchors)
+        {"pos": [-36.6, 4.2, -19.2], "rotY": 1.24, "scale": [1.26, 1.34, 1.22]},
+        {"pos": [-36.8, 4.2, 18.6], "rotY": 2.52, "scale": [1.28, 1.34, 1.24]},
+        {"pos": [36.6, 4.2, -16.2], "rotY": -1.18, "scale": [1.22, 1.34, 1.20]},
+        {"pos": [36.0, 4.2, 18.6], "rotY": -2.36, "scale": [1.26, 1.34, 1.22]},
+    ]
+
+    # Single-source rustic wooden fence runs along pit rims, South ring road, and SE cliff road
+    rim_fences = [
+        {"id": f"rim_fence_{idx}", "p0": p0, "p1": p1}
+        for idx, (p0, p1) in enumerate([
+            ([-19.5, 20.4], [-13.8, 20.4]),
+            ([-4.2, 20.4], [4.8, 20.4]),
+            ([11.4, 20.4], [19.8, 20.4]),
+            ([-11.2, -14.8], [-7.5, -14.8]),
+            ([-2.5, -14.8], [0.8, -14.8]),
+            ([6.8, -14.8], [13.5, -14.8]),
+            ([-13.2, 12.6], [-7.2, 12.6]),
+            ([-1.0, 12.6], [1.0, 12.6]),
+            ([10.2, 12.6], [14.2, 12.6]),
+            ([23.8, 21.8], [23.8, 15.8]),
+            ([31.6, 26.8], [31.6, 17.5]),
+            ([4.6, 31.4], [11.6, 31.4]),
+            ([20.2, 14.5], [22.2, 19.6]),
+        ])
     ]
 
     # Dark recessed sandstone cave/mine tunnel alcoves embedded into steep Pit & South Ravine cliff faces
@@ -1127,6 +1147,7 @@ def build_desert_layout() -> dict[str, Any]:
         "objects": objects,
         "cliffButtresses": cliff_buttresses,
         "rockClusters": rock_clusters,
+        "rimFences": rim_fences,
         "pitAlcoves": pit_alcoves,
         "cliffOutposts": cliff_outposts,
     }
@@ -1167,6 +1188,28 @@ def _emit_stair_slabs(st: dict[str, Any], slabs: list[dict[str, Any]], boxes: li
             xb = x_start + (i + 1) * dx
             y_top = base_y + (i + 1) * step_h
             slabs.append(_box(xa, xb, max(base_y, y_top - 0.24), y_top, z0, z1, tag))
+
+
+def _rotated_local_obb(
+    origin: list[float] | tuple[float, float, float],
+    rot_y: float,
+    lx: float,
+    ly: float,
+    lz: float,
+    hx: float,
+    hy: float,
+    hz: float,
+    tag: str,
+    *,
+    move_only: bool = False,
+    bullet_only: bool = False,
+) -> dict[str, Any]:
+    c = math.cos(rot_y)
+    s = math.sin(rot_y)
+    wx = float(origin[0]) + lx * c + lz * s
+    wy = float(origin[1]) + ly
+    wz = float(origin[2]) - lx * s + lz * c
+    return _obb(wx, wy, wz, hx, hy, hz, rot_y, tag, bullet_only=bullet_only, move_only=move_only)
 
 
 def build_desert_colliders(layout: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1316,6 +1359,65 @@ def build_desert_colliders(layout: dict[str, Any] | None = None) -> dict[str, An
             obbs.append(_obb(px, py + 0.525, pz, 1.30, 0.525, 0.34, yaw, "desert_jersey_barrier"))
         elif asset == "desert_ammo_crate":
             obbs.append(_obb(px, py + 0.46, pz, 0.61, 0.46, 0.38, yaw, "desert_ammo_crate"))
+        elif asset == "desert_radar":
+            boxes.append(_box(px - 1.15, px + 1.15, py, py + 4.10, pz - 1.15, pz + 1.15, "desert_radar"))
+
+    # 10. Single-source colliders for cliff buttresses, rock clusters, rim fences, pit alcoves & cliff outposts
+    for cb in lay.get("cliffButtresses", []):
+        c_pos = cb["pos"]
+        c_yaw = float(cb.get("rotY", 0.0))
+        sx, sy, sz = [float(v) for v in cb.get("scale", (1.0, 1.0, 1.0))]
+        # Core spine & asymmetric flanking shoulders matching map_desert_cliff_buttress.glb
+        obbs.append(_rotated_local_obb(c_pos, c_yaw, 0.0, 4.8 * sy, -0.35 * sz, 2.75 * sx, 5.2 * sy, 2.35 * sz, "cliff_buttress"))
+        obbs.append(_rotated_local_obb(c_pos, c_yaw, -2.85 * sx, 3.6 * sy, -0.25 * sz, 1.65 * sx, 4.0 * sy, 1.80 * sz, "cliff_buttress"))
+        obbs.append(_rotated_local_obb(c_pos, c_yaw, 2.65 * sx, 2.6 * sy, -0.20 * sz, 1.45 * sx, 3.0 * sy, 1.65 * sz, "cliff_buttress"))
+
+    for rc in lay.get("rockClusters", []):
+        rx, raw_y, rz = [float(v) for v in rc["pos"]]
+        r_yaw = float(rc.get("rotY", 0.0))
+        sx, sy, sz = [float(v) for v in rc.get("scale", (1.0, 1.0, 1.0))]
+        ry = min(raw_y, sample_desert_height(rx, rz)) - 0.06
+        origin = (rx, ry, rz)
+        main_h = 1.42 * sy
+        main_tag = "desert_rock_walkable" if main_h <= 1.12 else "desert_rock_wall"
+        obbs.append(_rotated_local_obb(origin, r_yaw, -0.18 * sx, main_h * 0.5, 0.0, 1.00 * sx, main_h * 0.5, 0.80 * sz, main_tag))
+        wedge_h = 0.84 * sy
+        wedge_tag = "desert_rock_walkable" if wedge_h <= 1.12 else "desert_rock_wall"
+        obbs.append(_rotated_local_obb(origin, r_yaw, 0.76 * sx, wedge_h * 0.5, 0.28 * sz, 0.56 * sx, wedge_h * 0.5, 0.50 * sz, wedge_tag))
+
+    for rf in lay.get("rimFences", []):
+        x0, z0 = [float(v) for v in rf["p0"]]
+        x1, z1 = [float(v) for v in rf["p1"]]
+        dx, dz = x1 - x0, z1 - z0
+        seg_len = math.hypot(dx, dz)
+        if seg_len < 0.4:
+            continue
+        yaw_f = math.atan2(dx, dz)
+        fy0 = min(sample_desert_height(x0, z0), sample_desert_height(x1, z1))
+        fy1 = max(sample_desert_height(x0, z0), sample_desert_height(x1, z1)) + 1.05
+        obbs.append(_obb(0.5 * (x0 + x1), 0.5 * (fy0 + fy1), 0.5 * (z0 + z1), 0.14, 0.5 * (fy1 - fy0), seg_len * 0.5 + 0.08, yaw_f, "rim_fence", move_only=True))
+
+    for alc in lay.get("pitAlcoves", []):
+        a_pos = alc["pos"]
+        a_yaw = float(alc.get("rotY", 0.0))
+        w = float(alc.get("width", 3.4))
+        h = float(alc.get("height", 3.1))
+        d = float(alc.get("depth", 1.6))
+        obbs.append(_rotated_local_obb(a_pos, a_yaw, 0.0, (h - 0.45) * 0.5, -d * 0.42, (w - 0.5) * 0.5, (h - 0.45) * 0.5, d * 0.5, "pit_alcove_back"))
+        obbs.append(_rotated_local_obb(a_pos, a_yaw, -w * 0.5 - 0.2, h * 0.5, -0.12, 0.475, (h + 0.2) * 0.5, (d + 0.4) * 0.5, "pit_alcove_pier"))
+        obbs.append(_rotated_local_obb(a_pos, a_yaw, w * 0.5 + 0.2, h * 0.5, -0.12, 0.475, (h + 0.2) * 0.5, (d + 0.4) * 0.5, "pit_alcove_pier"))
+        obbs.append(_rotated_local_obb(a_pos, a_yaw, 0.0, h + 0.32, -0.15, (w + 1.5) * 0.5, 0.575, (d + 0.55) * 0.5, "pit_alcove_brow"))
+
+    for op in lay.get("cliffOutposts", []):
+        o_pos = op["pos"]
+        o_yaw = float(op.get("rotY", 0.0))
+        o_len = float(op.get("walkwayLen", 12.0))
+        obbs.append(_rotated_local_obb(o_pos, o_yaw, 0.0, 0.0, 0.0, o_len * 0.5, 0.14, 1.30, "cliff_outpost"))
+        obbs.append(_rotated_local_obb(o_pos, o_yaw, 0.0, 1.6, -0.32, 2.25, 1.60, 1.50, "cliff_outpost"))
+        col_steps = max(3, round(o_len / 3.2))
+        for ci in range(col_steps):
+            lx = -o_len * 0.44 + (ci / max(1, col_steps - 1)) * (o_len * 0.88) if col_steps > 1 else 0.0
+            obbs.append(_rotated_local_obb(o_pos, o_yaw, lx, -2.85, 0.96, 0.20, 2.85, 0.20, "cliff_outpost"))
 
     return {
         "mapId": "desert",

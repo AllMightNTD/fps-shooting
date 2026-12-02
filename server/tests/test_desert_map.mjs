@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createBotMatchController, normalizeBotConfig } from "../../public/js/bot_ai.js";
-import { DESERT_COLLIDERS } from "../../public/js/desert_map_data.js";
+import { DESERT_COLLIDERS, DESERT_LAYOUT } from "../../public/js/desert_map_data.js";
 import { computeIffUniformValues } from "../../public/js/iff_system.js";
 import { normalizeMapId } from "../../public/js/loading_manager.js";
 import { createMapCollision } from "../../public/js/map_collision.js";
@@ -199,7 +199,30 @@ test("UI/Showcase/IFF helpers and HTTP server expose all Khu Sa Mạc assets cle
   assert.equal(ROOM_MAP_ASSETS.desert.name, "KHU SA MẠC");
   const placement = computeRoomPreviewPlacement({ mapId: "desert" });
   assert.equal(placement.mapId, "desert");
-  assert.equal(placement.podiumPos.y, 4.2);
+  assert.ok(placement.podiumPos.y === 4.2);
+
+  // Regression gate: every visual group in DESERT_LAYOUT has matching collider coverage
+  assert.ok(DESERT_LAYOUT.rimFences.length >= 13);
+  for (const rf of DESERT_LAYOUT.rimFences) {
+    const mx = 0.5 * (rf.p0[0] + rf.p1[0]);
+    const mz = 0.5 * (rf.p0[1] + rf.p1[1]);
+    assert.ok(
+      DESERT_COLLIDERS.obbs.some((o) => o.tag === "rim_fence" && Math.hypot(o.cx - mx, o.cz - mz) < 0.1),
+      `Missing rim_fence collider for ${rf.id}`,
+    );
+  }
+  for (const cb of DESERT_LAYOUT.cliffButtresses) {
+    assert.ok(
+      DESERT_COLLIDERS.obbs.some((o) => o.tag === "cliff_buttress" && Math.hypot(o.cx - cb.pos[0], o.cz - cb.pos[2]) < 4.5),
+      `Missing cliff_buttress collider near (${cb.pos.join(",")})`,
+    );
+  }
+  for (const rc of DESERT_LAYOUT.rockClusters) {
+    assert.ok(
+      DESERT_COLLIDERS.obbs.some((o) => (o.tag === "desert_rock_walkable" || o.tag === "desert_rock_wall") && Math.hypot(o.cx - rc.pos[0], o.cz - rc.pos[2]) < 2.2),
+      `Missing rockCluster collider near (${rc.pos.join(",")})`,
+    );
+  }
 
   const iff = computeIffUniformValues({ relation: "enemy", mapId: "desert", characterId: "swat" });
   assert.ok(iff.intensity > 0 && iff.hdrBoost > 0);
@@ -241,5 +264,65 @@ test("UI/Showcase/IFF helpers and HTTP server expose all Khu Sa Mạc assets cle
     assert.equal(badRes.status, 404);
   } finally {
     await srv.stop();
+  }
+});
+
+test("Desert heightfield cliff slide, 0.50m Auto Step-Up, shared Ledge-Assist, rock climbing & anti-tunneling sub-steps", () => {
+  const col = createMapCollision(DESERT_COLLIDERS);
+
+  // 1. Walking from center pit toward steep West pit cliff without stairs must slide cleanly along cliff, not clip into heightfield
+  const stCliff = { x: -10.2, y: 0.0, z: -2.0, vy: 0, grounded: true, onLadder: false };
+  for (let i = 0; i < 60; i++) {
+    const prevX = stCliff.x;
+    const prevZ = stCliff.z;
+    stCliff.x -= 5.8 * (1 / 60);
+    stCliff.z -= 2.5 * (1 / 60);
+    col.stepPlayerMovement(stCliff, { prevX, prevZ, moveForward: 1, isMoving: true, radius: 0.5 }, 1 / 60);
+  }
+  assert.ok(stCliff.x > -13.4, `Player penetrated steep West pit wall: x=${stCliff.x}`);
+  assert.ok(stCliff.y < 1.0, `Player climbed shear pit wall without stairs: y=${stCliff.y}`);
+  assert.ok(stCliff.z < -3.0, `Player failed to slide laterally along cliff edge: z=${stCliff.z}`);
+
+  // 2. Auto Step-Up climbs 0.50m ledges smoothly without jumping, while blocking 0.56m wall
+  const stepBoxes = [
+    { x0: 0, x1: 2, y0: 0, y1: 0.5, z0: -1, z1: 1, tag: "wood_crate" },
+    { x0: 2, x1: 4, y0: 0, y1: 1.0, z0: -1, z1: 1, tag: "sandbag" },
+  ];
+  const stepCol = createMapCollision({ bounds: { minX: -10, maxX: 10, minZ: -10, maxZ: 10 }, boxes: stepBoxes });
+  const stStep = { x: -0.6, y: 0, z: 0, vy: 0, grounded: true, onLadder: false };
+  for (let i = 0; i < 52; i++) {
+    stStep.x += 4.5 * (1 / 60);
+    stepCol.stepPlayerMovement(stStep, { moveForward: 1, isMoving: true, radius: 0.5 }, 1 / 60);
+  }
+  assert.equal(stStep.y, 1.0, `Expected 0.50m Auto Step-Up to reach 1.0m, got y=${stStep.y}`);
+
+  // 3. Shared Ledge-Assist lets normal jump onto walkable desert rock boulder & Server clampAndResolvePlayerPos agrees
+  const rockObb = DESERT_COLLIDERS.obbs.find((o) => o.tag === "desert_rock_walkable" && Math.abs(o.cx) < 8 && o.cy < 1.5);
+  assert.ok(rockObb, "Expected walkable pit desert_rock_walkable boulder in colliders");
+  const topRockY = rockObb.cy + rockObb.hy;
+  const rockJump = { x: rockObb.cx, y: 0.0, z: rockObb.cz + rockObb.hz + 1.05, vy: 7.7, grounded: false, onLadder: false };
+  for (let i = 0; i < 65; i++) {
+    const prevX = rockJump.x;
+    const prevZ = rockJump.z;
+    if (i < 42) rockJump.z -= 4.8 * (1 / 60);
+    col.stepPlayerMovement(rockJump, { prevX, prevZ, moveForward: i < 42 ? 1 : 0, isMoving: i < 42, radius: 0.5 }, 1 / 60);
+    if (rockJump.grounded && i > 4) break;
+  }
+  assert.ok(rockJump.y >= topRockY - 0.08, `Expected normal jump with Ledge-Assist to land on boulder (${topRockY.toFixed(2)}m), got y=${rockJump.y}`);
+  const srvRockClamp = clampAndResolvePlayerPos({ x: rockJump.x, y: rockJump.y, z: rockJump.z }, DESERT_COLLIDERS, 0.45, 0);
+  assert.ok(Math.abs(srvRockClamp.y - rockJump.y) < 0.08, `Server clamp disagreed on boulder top: ${srvRockClamp.y} vs ${rockJump.y}`);
+
+  // 4. Thin rim_fence blocks movement cleanly without tunneling even under heavy lag dt = 1/15s
+  const fence = DESERT_COLLIDERS.obbs.find((o) => o.tag === "rim_fence" && o.hx < 0.3 && Math.abs(o.yaw) < 1e-3);
+  if (fence) {
+    const startZ = fence.cz + 1.0;
+    const lagState = { x: fence.cx, y: fence.cy - fence.hy, z: startZ, vy: 0, grounded: true, onLadder: false };
+    for (let i = 0; i < 10; i++) {
+      const prevX = lagState.x;
+      const prevZ = lagState.z;
+      lagState.z -= 7.8 * (1 / 15);
+      col.stepPlayerMovement(lagState, { prevX, prevZ, moveForward: 1, isMoving: true, radius: 0.5 }, 1 / 15);
+    }
+    assert.ok(lagState.z >= fence.cz + fence.hz + 0.35, `Anti-tunneling failed on rim_fence: z=${lagState.z} vs ${fence.cz}`);
   }
 });

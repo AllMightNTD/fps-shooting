@@ -17,6 +17,13 @@ export const ARENA_BOUND = 48.0;
 // --- Walkable prop top-surface physics (Phương án A — Truy Kích / CS style) ---
 // Max height a player can land on (barrel, crate, sandbag, tire, truck hood/bed via Crouch-Jump).
 export const MAX_WALKABLE_PROP_Y = 1.60;
+// Auto step-up height matching ≤ 0.50 m curb/step design spec (client 60Hz & server sync).
+export const AUTO_STEP_HEIGHT = 0.50;
+// Shared Ledge-Assist: jump clearance near walkable props ≤ 1.22 m (preserves Crouch-Jump for 1.38–1.56 m).
+export const MAX_LEDGE_ASSIST_DROP = 0.34;
+export const MAX_LEDGE_ASSIST_HEIGHT = 1.22;
+// Heightfield climb slope cosine limit (~52 deg -> cos(52°) ≈ 0.615).
+export const MIN_CLIMBABLE_SLOPE_NY = 0.615;
 // Reduction of effective foot-clearance while airborne + crouched (Crouch-Jump tuck).
 export const CROUCH_JUMP_TUCK = 0.36;
 // Compact mid-air collider height when Crouch-Jumping so player fits through 1.10m warehouse windows.
@@ -34,6 +41,7 @@ export const WALKABLE_PROP_TAGS = new Set([
   "desert_jeep_hood",       // 1.18 m — normal jump (Desert Jeep hood/tub OBB)
   "desert_jersey_barrier",  // 1.05 m — normal jump (Precast concrete Jersey barrier OBB)
   "desert_ammo_crate",      // 0.92 m — normal jump (Olive military ammo crate stack OBB)
+  "desert_rock_walkable",   // 0.60-1.10 m — normal jump onto desert sandstone talus boulders
 ]);
 // Tags whose OBB top surface (cy+hy) replaces the matching box AABB so we don't double-count.
 // These props have both a bounding AABB and a precise rotated OBB in military_colliders.json.
@@ -122,7 +130,7 @@ export function raycastHeightfield(heightfield, ox, oy, oz, dx, dy, dz, maxDist 
 export function computePropSupportFloorY(x, z, curY, walkableSlabs, boxes, obbs, heightfield = null) {
   let floorY = heightfield ? sampleHeightfield(heightfield, x, z) : 0.0;
   const margin = 0.22;
-  const lookDown = 0.48; // how far below curY we probe (must be > step height)
+  const lookDown = AUTO_STEP_HEIGHT + 0.04; // how far below curY we probe (must exceed AUTO_STEP_HEIGHT)
 
   // 1. Walkable slabs (watchtower decks, catwalks, stairs, bridges, tunnel overpasses, roofs)
   for (let i = 0; i < walkableSlabs.length; i++) {
@@ -202,7 +210,7 @@ export function getColliderProfile({ crouched = false, prone = false, grounded =
       : crouched
         ? COLLIDER_HEIGHT_CROUCH
         : COLLIDER_HEIGHT_STAND;
-  const footOffset = (grounded ? 0.44 : 0.08) + (isAirCrouch ? CROUCH_JUMP_TUCK : 0);
+  const footOffset = (grounded ? AUTO_STEP_HEIGHT : 0.08) + (isAirCrouch ? CROUCH_JUMP_TUCK : 0);
   return { pHeight, footOffset, isAirCrouch };
 }
 
@@ -351,10 +359,176 @@ export function isPointClear(x, z, arenaOrBoxes, margin = 0.9, refY = null) {
   return true;
 }
 
+function hasWalkableSlabNearY(x, z, y, slabs, margin = 0.55) {
+  if (!slabs || !slabs.length) return false;
+  for (let i = 0; i < slabs.length; i++) {
+    const s = slabs[i];
+    if (
+      x >= s.x0 - margin && x <= s.x1 + margin &&
+      z >= s.z0 - margin && z <= s.z1 + margin &&
+      s.y1 >= y - 0.65 && s.y1 <= y + AUTO_STEP_HEIGHT + 0.18
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const HF_RING_ANGLES = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [
+  Math.cos((k * Math.PI) / 4),
+  Math.sin((k * Math.PI) / 4),
+]);
+
+/**
+ * Push & smoothly slide player horizontally along steep heightfield cliffs (> ~52° slope, step > 0.50m)
+ * while letting walkable stairs, bridges, ramps and arches traverse seamlessly.
+ */
+export function resolveHeightfieldCliffSlide(pos, y, radius, heightfield, walkableSlabs) {
+  if (!heightfield || !Array.isArray(heightfield.heights) || !heightfield.heights.length) return;
+  const probeR = radius * 0.85;
+  for (let pass = 0; pass < 2; pass++) {
+    let pushX = 0;
+    let pushZ = 0;
+    let maxPen = 0;
+    const centerCovered = hasWalkableSlabNearY(pos.x, pos.z, y, walkableSlabs, 0.55);
+    const centerH = sampleHeightfield(heightfield, pos.x, pos.z);
+
+    for (let k = 0; k < HF_RING_ANGLES.length; k++) {
+      const ca = HF_RING_ANGLES[k][0];
+      const sa = HF_RING_ANGLES[k][1];
+      const sx = pos.x + ca * probeR;
+      const sz = pos.z + sa * probeR;
+      if (centerCovered && hasWalkableSlabNearY(sx, sz, y, walkableSlabs, 0.55)) continue;
+      if (hasWalkableSlabNearY(sx, sz, y, walkableSlabs, 0.25)) continue;
+
+      const sh = sampleHeightfield(heightfield, sx, sz);
+      if (sh <= y + AUTO_STEP_HEIGHT) continue;
+      const n = sampleHeightfieldNormal(heightfield, sx, sz, 0.45);
+      const steepFace = n.ny < MIN_CLIMBABLE_SLOPE_NY;
+      const tooHigh = sh > Math.max(y, centerH) + AUTO_STEP_HEIGHT + 0.12;
+      if (!steepFace && !tooHigh) continue;
+
+      const xzLen = Math.hypot(n.nx, n.nz);
+      const nx = xzLen > 0.08 ? n.nx / xzLen : -ca;
+      const nz = xzLen > 0.08 ? n.nz / xzLen : -sa;
+      pushX += nx;
+      pushZ += nz;
+      const pen = Math.min(radius * 0.65, Math.max(0.06, (sh - (y + AUTO_STEP_HEIGHT)) * 0.35));
+      if (pen > maxPen) maxPen = pen;
+    }
+
+    const pLen = Math.hypot(pushX, pushZ);
+    if (pLen < 1e-5 || maxPen <= 0) break;
+    pos.x += (pushX / pLen) * maxPen;
+    pos.z += (pushZ / pLen) * maxPen;
+  }
+}
+
+/**
+ * Shared horizontal AABB + OBB + Heightfield-cliff collision solver with unified Ledge-Assist
+ * so Client 60Hz, Bot AI, and Server anti-cheat produce identical wall sliding and ledge climbs.
+ */
+export function resolveHorizontalCollision(
+  pos,
+  {
+    boxes = [],
+    obbs = [],
+    walkableSlabs = [],
+    heightfield = null,
+    bounds = null,
+    radius = PLAYER_RADIUS,
+    crouched = false,
+    prone = false,
+    grounded = true,
+    airCrouched = false,
+    vy = 0,
+    ignoreHighBoxesY = Infinity,
+  } = {},
+) {
+  const { pHeight, footOffset } = getColliderProfile({ crouched, prone, grounded, airCrouched });
+  const allowLedgeAssist = !grounded && !prone && vy <= 4.6;
+  const maxHeadY = pos.y + pHeight;
+
+  const effectiveFootClear = (tag, baseY, topY) => {
+    const baseClear = pos.y + footOffset;
+    if (!allowLedgeAssist || !tag || !WALKABLE_PROP_TAGS.has(tag)) return baseClear;
+    if (topY - baseY > MAX_LEDGE_ASSIST_HEIGHT) return baseClear;
+    return pos.y + Math.max(footOffset, MAX_LEDGE_ASSIST_DROP);
+  };
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (b.bulletOnly) continue;
+      if (b.y1 >= ignoreHighBoxesY) continue;
+      const by0 = b.y0 ?? 0;
+      const footClear = effectiveFootClear(b.tag, by0, b.y1);
+      if (maxHeadY <= by0 + 0.04 || footClear >= b.y1) continue;
+      const cx = Math.max(b.x0, Math.min(pos.x, b.x1));
+      const cz = Math.max(b.z0, Math.min(pos.z, b.z1));
+      const dx = pos.x - cx;
+      const dz = pos.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < radius * radius) {
+        if (d2 > 1e-8) {
+          const d = Math.sqrt(d2);
+          pos.x += (dx / d) * (radius - d);
+          pos.z += (dz / d) * (radius - d);
+        } else {
+          const ox0 = Math.abs(pos.x - b.x0);
+          const ox1 = Math.abs(b.x1 - pos.x);
+          const oz0 = Math.abs(pos.z - b.z0);
+          const oz1 = Math.abs(b.z1 - pos.z);
+          const m = Math.min(ox0, ox1, oz0, oz1);
+          if (m === ox0) pos.x = b.x0 - radius;
+          else if (m === ox1) pos.x = b.x1 + radius;
+          else if (m === oz0) pos.z = b.z0 - radius;
+          else pos.z = b.z1 + radius;
+        }
+      }
+    }
+
+    for (let i = 0; i < obbs.length; i++) {
+      const o = obbs[i];
+      if (o.bulletOnly) continue;
+      const oy0 = o.cy - o.hy;
+      const oy1 = o.cy + o.hy;
+      const footClear = effectiveFootClear(o.tag, oy0, oy1);
+      if (maxHeadY <= oy0 + 0.04 || footClear >= oy1) continue;
+      const c = Math.cos(o.yaw);
+      const s = Math.sin(o.yaw);
+      const rx = pos.x - o.cx;
+      const rz = pos.z - o.cz;
+      const lx = rx * c - rz * s;
+      const lz = rx * s + rz * c;
+      const clx = Math.max(-o.hx, Math.min(lx, o.hx));
+      const clz = Math.max(-o.hz, Math.min(lz, o.hz));
+      const dx = lx - clx;
+      const dz = lz - clz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < radius * radius) {
+        const d = Math.sqrt(d2) || 0.001;
+        const pushL = radius - d;
+        const plx = (dx / d) * pushL;
+        const plz = (dz / d) * pushL;
+        pos.x += plx * c + plz * s;
+        pos.z += -plx * s + plz * c;
+      }
+    }
+
+    resolveHeightfieldCliffSlide(pos, pos.y, radius, heightfield, walkableSlabs);
+  }
+
+  if (bounds) {
+    pos.x = Math.max(bounds.minX + radius, Math.min(bounds.maxX - radius, pos.x));
+    pos.z = Math.max(bounds.minZ + radius, Math.min(bounds.maxZ - radius, pos.z));
+  }
+}
+
 /**
  * Clamp and horizontally resolve a player position against arena bounds, heightfield, boxes, OBBs, slabs & ladders.
- * Also recognises walkable prop top-surfaces (tire stacks, barrels, crates, sandbags, truck hood/bed, desert jeep)
- * and Crouch-Jump tuck clearances (including warehouse window pass-through) without triggering SPEED_TAMPER.
+ * Also recognises walkable prop top-surfaces (tire stacks, barrels, crates, sandbags, truck hood/bed, desert jeep/rocks),
+ * shared Ledge-Assist clearances, and Crouch-Jump tuck without triggering SPEED_TAMPER.
  */
 export function clampAndResolvePlayerPos(pos, arenaOrBoxes, radius = PLAYER_RADIUS, flags = 0) {
   const isArr = Array.isArray(arenaOrBoxes);
@@ -388,66 +562,25 @@ export function clampAndResolvePlayerPos(pos, arenaOrBoxes, radius = PLAYER_RADI
   if (!nearLadder && y > propFloor + 2.2) {
     y = propFloor + 2.2;
   }
-  const canSnapPropFloor = !isAir || isCrouched || y >= propFloor - 0.14 || propFloor <= 1.32;
+  const canSnapPropFloor = !isAir || isCrouched || y >= propFloor - MAX_LEDGE_ASSIST_DROP || propFloor <= 1.32;
   if (canSnapPropFloor && y < propFloor) y = propFloor;
 
-  const { pHeight, footOffset } = getColliderProfile({
+  const resolved = { x, y, z };
+  resolveHorizontalCollision(resolved, {
+    boxes,
+    obbs,
+    walkableSlabs: slabs,
+    heightfield,
+    bounds,
+    radius,
     crouched: isCrouched,
     prone: isProne,
     grounded: !isAir,
     airCrouched: isAirCrouch,
+    vy: 0,
+    ignoreHighBoxesY: isArr ? 9 : Infinity,
   });
-  const minFootClear = y + footOffset;
-  const maxHeadY = y + pHeight;
-
-  for (let pass = 0; pass < 2; pass++) {
-    for (const b of boxes) {
-      if (b.bulletOnly) continue;
-      if (isArr && b.y1 >= 9) continue;
-      const by0 = b.y0 ?? 0;
-      if (maxHeadY <= by0 + 0.04 || minFootClear >= b.y1) continue;
-      const cx = Math.max(b.x0, Math.min(x, b.x1));
-      const cz = Math.max(b.z0, Math.min(z, b.z1));
-      const dx = x - cx;
-      const dz = z - cz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < radius * radius) {
-        const d = Math.sqrt(d2) || 0.001;
-        x += (dx / d) * (radius - d);
-        z += (dz / d) * (radius - d);
-      }
-    }
-
-    for (const o of obbs) {
-      if (o.bulletOnly) continue;
-      if (maxHeadY <= o.cy - o.hy + 0.04 || minFootClear >= o.cy + o.hy) continue;
-      const c = Math.cos(o.yaw);
-      const s = Math.sin(o.yaw);
-      const rx = x - o.cx;
-      const rz = z - o.cz;
-      const lx = rx * c - rz * s;
-      const lz = rx * s + rz * c;
-      const clx = Math.max(-o.hx, Math.min(lx, o.hx));
-      const clz = Math.max(-o.hz, Math.min(lz, o.hz));
-      const dx = lx - clx;
-      const dz = lz - clz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < radius * radius) {
-        const d = Math.sqrt(d2) || 0.001;
-        const pushL = radius - d;
-        const plx = (dx / d) * pushL;
-        const plz = (dz / d) * pushL;
-        x += plx * c + plz * s;
-        z += -plx * s + plz * c;
-      }
-    }
-  }
-
-  return {
-    x: Math.max(bounds.minX + radius, Math.min(bounds.maxX - radius, x)),
-    y,
-    z: Math.max(bounds.minZ + radius, Math.min(bounds.maxZ - radius, z)),
-  };
+  return resolved;
 }
 
 export function rayIntersectsAABB(ox, oy, oz, dx, dy, dz, box, maxDist = 200) {

@@ -20,6 +20,10 @@ from model.maps.desert_spec import (
 )
 
 
+def _dist_xz_obb(x: float, z: float, obb: dict) -> float:
+    return math.hypot(x - float(obb["cx"]), z - float(obb["cz"]))
+
+
 def _point_in_solid_box(x: float, y: float, z: float, box: dict, margin: float = 0.65) -> bool:
     if box.get("bulletOnly"):
         return False
@@ -173,6 +177,64 @@ class TestDesertModel(unittest.TestCase):
             col = json.loads(colliders_path.read_text(encoding="utf-8"))
             self.assertEqual(col["mapId"], "desert")
             self.assertEqual(col["heightfield"]["gridW"], 97)
+
+    def test_every_layout_visual_has_matching_collider_and_clean_heights(self) -> None:
+        layout = build_desert_layout()
+        col = build_desert_colliders(layout)
+        boxes = col["boxes"]
+        obbs = col["obbs"]
+        slabs = col["walkableSlabs"]
+
+        # 1. Every placed GLB object must map to >= 1 collider or walkable slab
+        for obj in layout["objects"]:
+            px, py, pz = obj["position"]
+            asset = obj["asset"]
+            if asset == "desert_watchtower":
+                self.assertTrue(any(s["tag"] == "watchtower_deck" and math.hypot((s["x0"] + s["x1"]) * 0.5 - px, (s["z0"] + s["z1"]) * 0.5 - pz) < 0.2 for s in slabs), f"Missing watchtower collider for {obj['id']}")
+            elif asset == "desert_catwalk_stair":
+                self.assertTrue(any("stair_stair_pit" in s["tag"] and abs((s["x0"] + s["x1"]) * 0.5 - px) < 0.25 for s in slabs), f"Missing stair slab for {obj['id']}")
+            elif asset == "desert_suspension_bridge":
+                self.assertTrue(any(s["tag"] == "suspension_bridge" for s in slabs), f"Missing bridge collider for {obj['id']}")
+            elif asset == "desert_radar":
+                self.assertTrue(any(b["tag"] == "desert_radar" and math.hypot((b["x0"] + b["x1"]) * 0.5 - px, (b["z0"] + b["z1"]) * 0.5 - pz) < 0.2 for b in boxes), f"Missing radar collider for {obj['id']}")
+            elif asset == "oil_barrel":
+                self.assertTrue(any(b["tag"] == "oil_barrel" and math.hypot((b["x0"] + b["x1"]) * 0.5 - px, (b["z0"] + b["z1"]) * 0.5 - pz) < 0.2 for b in boxes), f"Missing oil_barrel collider for {obj['id']}")
+            else:
+                expected_tag = "desert_jeep_hood" if asset == "desert_jeep" else asset
+                self.assertTrue(any(o["tag"] == expected_tag and _dist_xz_obb(px, pz, o) < 0.25 for o in obbs), f"Missing OBB collider for {obj['id']} ({asset})")
+
+        # 2. Cliff buttresses, rock clusters, rim fences, pit alcoves & cliff outposts must all have colliders
+        for idx, cb in enumerate(layout["cliffButtresses"]):
+            px, _, pz = cb["pos"]
+            hits = [o for o in obbs if o["tag"] == "cliff_buttress" and _dist_xz_obb(px, pz, o) < 4.5]
+            self.assertGreaterEqual(len(hits), 3, f"cliffButtresses[{idx}] missing multi-tier OBB colliders")
+
+        for idx, rc in enumerate(layout["rockClusters"]):
+            px, _, pz = rc["pos"]
+            hits = [o for o in obbs if o["tag"] in ("desert_rock_walkable", "desert_rock_wall") and _dist_xz_obb(px, pz, o) < 2.2]
+            self.assertGreaterEqual(len(hits), 2, f"rockClusters[{idx}] missing OBB colliders")
+            for o in hits:
+                h_full = float(o["hy"]) * 2.0
+                self.assertFalse(1.20 < h_full < 1.65, f"rockClusters[{idx}] collider fell in 1.21-1.60m deadzone: {h_full:.2f}m")
+
+        for rf in layout["rimFences"]:
+            mx = 0.5 * (rf["p0"][0] + rf["p1"][0])
+            mz = 0.5 * (rf["p0"][1] + rf["p1"][1])
+            self.assertTrue(any(o["tag"] == "rim_fence" and _dist_xz_obb(mx, mz, o) < 0.1 for o in obbs), f"Missing collider for {rf['id']}")
+
+        for alc in layout["pitAlcoves"]:
+            px, _, pz = alc["pos"]
+            backs = [o for o in obbs if o["tag"] == "pit_alcove_back" and _dist_xz_obb(px, pz, o) < 1.5]
+            piers = [o for o in obbs if o["tag"] == "pit_alcove_pier" and _dist_xz_obb(px, pz, o) < 3.5]
+            brows = [o for o in obbs if o["tag"] == "pit_alcove_brow" and _dist_xz_obb(px, pz, o) < 1.5]
+            self.assertEqual(len(backs), 1, f"Alcove {alc['id']} missing back collider")
+            self.assertEqual(len(piers), 2, f"Alcove {alc['id']} missing pier colliders")
+            self.assertEqual(len(brows), 1, f"Alcove {alc['id']} missing brow collider")
+
+        for op in layout["cliffOutposts"]:
+            px, _, pz = op["pos"]
+            hits = [o for o in obbs if o["tag"] == "cliff_outpost" and _dist_xz_obb(px, pz, o) < op.get("walkwayLen", 12.0)]
+            self.assertGreaterEqual(len(hits), 4, f"Outpost {op['id']} missing support pier/deck colliders")
 
 
 if __name__ == "__main__":

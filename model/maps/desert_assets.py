@@ -871,6 +871,87 @@ def build_desert_ammo_crate_nodes(textures: DesertTextures | None = None) -> lis
     ]
 
 
+def _make_pillow_sandbag(w: float, h: float, d: float, phase: float = 0.0, sag: float = 0.008, uv_scale: float = 1.45) -> MeshData:
+    """Build an organic slumped, end-cinched pillow sandbag with guaranteed outward normals & flush stacking."""
+    nx, ny, nz = 6, 2, 2
+    hx, hy, hz = w * 0.5, h * 0.5, d * 0.5
+    pos_list: list[list[float]] = []
+    uv_list: list[list[float]] = []
+    col_list: list[list[float]] = []
+    idx_list: list[int] = []
+
+    def deform(lx: float, ly: float, lz: float) -> tuple[float, float, float, float]:
+        u = max(-1.0, min(1.0, lx / max(1e-5, hx)))
+        v = max(-1.0, min(1.0, ly / max(1e-5, hy)))
+        w_z = max(-1.0, min(1.0, lz / max(1e-5, hz)))
+        # Keep broad flat bearing belly in middle 75%, cinching only the stitched outer ends
+        end_taper = 1.0 - 0.26 * (abs(u) ** 3.2)
+        waist_bulge = 1.0 + 0.08 * (1.0 - u * u) * (1.0 - abs(v) * 0.3)
+        belly_sag = -sag * (1.0 - u * u) * max(0.0, v)
+        crease = 1.0 - 0.03 * (math.sin(u * math.pi * 3.0 + phase) ** 2) * (1.0 - abs(u) * 0.5)
+        round_profile = math.sqrt(max(0.58, 1.0 - 0.22 * (v * v) - 0.18 * (w_z * w_z)))
+        px = lx * (1.0 - 0.04 * (v * v + w_z * w_z))
+        py = ly * end_taper * round_profile * crease + belly_sag
+        pz = lz * end_taper * waist_bulge * round_profile
+        tint = max(0.76, min(1.02, 0.98 - 0.14 * (abs(u) ** 3.0) - 0.05 * (1.0 - crease)))
+        return px, py, pz, tint
+
+    def add_grid_face(axes_fn, nu: int, nv: int, flip: bool = False) -> None:
+        base_v = len(pos_list)
+        for j in range(nv + 1):
+            tv = j / nv
+            for i in range(nu + 1):
+                tu = i / nu
+                lx, ly, lz, u_tex, v_tex = axes_fn(tu, tv)
+                px, py, pz, shade = deform(lx, ly, lz)
+                pos_list.append([px, py, pz])
+                uv_list.append([u_tex * uv_scale, v_tex * uv_scale])
+                col_list.append([shade, shade * 0.98, shade * 0.95])
+        row = nu + 1
+        for j in range(nv):
+            for i in range(nu):
+                a = base_v + j * row + i
+                b = a + 1
+                c = a + row
+                d = c + 1
+                if flip:
+                    idx_list.extend([a, b, c, b, d, c])
+                else:
+                    idx_list.extend([a, c, b, b, c, d])
+
+    # Winding oriented outward: (+X x +Z = -Y, so Top +Y uses flip=False: a,c,b!)
+    add_grid_face(lambda tu, tv: ((tu - 0.5) * w, hy, (tv - 0.5) * d, tu * w, tv * d), nx, nz, flip=False)
+    add_grid_face(lambda tu, tv: ((tu - 0.5) * w, -hy, (tv - 0.5) * d, tu * w, tv * d), nx, nz, flip=True)
+    add_grid_face(lambda tu, tv: ((tu - 0.5) * w, (tv - 0.5) * h, hz, tu * w, tv * h), nx, ny, flip=True)
+    add_grid_face(lambda tu, tv: ((tu - 0.5) * w, (tv - 0.5) * h, -hz, tu * w, tv * h), nx, ny, flip=False)
+    add_grid_face(lambda tu, tv: (hx, (tv - 0.5) * h, (tu - 0.5) * d, tu * d, tv * h), nz, ny, flip=False)
+    add_grid_face(lambda tu, tv: (-hx, (tv - 0.5) * h, (tu - 0.5) * d, tu * d, tv * h), nz, ny, flip=True)
+
+    pos_arr = np.asarray(pos_list, dtype=np.float32)
+    idx_arr = np.asarray(idx_list, dtype=np.uint32)
+    tris = idx_arr.reshape(-1, 3)
+    v0 = pos_arr[tris[:, 0]]
+    v1 = pos_arr[tris[:, 1]]
+    v2 = pos_arr[tris[:, 2]]
+    fn = np.cross(v1 - v0, v2 - v0)
+    tri_center = (v0 + v1 + v2) / 3.0
+    inward = np.sum(fn * tri_center, axis=1) < 0.0
+    if np.any(inward):
+        tris[inward, 1], tris[inward, 2] = tris[inward, 2].copy(), tris[inward, 1].copy()
+        idx_arr = tris.reshape(-1)
+        fn = np.cross(pos_arr[tris[:, 1]] - pos_arr[tris[:, 0]], pos_arr[tris[:, 2]] - pos_arr[tris[:, 0]])
+
+    nrm_arr = np.zeros_like(pos_arr)
+    np.add.at(nrm_arr, tris[:, 0], fn)
+    np.add.at(nrm_arr, tris[:, 1], fn)
+    np.add.at(nrm_arr, tris[:, 2], fn)
+    nrm_len = np.linalg.norm(nrm_arr, axis=1, keepdims=True)
+    nrm_arr = nrm_arr / np.maximum(1e-6, nrm_len)
+    uv_arr = np.asarray(uv_list, dtype=np.float32)
+    col_arr = np.asarray(col_list, dtype=np.float32)
+    return MeshData(positions=pos_arr, normals=nrm_arr, uvs=uv_arr, indices=idx_arr, colors=col_arr)
+
+
 def build_desert_sandbag_nodes(textures: DesertTextures | None = None) -> list[GLBNode]:
     """Build plump staggered woven-burlap desert sandbag wall (1.92m W x 0.74m D x 1.02m H)."""
     tex = textures or build_desert_textures()
@@ -885,22 +966,23 @@ def build_desert_sandbag_nodes(textures: DesertTextures | None = None) -> list[G
         normal_scale=1.25,
     )
     parts: list[MeshData] = []
-    # Plump pillow bags in 5 running-bond courses, slightly tapered inward at top & gently slumped
+    # Tightly nested plump burlap pillow courses (zero vertical air gaps)
     courses = [
         # (y, row_z_pair, x_centers, w_each, bag_d, bag_h)
-        (0.11, (-0.18, 0.18), (-0.64, 0.0, 0.64), 0.62, 0.36, 0.22),
-        (0.32, (-0.17, 0.17), (-0.42, 0.22, 0.72), 0.64, 0.35, 0.21),
-        (0.52, (-0.15, 0.15), (-0.60, 0.02, 0.62), 0.60, 0.33, 0.20),
-        (0.71, (-0.13, 0.13), (-0.38, 0.28),       0.68, 0.31, 0.20),
-        (0.90, (0.0,),         (-0.46, 0.0, 0.46), 0.56, 0.36, 0.19),
+        (0.11, (-0.17, 0.17), (-0.64, 0.0, 0.64), 0.70, 0.40, 0.25),
+        (0.31, (-0.16, 0.16), (-0.42, 0.22, 0.70), 0.72, 0.39, 0.24),
+        (0.50, (-0.14, 0.14), (-0.60, 0.02, 0.62), 0.68, 0.37, 0.24),
+        (0.69, (-0.12, 0.12), (-0.36, 0.28),       0.76, 0.35, 0.23),
+        (0.88, (0.0,),         (-0.46, 0.0, 0.46), 0.66, 0.40, 0.23),
     ]
     for r_idx, (cy, zs, xs, w_each, bd, bh) in enumerate(courses):
         for z_idx, bz in enumerate(zs):
             for x_idx, bx in enumerate(xs):
-                yaw = ((r_idx + x_idx + z_idx) % 3 - 1) * 0.045
-                roll = ((x_idx * 2 + z_idx) % 3 - 1) * 0.025
-                bag = create_beveled_box(w_each, bh, bd, bevel=0.044, segments=1, uv_scale=1.4)
-                shade = 0.88 + 0.12 * (((r_idx * 3 + x_idx + z_idx) % 4) / 3.0)
+                yaw = ((r_idx + x_idx + z_idx) % 3 - 1) * 0.042
+                roll = ((x_idx * 2 + z_idx) % 3 - 1) * 0.024
+                sag = 0.006 if r_idx == 0 else 0.011
+                bag = _make_pillow_sandbag(w_each, bh, bd, phase=r_idx * 1.1 + x_idx * 0.9, sag=sag, uv_scale=1.45)
+                shade = 0.89 + 0.11 * (((r_idx * 3 + x_idx + z_idx) % 4) / 3.0)
                 bag = _tint_mesh(bag, (shade, shade * 0.99, shade * 0.97))
                 parts.append(
                     transform_mesh(

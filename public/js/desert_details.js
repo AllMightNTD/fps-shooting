@@ -34,6 +34,24 @@ function createDesertAoGradientTexture(THREE) {
   return tex;
 }
 
+function createRadialContactAoTexture(THREE) {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 31);
+  g.addColorStop(0.0, "rgba(22, 11, 5, 0.78)");
+  g.addColorStop(0.50, "rgba(26, 14, 6, 0.44)");
+  g.addColorStop(0.82, "rgba(36, 20, 10, 0.12)");
+  g.addColorStop(1.0, "rgba(44, 24, 12, 0.0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createSoftDustSpriteTexture(THREE) {
   const c = document.createElement("canvas");
   c.width = 64;
@@ -134,25 +152,10 @@ function buildInstanced(THREE, geo, mat, entries, name, { castShadow = false, re
 }
 
 /**
- * Add rustic wooden fence runs along pit rims, South ring road, and SE cliff road.
+ * Add rustic wooden fence runs along pit rims, South ring road, and SE cliff road (single-source from layout.rimFences).
  */
-function addRimTimberFences({ THREE, group, woodMat, heightfield }) {
-  const runs = [
-    [[-19.5, 20.4], [-13.8, 20.4]],
-    [[-4.2, 20.4], [4.8, 20.4]],
-    [[11.4, 20.4], [19.8, 20.4]],
-    [[-11.2, -14.8], [-7.5, -14.8]],
-    [[-2.5, -14.8], [0.8, -14.8]],
-    [[6.8, -14.8], [13.5, -14.8]],
-    [[-13.2, 12.6], [-7.2, 12.6]],
-    [[-1.0, 12.6], [1.0, 12.6]],
-    [[10.2, 12.6], [14.2, 12.6]],
-    [[23.8, 21.8], [23.8, 15.8]],
-    [[31.6, 26.8], [31.6, 17.5]],
-    [[4.6, 31.4], [11.6, 31.4]],
-    // East bunker cliffside boundary wooden fence (matches right-edge fence in concept!)
-    [[20.2, 14.5], [22.2, 19.6]],
-  ];
+function addRimTimberFences({ THREE, group, layout, woodMat, heightfield }) {
+  const runs = (layout && Array.isArray(layout.rimFences) ? layout.rimFences : []).map((rf) => [rf.p0, rf.p1]);
 
   const postEntries = [];
   const railEntries = [];
@@ -200,13 +203,14 @@ function addRimTimberFences({ THREE, group, woodMat, heightfield }) {
 }
 
 /**
- * Scatter ~260 small chiseled angular sandstone rubble stones/pebbles (0.14..0.44m) along
- * pit edges, cliff toes, road verges, and South ravine banks to break ground uniformity.
+ * Scatter ~260 multi-faceted 3D sandstone boulders/pebbles (0.18..0.46m thick, foot-darkened AO)
+ * along pit edges, cliff toes, road verges, and South ravine banks.
  */
 function addAngularRubblePebbles({ THREE, group, rockMat, heightfield }) {
-  // Sharp chiseled angular rock pebble (watertight indexed Octahedron/Box bevel with quantized vertex jitter)
-  const baseGeo = new THREE.OctahedronGeometry(0.28, 0);
+  // 12-faced sculpted angular sandstone chunk (no flat dried-leaf octagons!)
+  const baseGeo = new THREE.DodecahedronGeometry(0.26, 0);
   const pos = baseGeo.attributes.position;
+  const colArr = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i);
     const vy = pos.getY(i);
@@ -215,12 +219,20 @@ function addAngularRubblePebbles({ THREE, group, rockMat, heightfield }) {
       Math.round(vx * 128) * 73856093 ^
       Math.round(vy * 128) * 19349663 ^
       Math.round(vz * 128) * 83492791;
-    const jx = 0.80 + 0.45 * hashDet(key, 617);
-    const jy = 0.62 + 0.35 * hashDet(key, 619);
-    const jz = 0.80 + 0.45 * hashDet(key, 623);
+    const jx = 0.84 + 0.38 * hashDet(key, 617);
+    const jy = vy < 0 ? 0.55 : (0.78 + 0.34 * hashDet(key, 619));
+    const jz = 0.84 + 0.38 * hashDet(key, 623);
     pos.setXYZ(i, vx * jx, vy * jy, vz * jz);
+    // Ground-contact vertex darkening at pebble bottom so stones settle naturally in sand
+    const footShade = vy < -0.05 ? 0.50 : vy < 0.08 ? 0.80 : 1.0;
+    colArr[i * 3] = footShade;
+    colArr[i * 3 + 1] = footShade * 0.97;
+    colArr[i * 3 + 2] = footShade * 0.94;
   }
+  baseGeo.setAttribute("color", new THREE.BufferAttribute(colArr, 3));
   baseGeo.computeVertexNormals();
+  const rubbleMat = rockMat.clone();
+  rubbleMat.vertexColors = true;
 
   const stonePalette = [0xc28a62, 0xa86f4c, 0xd4a478, 0x8f5b3e, 0xb8825b];
   const entries = [];
@@ -270,18 +282,18 @@ function addAngularRubblePebbles({ THREE, group, rockMat, heightfield }) {
     const ry = sampleHeightfield(heightfield, rx, rz);
     if (ry > 9.5) continue;
 
-    const sx = 0.55 + hashDet(i, 721) * 1.15;
-    const sy = 0.48 + hashDet(i, 722) * 0.85;
-    const sz = 0.55 + hashDet(i, 723) * 1.15;
+    const sx = 0.62 + hashDet(i, 721) * 1.12;
+    const sy = 0.68 + hashDet(i, 722) * 0.72;
+    const sz = 0.62 + hashDet(i, 723) * 1.12;
     entries.push({
-      p: [rx, ry + 0.04 * sy, rz],
-      r: [hashDet(i, 724) * 0.8, hashDet(i, 725) * Math.PI * 2, hashDet(i, 726) * 0.8],
+      p: [rx, ry + 0.08 * sy, rz],
+      r: [hashDet(i, 724) * 0.55, hashDet(i, 725) * Math.PI * 2, hashDet(i, 726) * 0.55],
       s: [sx, sy, sz],
       c: stonePalette[i % stonePalette.length],
     });
   }
 
-  const inst = buildInstanced(THREE, baseGeo, rockMat, entries, "desert_rubble_pebbles", {
+  const inst = buildInstanced(THREE, baseGeo, rubbleMat, entries, "desert_rubble_pebbles", {
     castShadow: false,
     receiveShadow: true,
   });
@@ -375,7 +387,7 @@ function addDesertScrubTufts({ THREE, group, heightfield, trackTex }) {
 /**
  * Deepened Baked Contact / Wall-Base AO strips under adobe walls, concrete bunker, tunnels & tactical props.
  */
-function addDesertBakedContactAo({ THREE, group, layout, trackTex }) {
+function addDesertBakedContactAo({ THREE, group, layout, heightfield, trackTex }) {
   const aoTex = trackTex(createDesertAoGradientTexture(THREE));
   const aoMat = new THREE.MeshBasicMaterial({
     map: aoTex,
@@ -417,33 +429,63 @@ function addDesertBakedContactAo({ THREE, group, layout, trackTex }) {
     stripEntries.push({ p: [cx, 0.03, arch.tunnelZ1 - 0.65], r: [-Math.PI * 0.5, 0, Math.PI], s: [len + 0.6, 1.55, 1] });
   }
 
+  // Contact AO strips under rustic rim fences & wood supply shack
+  for (const rf of layout.rimFences || []) {
+    const [x0, z0] = rf.p0;
+    const [x1, z1] = rf.p1;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.6) continue;
+    const mx = 0.5 * (x0 + x1);
+    const mz = 0.5 * (z0 + z1);
+    const fy = Math.min(sampleHeightfield(heightfield, x0, z0), sampleHeightfield(heightfield, x1, z1), 4.2);
+    const yaw = Math.atan2(dx, dz);
+    stripEntries.push({ p: [mx, fy + 0.025, mz], r: [-Math.PI * 0.5, 0, -yaw], s: [0.58, len + 0.25, 1] });
+  }
+
   const stripGeo = new THREE.PlaneGeometry(1, 1);
   const wallAo = buildInstanced(THREE, stripGeo, aoMat, stripEntries, "desert_wall_contact_ao");
   if (wallAo) group.add(wallAo);
 
-  // Soft dark under-prop contact ovals anchoring containers, jeeps, jersey barriers, ammo crates & sandbags
+  // Soft radial dark under-prop contact ovals anchoring containers, jeeps, jersey barriers, ammo crates, sandbags & rock clusters
   const ovalEntries = [];
   for (const obj of layout.objects || []) {
     const [px, py, pz] = obj.position;
     const yaw = obj.rotationY || 0;
     if (obj.asset === "container") {
-      ovalEntries.push({ p: [px, py + 0.026, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [7.4, 3.6, 1] });
+      ovalEntries.push({ p: [px, py + 0.026, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [8.0, 4.0, 1] });
     } else if (obj.asset === "desert_jeep") {
-      ovalEntries.push({ p: [px, py + 0.026, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [2.7, 4.8, 1] });
+      ovalEntries.push({ p: [px, py + 0.026, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [3.0, 5.1, 1] });
     } else if (obj.asset === "desert_jersey_barrier") {
-      ovalEntries.push({ p: [px, py + 0.024, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [3.2, 1.35, 1] });
+      ovalEntries.push({ p: [px, py + 0.024, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [3.4, 1.55, 1] });
     } else if (obj.asset === "desert_ammo_crate") {
-      ovalEntries.push({ p: [px, py + 0.024, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [1.75, 1.25, 1] });
+      ovalEntries.push({ p: [px, py + 0.024, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [1.95, 1.45, 1] });
     } else if (obj.asset === "sandbag") {
-      ovalEntries.push({ p: [px, py + 0.024, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [2.75, 1.35, 1] });
+      ovalEntries.push({ p: [px, py + 0.024, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [3.10, 1.65, 1] });
+    } else if (obj.asset === "wood_crate") {
+      ovalEntries.push({ p: [px, py + 0.024, pz], r: [-Math.PI * 0.5, 0, -yaw], s: [1.85, 1.85, 1] });
+    } else if (obj.asset === "oil_barrel") {
+      ovalEntries.push({ p: [px, py + 0.024, pz], r: [-Math.PI * 0.5, 0, 0], s: [1.15, 1.15, 1] });
     }
   }
-  const ovalGeo = new THREE.CircleGeometry(0.5, 16);
+  for (const rc of layout.rockClusters || []) {
+    const [rx, rawY, rz] = rc.pos;
+    const ry = Math.min(rawY, sampleHeightfield(heightfield, rx, rz));
+    const sx = rc.scale ? rc.scale[0] : 1;
+    const sz = rc.scale ? rc.scale[2] : 1;
+    ovalEntries.push({ p: [rx, ry + 0.025, rz], r: [-Math.PI * 0.5, 0, -(rc.rotY || 0)], s: [3.4 * sx, 2.8 * sz, 1] });
+  }
+  const radialAoTex = trackTex(createRadialContactAoTexture(THREE));
+  const ovalGeo = new THREE.PlaneGeometry(1, 1);
   const ovalMat = new THREE.MeshBasicMaterial({
-    color: 0x1c0e06,
+    map: radialAoTex,
     transparent: true,
-    opacity: 0.54,
+    opacity: 0.92,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
   });
   const propAo = buildInstanced(THREE, ovalGeo, ovalMat, ovalEntries, "desert_prop_contact_ao");
   if (propAo) group.add(propAo);
@@ -558,11 +600,11 @@ export function attachDesertAtmosphereDetails({
   rockMat,
   trackTex,
 }) {
-  addRimTimberFences({ THREE, group, woodMat, heightfield });
+  addRimTimberFences({ THREE, group, layout, woodMat, heightfield });
   const rubbleInst = addAngularRubblePebbles({ THREE, group, rockMat, heightfield });
   const scrubInst = addDesertScrubTufts({ THREE, group, heightfield, trackTex });
   // Cliffside vista outposts & pit alcoves are statically merged inside desert_map.js (-106 draw calls)
-  addDesertBakedContactAo({ THREE, group, layout, trackTex });
+  addDesertBakedContactAo({ THREE, group, layout, heightfield, trackTex });
   const dust = addDesertDustPoints({ THREE, group, trackTex });
 
   let lastUpdateT = -1;

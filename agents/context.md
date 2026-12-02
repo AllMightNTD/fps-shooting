@@ -6,18 +6,20 @@
 
 _(ghi đè mỗi lần cập nhật)_
 
-- **Cập nhật lần cuối:** 2026-12-02 — Sửa chuẩn đường đạn & độ giật AWM khi bật ống ngắm (`public/js/combat.js`, `server/weapons.js`, `public/js/game.js`):
-  1. **Tách giật hậu phát bắn khỏi tia đạn (`combat.js`):** Tính hướng tia bắn (`shotPitch = ps.pitch + kick`) **TRƯỚC** khi cộng `kick` mới (`applyPostShotRecoilAndEffects`), sửa dứt điểm lỗi viên đạn đầu tiên (AWM & Pistol) bị hất lên `+1.6°` vào trời; truyền `shotPitch` đồng bộ lên `buildLanFirePayload`.
-  2. **Chuẩn hóa độ tản mát ngắm AWM theo góc tròn thực (`combat.js`, `computeEffectiveShotSpread`, `applyAngularSpread`):** Khi đã mở rõ ống ngắm (`overlayAlpha >= 0.35 || adsT >= 0.78`) và đứng yên trên mặt đất (`horizSpeed <= 0.45 && grounded`), đạn tụ thẳng tâm đỏ (`settledSpread = 0.00018`) thay vì văng ngẫu nhiên qua NDC `±0.038` làm trượt đầu lên trời hay tụt xuống chân; vẫn giữ phạt di chuyển/nhảy/no-scope theo hình nón tròn radian độc lập FOV & aspect.
-  3. **Kiềm chế giật camera AWM & căn trục tracer (`server/weapons.js`, `combat.js`, `game.js`):** Giảm `WEAPONS.sniper.kickAds` `0.028 → 0.011`, `kickHip` `0.042 → 0.024`, hồi mượt theo `exp(-18 * dt)`, đặt gốc tracer ngang trục mắt khi `hideWeaponModel` bật, dừng tracer trên mục tiêu nếu trúng và đồng bộ `vmCam` trong `getViewmodelWorldPoint`.
-  4. **Kiểm chứng:** `132/132` Node `.mjs` (gồm [test_awm_ballistics.mjs](file:///home/dev_ntd/Documents/FPS/server/tests/test_awm_ballistics.mjs)) + `6/6` `test_lan_v2.js` + Playwright Chrome E2E `repro_awm_scope.py` (2.5x tâm đầu `1.78m` trúng `head 180 dmg`; 5.0x tâm dưới bụng `1.01m` trúng `body 115 dmg`).
-- **Dự án / Giai đoạn:** FPS Web Game — Hoàn tất fix đường đạn & độ giật AWM khi bật ống ngắm.
+- **Cập nhật lần cuối:** 2026-12-02 — Hoàn tất sửa toàn diện đồ họa & va chạm **Map 4 Khu Sa Mạc (`desert`)** theo kiến trúc Phương án 1 + Baked Contact AO / Dual-Scale / Fog `0.0074` (5 bước):
+  1. **Ánh sáng `VIEW_LAYER` & Gunmetal/Tay FPP (`desert_map.js`, `scene_manager.js`, `fps_arms.py`, `m416.py`, `textures.py`, `build.py`):** Bật `sunLight/hemiLight.layers.enableAll()` trên Map 4, giảm `shadow.normalBias` (`0.042 → 0.016`), nâng `envMapIntensity = 1.38` cho kim loại vũ khí (`rough = 0.41`), nâng cấp camo FPP lên họa tiết micro-digital đa tỷ lệ `1024px` + dệt `280Hz` hết vỡ khối vuông, bổ sung `--weapons-only`.
+  2. **Collider Đơn nguồn & Debug `F3` (`desert_spec.py`, `desert_details.js`, `spawn_rules.js`, `map_collision.js`, `game.js`):** Sinh 100% collider từ layout cho `cliffButtresses`, `rockClusters` (chặn vùng lửng `1.21–1.60m`), `pitAlcoves`, `rimFences` (`moveOnly`), `cliffOutposts` & `desert_radar`; bổ sung test chống sót collider & phím `F3` vẽ khung dây debug.
+  3. **Va chạm Vách đá, Step-Up `0.50m`, Ledge-Assist & Sub-step (`spawn_rules.js`, `map_collision.js`, `game.js`):** Trượt mượt dọc vách heightfield dốc `> 52°`, nâng Auto Step-Up lên `0.50m`, thống nhất `resolveHorizontalCollision` với Ledge-Assist dùng chung Client/Server/Bot (`≤ 1.22m`, giữ `truck_hood/bed` vẫn cần Crouch-Jump) và fixed sub-step tối đa `4–5` bước/frame.
+  4. **Chi tiết Sa Mạc & Khí quyển (`desert_textures.py`, `desert_assets.py`, `desert_map.js`, `desert_details.js`):** Trộn Dual-Scale UV mặt đất (`uDirtMap` + `uGravelMap`), sỏi 3D `DodecahedronGeometry`, bao cát gối võng organic `512px` xếp khít có kiểm tra pháp tuyến hướng ngoài, boong-ke ám cát `0xf4e4cf`, Adobe thêm chân đế (`plinth`), Contact AO tròn mềm và sương `0.0074` (giữ MSAA phần cứng).
+  5. **Kiểm chứng:** `46/46` Python + `139/139` Node (`133` `.mjs` + `6` `test_lan_v2.js`) + `verify_desert_e2e.py --write-thumb` (`0` recompile, `0` lỗi) + `dist-static/` (`164 files`, `40.64 MB`).
+- **Dự án / Giai đoạn:** FPS Web Game — Hoàn tất nâng cấp va chạm Phương án 1 & đại tu độ chân thực Map 4 Khu Sa Mạc (`desert`).
 - **Nhánh Git đang làm:** `main`
 - **Đang làm dở:** Không có.
 - **Blocker:** Không có.
 
 ## 2. Quyết định đã chốt
 
+- [2026-12-02] **Va chạm Phương án 1 + Đồ họa Baked Contact AO / Dual-Scale / Fog `0.0074` (thay vì Rapier WASM & GTAO/SSAO):** Giữ solver JS thuần 0-dependency dùng chung `resolveHorizontalCollision` giữa Client 60Hz, Server `Match.js` và Bot AI để đồng bộ prediction, trượt mượt dọc vách dốc `> 52°`, tăng Step-Up `0.50m`, shared Ledge-Assist `≤ 1.22m` và test hồi quy collider 1-1; không bật hậu kỳ GTAO/SSAO để giữ nguyên MSAA phần cứng trên lan can catwalk/rào gỗ mỏng.
 - [2026-12-02] **AWM Scoped Pre-Shot Accuracy & Angular Spread (`combat.js`, `weapons.js`):** Giữ tia đạn xuất phát tại góc ngắm trước khi cộng `kick` hậu phát bắn (`applyPostShotRecoilAndEffects`), giải tỏa `quickscopeMaxSpread` thành `settledSpread` khi ống ngắm đã hiện rõ & người chơi đứng yên, dùng `applyAngularSpread` radian tròn đều độc lập FOV/aspect, và hạ `kickAds` AWM (`0.028 → 0.011`) + căn gốc tracer trong `#sniperScope`.
 
 - [2026-12-02] **Anti-Cheat Tolerance + `MSG.POS_CORRECT` + Client Map-Ready Guard:** Bổ sung `stallCredit`, `POS_CORRECT` reconciliation, `isLadderExitStep`, cửa sổ `STANCE_TRANSITION_MS = 350ms` (`FIRE_JITTER_MS = 45ms`), và khóa vật lý client `awaitingMapReady` khi map LAN đang tải để loại bỏ cảnh báo/kick giả với người chơi mới hoặc mạng giật nhưng vẫn giữ nguyên kỷ luật chặn hack (`wall-peek`, `silent aim`, `macro`, `speedhack`).
@@ -35,6 +37,10 @@ _(ghi đè mỗi lần cập nhật)_
 - [x] Map 4 Khu Sa Mạc (`desert`) 3 tầng + đại tu độ chân thật hẻm núi/ánh sáng/kiến trúc/props quân sự — Ưu tiên: cao
 
 ## 4. Nhật ký bàn giao (mới nhất ở trên cùng)
+
+### [2026-12-02] Sửa va chạm Phương án 1, F3 Debug & Đại tu ánh sáng/vật liệu Khu Sa Mạc + FPP Camo/M416
+- **Đã làm:** (1) `sunLight/hemiLight.layers.enableAll()` + `normalBias 0.016` + `envMapIntensity 1.38` (`desert_map.js`, `scene_manager.js`); (2) Sinh collider từ layout cho `cliffButtresses`, `rockClusters`, `pitAlcoves`, `rimFences`, `cliffOutposts`, `desert_radar` + test 1-1 + debug wireframe `F3` (`desert_spec.py`, `map_collision.js`, `game.js`); (3) Heightfield cliff wall-slide, Auto Step-Up `0.50m`, shared Ledge-Assist `≤ 1.22m`, fixed sub-step tối đa `4–5` bước (`spawn_rules.js`, `map_collision.js`, `game.js`); (4) Micro-digital camo `1024px` + súng kim loại `rough 0.41` + cờ `--weapons-only` (`fps_arms.py`, `m416.py`, `textures.py`, `build.py`); (5) Dual-scale đất, sỏi 3D dodecahedron, gối bao cát `512px`, boong-ke ấm `0xf4e4cf`, Adobe plinth, Contact AO mềm & sương `0.0074` (`desert_textures.py`, `desert_assets.py`, `desert_details.js`).
+- **Kiểm chứng:** `46/46` Python + `139/139` Node + `verify_desert_e2e.py --write-thumb` (`0` compileShader, `0` errors) + ảnh thực tế xác nhận bao cát lồi tự nhiên không hở khe & camo tay FPP mịn nét; SHA-256 `soldier*.glb` không đổi; `dist-static/` `164 files` (`40.64 MB`).
 
 ### [2026-12-02] Fix đường đạn & độ giật khi ngắm bắn AWM
 - **Đã làm:** Tách `applyPostShotRecoilAndEffects` ra sau raycast, trích `fireAwmShot` + `computeEffectiveShotSpread` + `applyAngularSpread` (`public/js/combat.js`), hạ `kickAds`/`kickHip` của AWM (`0.011`/`0.024`, `server/weapons.js`), đồng bộ `vmCam` & `velX`/`velZ` (`public/js/game.js`), bổ sung `server/tests/test_awm_ballistics.mjs`.
@@ -61,3 +67,4 @@ _(ghi đè mỗi lần cập nhật)_
 
 - **Hạn chế hình khối lặp trên `InstancedMesh` vách đá & Texture sin×sin:** Không đặt cùng một `.glb` hình trụ đứng cao vượt đỉnh heightfield với góc/tỷ lệ gần giống nhau vì sẽ tạo hàng cột hộp giả; luôn làm dáng vát rộng ở chân, chìm thấp dưới đường chân trời mesa và biến thiên `rotY`/`scaleY` + `instanceColor`. Ngoài ra tránh sóng `sin(u)*sin(v)` trên texture vải bao cát vì cận cảnh sẽ lộ vân ca-rô cam/trắng; thay bằng sợi dệt dọc/ngang mịn + khối `create_beveled_box` phồng tự nhiên.
 - **Shader Warmup & InstancedMesh Culling:** Mọi `InstancedMesh` tĩnh quan trọng trong cảnh lớn cần `frustumCulled = false` và shader cần rẽ nhánh hợp lý để cả SwiftShader lẫn GPU thật giữ mượt `0` compileShader khi đổi preset đồ họa.
+- **`VIEW_LAYER` cho Viewmodel & Pháp tuyến gối lưới tự dựng:** Mọi map mới có `sunLight`/`hemiLight` riêng phải gọi `.layers.enableAll()`, nếu không súng & tay trên `VIEW_LAYER` sẽ mất hẳn nắng trực tiếp. Ngoài ra, lưới pillow tự chia mặt cần kiểm tra tích vô hướng `np.sum(fn * tri_center, axis=1) < 0` để tự đảo tam giác lộn mặt trước khi xuất `.glb`.
