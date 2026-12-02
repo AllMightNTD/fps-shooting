@@ -10,6 +10,7 @@ from .biolab_assets import (
     build_bio_stair_nodes,
     build_bio_stasis_pod_nodes,
 )
+from .biolab_map_builder import build_unified_biolab_glb
 from .biolab_spec import (
     BIOLAB_BOUNDS,
     build_biolab_colliders,
@@ -38,6 +39,7 @@ from .desert_spec import (
     sample_desert_height,
 )
 from .desert_textures import DesertTextures, build_desert_textures, write_desert_surface_pngs
+from .harbor_map_builder import build_unified_harbor_glb
 from .harbor_spec import (
     HARBOR_BOUNDS,
     build_harbor_colliders,
@@ -112,6 +114,8 @@ __all__ = [
     "build_fence_nodes",
     "build_harbor_colliders",
     "build_harbor_layout",
+    "build_unified_biolab_glb",
+    "build_unified_harbor_glb",
     "build_military_colliders",
     "build_military_layout",
     "build_military_textures",
