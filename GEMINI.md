@@ -86,3 +86,7 @@ Khi đổi logic, cập nhật tài liệu liên quan:
 - **Database:** `DROP DATABASE`, `DROP TABLE`, `TRUNCATE TABLE`, `DELETE`/`UPDATE` không `WHERE`, reset migration (`prisma migrate reset`, `php artisan migrate:fresh`, `rails db:drop`)
 - **Bí mật & mạng:** `cat .env`, `printenv`, `env`, `cat ~/.ssh/*`; `curl ... | sh`, `wget ... | bash`; tắt firewall hoặc SSL/TLS verify (`NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `git config http.sslVerify false`)
 - **Hạ tầng:** `kill -9 1`, `killall`, `shutdown`, `reboot`, `docker system prune -a --volumes`, `docker rm -f $(docker ps -aq)`, `terraform destroy`, `kubectl delete namespace`, và mọi lệnh xóa tài nguyên Cloud/Production
+## Token Optimization Rule
+- **Mandatory Skill:** Always prioritize and execute the `ponytail` skill before analyzing codebase context or generating code.
+- **Output Efficiency:** Return only necessary code diffs/snippets. Strip conversational filler, redundant comments, and unchanged code blocks.
+- **Context Pruning:** Read only target files explicitly required for the current task.
