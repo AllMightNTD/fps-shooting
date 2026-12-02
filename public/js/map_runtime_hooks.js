@@ -157,23 +157,52 @@ function applyShadowBiasAndLayers(THREE, light, cfg = {}) {
   }
 }
 
-function safeBuildPMREMFromScene(THREE, renderer, buildSceneFn, sigma = 0.03) {
+const _pmremCache = new WeakMap();
+
+function getCachedPMREMGenerator(THREE, renderer) {
   if (!renderer || typeof THREE.PMREMGenerator !== "function") return null;
-  try {
+  let entry = _pmremCache.get(renderer);
+  if (!entry || entry.Ctor !== THREE.PMREMGenerator) {
     const pmrem = new THREE.PMREMGenerator(renderer);
-    if (typeof pmrem.compileEquirectangularShader === "function") {
-      pmrem.compileEquirectangularShader();
-    }
+    entry = { Ctor: THREE.PMREMGenerator, pmrem };
+    _pmremCache.set(renderer, entry);
+  }
+  return entry.pmrem;
+}
+
+function safeBuildPMREMFromScene(THREE, renderer, buildSceneFn, sigma = 0.03) {
+  const pmrem = getCachedPMREMGenerator(THREE, renderer);
+  if (!pmrem) return null;
+  try {
     const envScene = new THREE.Scene();
     const disposables = [];
     buildSceneFn(envScene, disposables);
     const rt = pmrem.fromScene(envScene, sigma);
-    pmrem.dispose();
     for (const d of disposables) d?.dispose?.();
     return rt?.texture || null;
   } catch {
     return null;
   }
+}
+
+function createEnvMapHandle({ group, managedTextures, deferEnvMap, buildFn }) {
+  let envMap = null;
+  let built = false;
+  const ensureEnvMap = () => {
+    if (built) return envMap;
+    built = true;
+    envMap = buildFn() || null;
+    if (envMap) {
+      managedTextures?.add(envMap);
+      applyEnvMapToGroup(group, envMap);
+    }
+    return envMap;
+  };
+  if (!deferEnvMap) ensureEnvMap();
+  return {
+    getEnvMap: () => envMap,
+    ensureEnvMap,
+  };
 }
 
 function applyEnvMapToGroup(group, envMap) {
@@ -532,7 +561,7 @@ function buildMilitarySkyDome(THREE, cloudNoiseTex, cloudCirrusTex, sunDir) {
     `,
   });
   mat.customProgramCacheKey = () => "mil_sky_dome_main";
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(10.0, 40, 22), mat);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(10.0, 24, 14), mat);
   mesh.name = "military_sky_dome";
   mesh.frustumCulled = false;
   return { skyMesh: mesh, skyUniforms: uniforms };
@@ -648,7 +677,7 @@ function createMilitaryTerrainMaterial(THREE, sunDir, detailTex, mottleTex, fogU
   return mat;
 }
 
-function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, instancedMap, staticMap, managedTextures, initialPreset }) {
+function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, instancedMap, staticMap, managedTextures, initialPreset, deferEnvMap = false }) {
   const fogHex = meta.fogColor ?? 0x9eb6cb;
   const sunFogHex = meta.sunFogColor ?? 0xf3e4c9;
   const sunCfg = meta.sunPos || { x: 68, y: 78, z: -56 };
@@ -672,9 +701,12 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
   const sun = createDirectionalSun(THREE, dirCfg, 0xffe9c2, 2.65, [sunPos.x, sunPos.y, sunPos.z]);
   group.add(sun, sun.target);
 
-  const envMap = buildMilitaryEnvMap(THREE, renderer, sunDir);
-  if (envMap) managedTextures.add(envMap);
-  applyEnvMapToGroup(group, envMap);
+  const envHandle = createEnvMapHandle({
+    group,
+    managedTextures,
+    deferEnvMap,
+    buildFn: () => buildMilitaryEnvMap(THREE, renderer, sunDir),
+  });
 
   const cloudTex = texturesMap.military_cloud_noise || null;
   const cirrusTex = texturesMap.military_cloud_cirrus || cloudTex;
@@ -1130,7 +1162,8 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
   };
 
   return {
-    envMap,
+    get envMap() { return envHandle.getEnvMap(); },
+    ensureEnvMap: envHandle.ensureEnvMap,
     fogColor: fogHex,
     get fogDensity() { return curFogDensity; },
     applyQualityPreset,
@@ -1198,14 +1231,17 @@ function buildBiolabEnvMap(THREE, renderer) {
   );
 }
 
-function hydrateBiolabHooks({ THREE, renderer, group, meta, texturesMap, instancedMap, staticMap, managedTextures, initialPreset }) {
+function hydrateBiolabHooks({ THREE, renderer, group, meta, texturesMap, instancedMap, staticMap, managedTextures, initialPreset, deferEnvMap = false }) {
   const fogHex = meta.fogColor ?? 0x070d12;
   const fogDensity = meta.fogDensity ?? 0.0175;
   const halfExt = meta.groundHalfExtents || [28.0, 34.0];
 
-  const envMap = buildBiolabEnvMap(THREE, renderer);
-  if (envMap) managedTextures.add(envMap);
-  applyEnvMapToGroup(group, envMap);
+  const envHandle = createEnvMapHandle({
+    group,
+    managedTextures,
+    deferEnvMap,
+    buildFn: () => buildBiolabEnvMap(THREE, renderer),
+  });
 
   const uBioMask = texturesMap.uBioMask || null;
   if (staticMap.biolab_ground && uBioMask) {
@@ -1344,7 +1380,8 @@ function hydrateBiolabHooks({ THREE, renderer, group, meta, texturesMap, instanc
   };
 
   return {
-    envMap,
+    get envMap() { return envHandle.getEnvMap(); },
+    ensureEnvMap: envHandle.ensureEnvMap,
     fogColor: fogHex,
     fogDensity,
     applyQualityPreset,
@@ -1508,7 +1545,7 @@ function injectDesertTerrainTriplanar(THREE, mat, texturesMap, maskBoundsArr) {
   mat.needsUpdate = true;
 }
 
-function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instancedMap, staticMap, managedTextures, initialPreset }) {
+function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instancedMap, staticMap, managedTextures, initialPreset, deferEnvMap = false }) {
   const fogHex = meta.fogColor ?? 0xd9a878;
   const sunCfg = meta.sunPos || { x: 56, y: 82, z: -48 };
   const sunDir = new THREE.Vector3(sunCfg.x, sunCfg.y, sunCfg.z).normalize();
@@ -1516,24 +1553,28 @@ function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instanc
   const skyDome = buildDesertSkyDome(THREE, sunDir);
   group.add(skyDome);
 
-  const envMap = safeBuildPMREMFromScene(
-    THREE,
-    renderer,
-    (envScene, disposables) => {
-      const sky = buildDesertSkyDome(THREE, sunDir);
-      const bounceGeo = new THREE.SphereGeometry(200, 16, 12, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
-      const bounceMat = new THREE.MeshBasicMaterial({ color: 0xb87e4c, side: THREE.BackSide });
-      const specSpotGeo = new THREE.SphereGeometry(22, 12, 8);
-      const specSpotMat = new THREE.MeshBasicMaterial({ color: 0xfff0d0 });
-      const specSpot = new THREE.Mesh(specSpotGeo, specSpotMat);
-      specSpot.position.copy(sunDir).multiplyScalar(140);
-      envScene.add(sky, new THREE.Mesh(bounceGeo, bounceMat), specSpot);
-      disposables.push(sky.geometry, sky.material, bounceGeo, bounceMat, specSpotGeo, specSpotMat);
-    },
-    0.026,
-  );
-  if (envMap) managedTextures.add(envMap);
-  applyEnvMapToGroup(group, envMap);
+  const envHandle = createEnvMapHandle({
+    group,
+    managedTextures,
+    deferEnvMap,
+    buildFn: () =>
+      safeBuildPMREMFromScene(
+        THREE,
+        renderer,
+        (envScene, disposables) => {
+          const sky = buildDesertSkyDome(THREE, sunDir);
+          const bounceGeo = new THREE.SphereGeometry(200, 16, 12, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
+          const bounceMat = new THREE.MeshBasicMaterial({ color: 0xb87e4c, side: THREE.BackSide });
+          const specSpotGeo = new THREE.SphereGeometry(22, 12, 8);
+          const specSpotMat = new THREE.MeshBasicMaterial({ color: 0xfff0d0 });
+          const specSpot = new THREE.Mesh(specSpotGeo, specSpotMat);
+          specSpot.position.copy(sunDir).multiplyScalar(140);
+          envScene.add(sky, new THREE.Mesh(bounceGeo, bounceMat), specSpot);
+          disposables.push(sky.geometry, sky.material, bounceGeo, bounceMat, specSpotGeo, specSpotMat);
+        },
+        0.026,
+      ),
+  });
 
   group.traverse((o) => {
     if (!(o.isMesh || o.isInstancedMesh)) return;
@@ -1641,7 +1682,8 @@ function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instanc
   applyQualityPreset(initialPreset, { x: 0, y: 3.0, z: 0 });
 
   return {
-    envMap,
+    get envMap() { return envHandle.getEnvMap(); },
+    ensureEnvMap: envHandle.ensureEnvMap,
     fogColor: fogHex,
     get fogDensity() { return curFogDensity; },
     applyQualityPreset,
@@ -1723,13 +1765,16 @@ function buildHarborEnvMap(THREE, renderer) {
   );
 }
 
-function hydrateHarborHooks({ THREE, renderer, group, meta, texturesMap, staticMap, managedTextures, initialPreset }) {
+function hydrateHarborHooks({ THREE, renderer, group, meta, texturesMap, staticMap, managedTextures, initialPreset, deferEnvMap = false }) {
   const fogHex = meta.fogColor ?? 0x050a11;
   const fogDensity = meta.fogDensity ?? 0.025;
 
-  const envMap = buildHarborEnvMap(THREE, renderer);
-  if (envMap) managedTextures.add(envMap);
-  applyEnvMapToGroup(group, envMap);
+  const envHandle = createEnvMapHandle({
+    group,
+    managedTextures,
+    deferEnvMap,
+    buildFn: () => buildHarborEnvMap(THREE, renderer),
+  });
 
   const asphaltDetail = texturesMap.harbor_asphalt_detail || null;
   if (staticMap.harbor_ground && asphaltDetail) {
@@ -1916,7 +1961,8 @@ function hydrateHarborHooks({ THREE, renderer, group, meta, texturesMap, staticM
   applyQualityPreset(initialPreset);
 
   return {
-    envMap,
+    get envMap() { return envHandle.getEnvMap(); },
+    ensureEnvMap: envHandle.ensureEnvMap,
     fogColor: fogHex,
     fogDensity,
     lights: { hemi, moon, warmFill },
@@ -1936,10 +1982,21 @@ export async function hydrateMapRuntimeHooks(opts) {
     ...opts,
     initialPreset: resolveQualityPreset(opts.initialPreset, QUALITY_PRESETS.high),
   };
-  const { mapId } = resolvedOpts;
-  if (mapId === "military") return hydrateMilitaryHooks(resolvedOpts);
-  if (mapId === "biolab") return hydrateBiolabHooks(resolvedOpts);
-  if (mapId === "desert") return hydrateDesertHooks(resolvedOpts);
-  if (mapId === "harbor") return hydrateHarborHooks(resolvedOpts);
-  throw new Error(`Unsupported mapId in hydrateMapRuntimeHooks: ${mapId}`);
+  const { mapId, group } = resolvedOpts;
+  let hooks;
+  if (mapId === "military") hooks = hydrateMilitaryHooks(resolvedOpts);
+  else if (mapId === "biolab") hooks = hydrateBiolabHooks(resolvedOpts);
+  else if (mapId === "desert") hooks = hydrateDesertHooks(resolvedOpts);
+  else if (mapId === "harbor") hooks = hydrateHarborHooks(resolvedOpts);
+  else throw new Error(`Unsupported mapId in hydrateMapRuntimeHooks: ${mapId}`);
+
+  // Expose all map lights to VIEW_LAYER so first-person arms/weapons share map ambient & point lighting
+  if (group && typeof group.traverse === "function") {
+    group.traverse((o) => {
+      if (o?.isLight && o.layers && typeof o.layers.enableAll === "function") {
+        o.layers.enableAll();
+      }
+    });
+  }
+  return hooks;
 }

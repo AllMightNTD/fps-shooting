@@ -38,6 +38,7 @@ export function createLobbyController({
   onSelectSoloMap,
   onViewChange = null,
   isMapCachedFn = null,
+  isMapReadyFn = null,
   onError,
 }) {
   const screenLobbyEl = document.getElementById("screenLobby");
@@ -388,13 +389,20 @@ export function createLobbyController({
   let soloMapSwitchToken = 0;
   let isSwitchingSoloMap = false;
 
+  const hasMapReady = (mapId) =>
+    typeof isMapReadyFn === "function"
+      ? isMapReadyFn(mapId)
+      : typeof isMapCachedFn === "function"
+        ? isMapCachedFn(mapId)
+        : false;
+
   function selectPracticeMap(targetMap, triggerLaunch = false) {
     const safeMap = normalizeSelectableMap(targetMap);
     const alreadySelected = selectedPracticeMap === safeMap;
     selectedPracticeMap = safeMap;
     syncPracticeCardUI();
 
-    if (alreadySelected && typeof isMapCachedFn === "function" && isMapCachedFn(safeMap)) {
+    if (alreadySelected && hasMapReady(safeMap)) {
       if (triggerLaunch) onEnterSolo(safeMap);
       return Promise.resolve();
     }
@@ -457,7 +465,7 @@ export function createLobbyController({
     botConfig.mapId = safeMap;
     syncBotSetupUI();
 
-    if (alreadySelected && typeof isMapCachedFn === "function" && isMapCachedFn(safeMap)) {
+    if (alreadySelected && hasMapReady(safeMap)) {
       if (triggerLaunch && typeof onEnterBots === "function") onEnterBots({ ...botConfig });
       return Promise.resolve();
     }
@@ -622,6 +630,10 @@ export function createLobbyController({
     selectPracticeMap,
     selectBotMap,
     syncCharacterUI,
+    refreshMapStatus: () => {
+      syncPracticeCardUI();
+      syncBotSetupUI();
+    },
     getBotConfig: () => ({ ...botConfig }),
     getState: () => ({
       activeView,

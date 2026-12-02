@@ -2,8 +2,10 @@
  * Scene Lifecycle, Graphics Quality Tiering, Multi-Map Cache, GPU Warmup & Weather.
  */
 
-import { buildColliderDebugGroup } from "/js/map_collision.js";
-import { computeRoomPreviewPlacement } from "/js/room_preview_math.js";
+import { buildColliderDebugGroup } from "./map_collision.js";
+import { computeRoomPreviewPlacement } from "./room_preview_math.js";
+
+const ALL_MAP_IDS = ["military", "biolab", "desert", "harbor"];
 
 export function createSceneManager({
   THREE,
@@ -12,11 +14,6 @@ export function createSceneManager({
   S,
   cam,
   vmCam,
-  harborGroup,
-  hemi,
-  moon,
-  warmFill,
-  applyMoonShadowPreset,
   vmKey,
   vmFill,
   vmRim,
@@ -33,10 +30,7 @@ export function createSceneManager({
   remoteMgr,
   vmAnim,
   audioEngine,
-  buildHarborSceneAsync,
-  militaryLoader,
-  biolabLoader,
-  desertLoader,
+  unifiedMapLoader,
   detectHardwareTier,
   resolveQualityPreset,
   computeEffectivePixelRatio,
@@ -58,12 +52,60 @@ export function createSceneManager({
   settings,
   onLoadingUpdate,
   onQualityStatusChange,
+  onBackgroundMapCached,
   getDroneProtos,
   getGameState,
   onHarborReady,
 }) {
   const Vec = THREE.Vector3;
   const rnd = (a, b) => a + Math.random() * (b - a);
+
+  const MAP_VIEW_CONFIG = {
+    military: {
+      label: "Khu Quân Sự Cũ",
+      exposure: 0.86,
+      srgb: true,
+      vignette: true,
+      minFar: 0,
+      warmupCamPos: [0, EYE_STAND, -40],
+      warmupCamRotY: Math.PI,
+      vfxSign: 1,
+      loadedFlag: "__militaryMapLoaded",
+    },
+    biolab: {
+      label: "Phòng Thí Nghiệm",
+      exposure: 1.02,
+      srgb: true,
+      vignette: false,
+      minFar: 200,
+      warmupCamPos: [0, EYE_STAND, 12.2],
+      warmupCamRotY: 0,
+      vfxSign: -1,
+      loadedFlag: "__biolabMapLoaded",
+    },
+    desert: {
+      label: "Khu Sa Mạc",
+      exposure: 0.98,
+      srgb: true,
+      vignette: true,
+      minFar: 360,
+      warmupCamPos: [-18, 4.2 + EYE_STAND, 16.5],
+      warmupCamRotY: -0.7,
+      vfxSign: -1,
+      loadedFlag: "__desertMapLoaded",
+    },
+    harbor: {
+      label: "Bến Cảng Mưa",
+      exposure: 1.08,
+      srgb: false,
+      vignette: false,
+      minFar: 200,
+      warmupCamPos: [0, EYE_STAND, 0],
+      warmupCamRotY: 0,
+      vfxSign: -1,
+      loadedFlag: "__harborMapLoaded",
+    },
+  };
 
   let initialDefaultMap = "military";
   try {
@@ -73,13 +115,9 @@ export function createSceneManager({
 
   let activeMapId = initialDefaultMap;
   let currentActiveMapId = null;
-  let harborData = null;
-  let militaryData = null;
-  let biolabData = null;
-  let desertData = null;
-  let militaryBuildPromise = null;
-  let biolabBuildPromise = null;
-  let desertBuildPromise = null;
+  const mapDataCache = Object.create(null);
+  const mapBuildPromises = Object.create(null);
+  const cacheSources = Object.create(null);
   let activeCollision = null;
   let activeEnvMap = null;
   const uploadedTextures = new Set();
@@ -87,6 +125,14 @@ export function createSceneManager({
   let sharedGpuWarmed = false;
   let suspendRenderLoop = true;
   let lastWarmupStats = null;
+  let backgroundPreloadPromise = null;
+  const bgPreloadState = {
+    status: "idle",
+    currentMapId: null,
+    completed: [],
+    skippedGpuWarmup: detectedQualityTier === "low",
+    errors: Object.create(null),
+  };
 
   let activeQuality = initialQuality;
   let gt = 0;
@@ -372,33 +418,22 @@ export function createSceneManager({
       R.setSize(innerWidth, innerHeight);
     }
 
-    const targetFar = activeMapId === "military" ? p.cameraFar : Math.max(200, p.cameraFar);
+    const targetFar = activeMapId === "military" ? p.cameraFar : Math.max(MAP_VIEW_CONFIG[activeMapId]?.minFar || 200, p.cameraFar);
     if (cam.far !== targetFar) {
       cam.far = targetFar;
       cam.updateProjectionMatrix();
     }
 
-    applyMoonShadowPreset(p, false);
     ballisticsVfx.applyQualityPreset(p);
     if (assetLoader && typeof assetLoader.applySoldierTextureAnisotropy === "function") {
       assetLoader.applySoldierTextureAnisotropy(R, p.maxAnisotropy);
     }
-    if (militaryData && militaryData.applyQualityPreset) {
-      militaryData.applyQualityPreset(p, cam.position);
-      if (activeMapId === "military" && S.fog) {
-        S.fog.density = militaryData.fogDensity;
-      }
-    }
-    if (biolabData && biolabData.applyQualityPreset) {
-      biolabData.applyQualityPreset(p, cam.position);
-      if (activeMapId === "biolab" && S.fog) {
-        S.fog.density = biolabData.fogDensity;
-      }
-    }
-    if (desertData && desertData.applyQualityPreset) {
-      desertData.applyQualityPreset(p, cam.position);
-      if (activeMapId === "desert" && S.fog) {
-        S.fog.density = p.id === "low" ? 0.0064 : p.id === "medium" ? 0.0055 : 0.0049;
+    for (const id of ALL_MAP_IDS) {
+      const data = mapDataCache[id];
+      if (!data) continue;
+      data.applyQualityPreset?.(p, cam.position);
+      if (activeMapId === id && S.fog && Number.isFinite(data.fogDensity)) {
+        S.fog.density = data.fogDensity;
       }
     }
 
@@ -500,19 +535,11 @@ export function createSceneManager({
   }
 
   function isMapCached(mapId) {
-    const target = normalizeMapId(mapId);
-    if (target === "harbor") return Boolean(harborData);
-    if (target === "biolab") return Boolean(biolabData);
-    if (target === "desert") return Boolean(desertData);
-    return Boolean(militaryData);
+    return Boolean(mapDataCache[normalizeMapId(mapId)]);
   }
 
   function getCachedMapData(mapId) {
-    const target = normalizeMapId(mapId);
-    if (target === "harbor") return harborData;
-    if (target === "biolab") return biolabData;
-    if (target === "desert") return desertData;
-    return militaryData;
+    return mapDataCache[normalizeMapId(mapId)] || null;
   }
 
   function computeLobbyOrbitSpec(targetMapId, viewMode, angle) {
@@ -668,225 +695,96 @@ export function createSceneManager({
     return ok;
   }
 
+  function applyMapVisualEnv(target, mapData) {
+    mapData.ensureEnvMap?.();
+    const cfg = MAP_VIEW_CONFIG[target] || MAP_VIEW_CONFIG.military;
+    R.outputEncoding = cfg.srgb ? (THREE.sRGBEncoding || THREE.LinearEncoding) : THREE.LinearEncoding;
+    R.toneMappingExposure = cfg.exposure;
+    S.background = new THREE.Color(mapData.fogColor);
+    S.fog = new THREE.FogExp2(mapData.fogColor, mapData.fogDensity);
+    applySceneEnvMap(mapData.envMap, target);
+  }
+
   function activateCachedMapInner(mapId) {
     const target = normalizeMapId(mapId);
+    const mapData = mapDataCache[target];
+    if (!mapData) return false;
+
+    const cfg = MAP_VIEW_CONFIG[target] || MAP_VIEW_CONFIG.military;
     ballisticsVfx.clear();
-    if (target === "harbor") {
-      if (!harborData) return false;
-      activeMapId = "harbor";
-      currentActiveMapId = "harbor";
-      activeCollision = null;
-      harborGroup.visible = true;
-      hemi.visible = moon.visible = warmFill.visible = true;
-      if (militaryData && militaryData.group) militaryData.group.visible = false;
-      if (biolabData && biolabData.group) biolabData.group.visible = false;
-      if (desertData && desertData.group) desertData.group.visible = false;
-      R.outputEncoding = THREE.LinearEncoding;
-      R.toneMappingExposure = 1.08;
-      const vig = $("vignette");
-      if (vig) vig.style.opacity = "0";
-      cam.far = Math.max(200, activeQuality.preset.cameraFar);
-      cam.updateProjectionMatrix();
-      S.background = new THREE.Color(0x050a11);
-      S.fog = new THREE.FogExp2(0x050a11, 0.025);
-      applySceneEnvMap(harborData.envMap, "harbor");
-      if (assetLoader && typeof assetLoader.applyIffSettings === "function") {
-        assetLoader.applyIffSettings({ mapId: "harbor" });
-      }
-      applyMoonShadowPreset(activeQuality.preset, false);
-      setLobbyBackdropCamera("harbor");
-      updateCanvasPostGrade(gt);
-      audioEngine.syncAmbientAudio();
-      shadowDirty = Boolean(activeQuality.preset.shadowsEnabled);
-      forceEmptyShadowClear = !activeQuality.preset.shadowsEnabled;
-      return true;
+    activeMapId = target;
+    currentActiveMapId = target;
+    for (const id of ALL_MAP_IDS) {
+      const d = mapDataCache[id];
+      if (d?.group) d.group.visible = id === target;
     }
+    activeCollision = mapData.collision || null;
 
-    if (target === "biolab") {
-      if (!biolabData) return false;
-      activeMapId = "biolab";
-      currentActiveMapId = "biolab";
-      harborGroup.visible = false;
-      hemi.visible = moon.visible = warmFill.visible = false;
-      if (militaryData && militaryData.group) militaryData.group.visible = false;
-      if (desertData && desertData.group) desertData.group.visible = false;
-      biolabData.group.visible = true;
-      activeCollision = biolabData.collision;
-      R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
-      R.toneMappingExposure = 1.02;
-      setLobbyBackdropCamera("biolab");
-      biolabData.applyQualityPreset(activeQuality.preset, cam.position);
-      const vig = $("vignette");
-      if (vig) vig.style.opacity = "0";
-      cam.far = Math.max(200, activeQuality.preset.cameraFar);
-      cam.updateProjectionMatrix();
-      S.background = new THREE.Color(biolabData.fogColor);
-      S.fog = new THREE.FogExp2(biolabData.fogColor, biolabData.fogDensity);
-      applySceneEnvMap(biolabData.envMap, "biolab");
-      if (assetLoader && typeof assetLoader.applyIffSettings === "function") {
-        assetLoader.applyIffSettings({ mapId: "biolab" });
-      }
-      if (biolabData.updateAtmosphere) {
-        biolabData.updateAtmosphere(gt, cam.position, activeQuality.preset);
-      }
-      updateCanvasPostGrade(gt);
-      audioEngine.syncAmbientAudio();
-      shadowDirty = Boolean(activeQuality.preset.shadowsEnabled);
-      forceEmptyShadowClear = !activeQuality.preset.shadowsEnabled;
-      window.__biolabMapLoaded = true;
-      return true;
-    }
-
-    if (target === "desert") {
-      if (!desertData) return false;
-      activeMapId = "desert";
-      currentActiveMapId = "desert";
-      harborGroup.visible = false;
-      hemi.visible = moon.visible = warmFill.visible = false;
-      if (militaryData && militaryData.group) militaryData.group.visible = false;
-      if (biolabData && biolabData.group) biolabData.group.visible = false;
-      desertData.group.visible = true;
-      activeCollision = desertData.collision;
-      R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
-      R.toneMappingExposure = 0.98;
-      setLobbyBackdropCamera("desert");
-      desertData.applyQualityPreset(activeQuality.preset, cam.position);
-      const vig = $("vignette");
-      if (vig) vig.style.opacity = activeQuality.preset.vignetteEnabled ? "1" : "0";
-      cam.far = Math.max(360, activeQuality.preset.cameraFar);
-      cam.updateProjectionMatrix();
-      S.background = new THREE.Color(desertData.fogColor);
-      const desertFogDensity =
-        activeQuality.preset.id === "low" ? 0.0088 : activeQuality.preset.id === "medium" ? 0.0080 : 0.0074;
-      S.fog = new THREE.FogExp2(desertData.fogColor, desertFogDensity);
-      applySceneEnvMap(desertData.envMap, "desert");
-      if (assetLoader && typeof assetLoader.applyIffSettings === "function") {
-        assetLoader.applyIffSettings({ mapId: "desert" });
-      }
-      if (desertData.updateAtmosphere) {
-        desertData.updateAtmosphere(gt, cam.position, activeQuality.preset);
-      }
-      updateCanvasPostGrade(gt);
-      audioEngine.syncAmbientAudio();
-      shadowDirty = Boolean(activeQuality.preset.shadowsEnabled);
-      forceEmptyShadowClear = !activeQuality.preset.shadowsEnabled;
-      window.__desertMapLoaded = true;
-      return true;
-    }
-
-    if (!militaryData) return false;
-    activeMapId = "military";
-    currentActiveMapId = "military";
-    harborGroup.visible = false;
-    hemi.visible = moon.visible = warmFill.visible = false;
-    if (biolabData && biolabData.group) biolabData.group.visible = false;
-    if (desertData && desertData.group) desertData.group.visible = false;
-    militaryData.group.visible = true;
-    activeCollision = militaryData.collision;
-    R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
-    R.toneMappingExposure = 0.86;
-    setLobbyBackdropCamera("military");
-    militaryData.applyQualityPreset(activeQuality.preset, cam.position);
+    setLobbyBackdropCamera(target);
+    mapData.applyQualityPreset?.(activeQuality.preset, cam.position);
     const vig = $("vignette");
-    if (vig) vig.style.opacity = activeQuality.preset.vignetteEnabled ? "1" : "0";
-    cam.far = activeQuality.preset.cameraFar;
-    cam.updateProjectionMatrix();
-    S.background = new THREE.Color(militaryData.fogColor);
-    S.fog = new THREE.FogExp2(militaryData.fogColor, militaryData.fogDensity);
-    applySceneEnvMap(militaryData.envMap, "military");
-    if (assetLoader && typeof assetLoader.applyIffSettings === "function") {
-      assetLoader.applyIffSettings({ mapId: "military" });
+    if (vig) vig.style.opacity = cfg.vignette && activeQuality.preset.vignetteEnabled ? "1" : "0";
+
+    const targetFar = cfg.minFar > 0 ? Math.max(cfg.minFar, activeQuality.preset.cameraFar) : activeQuality.preset.cameraFar;
+    if (cam.far !== targetFar) {
+      cam.far = targetFar;
+      cam.updateProjectionMatrix();
     }
-    if (militaryData.updateAtmosphere) {
-      militaryData.updateAtmosphere(gt, cam.position, activeQuality.preset);
+
+    applyMapVisualEnv(target, mapData);
+    if (typeof assetLoader?.applyIffSettings === "function") {
+      assetLoader.applyIffSettings({ mapId: target });
     }
+    mapData.updateAtmosphere?.(gt, cam.position, activeQuality.preset);
     updateCanvasPostGrade(gt);
     audioEngine.syncAmbientAudio();
     shadowDirty = Boolean(activeQuality.preset.shadowsEnabled);
     forceEmptyShadowClear = !activeQuality.preset.shadowsEnabled;
-    window.__militaryMapLoaded = true;
+    if (typeof window !== "undefined" && cfg.loadedFlag) {
+      window[cfg.loadedFlag] = true;
+    }
     return true;
   }
 
-  async function buildMapAssetsAsync(mapId, onProgress = null) {
+  async function buildMapAssetsAsync(mapId, onProgress = null, { deferEnvMap = false } = {}) {
     const target = normalizeMapId(mapId);
-    if (target === "harbor") {
-      const d = await buildHarborSceneAsync(onProgress);
-      harborData = d;
-      if (onHarborReady) onHarborReady(d);
-      return d;
-    }
-    if (target === "biolab") {
-      if (biolabData) return biolabData;
-      if (!biolabBuildPromise) {
-        biolabBuildPromise = biolabLoader
-          .buildBiolabScene({
-            scene: S,
-            initialPreset: activeQuality.preset,
-            onProgress,
-            yieldFn: yieldToUI,
-            deferActivate: true,
-          })
-          .then((res) => {
-            biolabData = res;
-            window.__biolabMapLoaded = true;
-            return res;
-          })
-          .catch((err) => {
-            console.error("Failed to build biolab map:", err);
-            biolabBuildPromise = null;
-            throw err;
-          });
-      }
-      return biolabBuildPromise;
-    }
-    if (target === "desert") {
-      if (desertData) return desertData;
-      if (!desertBuildPromise) {
-        desertBuildPromise = desertLoader
-          .buildDesertScene({
-            scene: S,
-            initialPreset: activeQuality.preset,
-            onProgress,
-            yieldFn: yieldToUI,
-            deferActivate: true,
-          })
-          .then((res) => {
-            desertData = res;
-            window.__desertMapLoaded = true;
-            return res;
-          })
-          .catch((err) => {
-            console.error("Failed to build desert map:", err);
-            desertBuildPromise = null;
-            throw err;
-          });
-      }
-      return desertBuildPromise;
-    }
-    if (militaryData) return militaryData;
-    if (!militaryBuildPromise) {
-      militaryBuildPromise = militaryLoader
-        .buildMilitaryScene({
+    if (mapDataCache[target]) return mapDataCache[target];
+    if (!mapBuildPromises[target]) {
+      const cfg = MAP_VIEW_CONFIG[target] || MAP_VIEW_CONFIG.military;
+      mapBuildPromises[target] = unifiedMapLoader
+        .loadMapScene({
+          mapId: target,
           scene: S,
-          envMapTargetList: [],
           initialPreset: activeQuality.preset,
-          onProgress,
+          onProgress: onProgress
+            ? (ev) => {
+                if (typeof ev === "number") onProgress(ev, "");
+                else onProgress(ev?.pct ?? 0, ev?.msg ?? "");
+              }
+            : null,
           yieldFn: yieldToUI,
           deferActivate: true,
+          deferEnvMap,
         })
         .then((res) => {
-          militaryData = res;
-          window.__militaryMapLoaded = true;
+          if (res?.group && currentActiveMapId !== target) {
+            res.group.visible = false;
+          }
+          mapDataCache[target] = res;
+          cacheSources[target] = res?.source || "network";
+          if (typeof window !== "undefined" && cfg.loadedFlag) {
+            window[cfg.loadedFlag] = true;
+          }
+          if (target === "harbor" && onHarborReady) onHarborReady(res);
           return res;
         })
         .catch((err) => {
-          console.error("Failed to build military map:", err);
-          militaryBuildPromise = null;
+          console.error(`Failed to build ${target} map:`, err);
+          mapBuildPromises[target] = null;
           throw err;
         });
     }
-    return militaryBuildPromise;
+    return mapBuildPromises[target];
   }
 
   function createWarmupDroneGroup() {
@@ -934,10 +832,12 @@ export function createSceneManager({
     };
   }
 
-  async function warmupGpuForMap(mapId, { includeShared = false, onProgress = null, isStale = null } = {}) {
+  async function warmupGpuForMap(mapId, { includeShared = false, onProgress = null, isStale = null, background = false } = {}) {
     const target = normalizeMapId(mapId);
     const mapData = getCachedMapData(target);
     if (!mapData) return null;
+    const isAborted = () => Boolean(isStale?.() || (background && getGameState().engineMode !== "idle"));
+    if (isAborted()) return null;
 
     const emit = (frac, detail = "") => {
       if (typeof onProgress === "function") onProgress(frac, detail);
@@ -947,6 +847,7 @@ export function createSceneManager({
     const prevSuspend = suspendRenderLoop;
     suspendRenderLoop = true;
 
+    mapData.ensureEnvMap?.();
     emit(0.04, "Tải texture lên bộ nhớ GPU (VRAM)...");
     const textureRoots = [mapData.group, mapData.extraTextures];
     if (includeShared || !sharedGpuWarmed) {
@@ -975,15 +876,15 @@ export function createSceneManager({
       },
     });
     await yieldToUI();
+    if (isAborted()) {
+      suspendRenderLoop = prevSuspend;
+      return null;
+    }
 
     const prevMapId = currentActiveMapId;
-    const prevHarborVis = harborGroup.visible;
-    const prevMilVis = militaryData && militaryData.group ? militaryData.group.visible : false;
-    const prevBiolabVis = biolabData && biolabData.group ? biolabData.group.visible : false;
-    const prevDesertVis = desertData && desertData.group ? desertData.group.visible : false;
-    const prevHemiVis = hemi.visible;
-    const prevMoonVis = moon.visible;
-    const prevWarmVis = warmFill.visible;
+    const prevMapVis = Object.fromEntries(
+      ALL_MAP_IDS.map((id) => [id, Boolean(mapDataCache[id]?.group?.visible)]),
+    );
     const prevEncoding = R.outputEncoding;
     const prevExposure = R.toneMappingExposure;
     const prevBg = S.background;
@@ -999,84 +900,26 @@ export function createSceneManager({
     const prevCamPos = cam.position.clone();
     const prevCamRot = cam.rotation.clone();
 
+    const cfg = MAP_VIEW_CONFIG[target] || MAP_VIEW_CONFIG.military;
     let warmupDrone = null;
     let warmupSoldier = null;
     let worldCompileMode = "noop";
     let vmCompileMode = "noop";
-    let militaryWarmupActive = false;
-    let harborWarmupActive = false;
+    let mapWarmupActive = false;
     let vfxWarmupActive = false;
 
     try {
-      if (target === "military") {
-        harborGroup.visible = false;
-        hemi.visible = moon.visible = warmFill.visible = false;
-        if (biolabData && biolabData.group) biolabData.group.visible = false;
-        if (desertData && desertData.group) desertData.group.visible = false;
-        mapData.group.visible = true;
-        R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
-        R.toneMappingExposure = 0.86;
-        S.background = new THREE.Color(mapData.fogColor);
-        S.fog = new THREE.FogExp2(mapData.fogColor, mapData.fogDensity);
-        applySceneEnvMap(mapData.envMap, "military");
-        cam.position.set(0, EYE_STAND, -40);
-        cam.rotation.set(0, Math.PI, 0);
-        if (mapData.updateAtmosphere) mapData.updateAtmosphere(gt, cam.position, activeQuality.preset);
-        if (mapData.setWarmupPassActive) {
-          mapData.setWarmupPassActive(true, activeQuality.preset, cam.position);
-          militaryWarmupActive = true;
-        }
-      } else if (target === "biolab") {
-        harborGroup.visible = false;
-        hemi.visible = moon.visible = warmFill.visible = false;
-        if (militaryData && militaryData.group) militaryData.group.visible = false;
-        if (desertData && desertData.group) desertData.group.visible = false;
-        mapData.group.visible = true;
-        R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
-        R.toneMappingExposure = 1.02;
-        S.background = new THREE.Color(mapData.fogColor);
-        S.fog = new THREE.FogExp2(mapData.fogColor, mapData.fogDensity);
-        applySceneEnvMap(mapData.envMap, "biolab");
-        cam.position.set(0, EYE_STAND, 12.2);
-        cam.rotation.set(0, 0, 0);
-        if (mapData.updateAtmosphere) mapData.updateAtmosphere(gt, cam.position, activeQuality.preset);
-        if (mapData.setWarmupPassActive) {
-          mapData.setWarmupPassActive(true, activeQuality.preset, cam.position);
-          militaryWarmupActive = true;
-        }
-      } else if (target === "desert") {
-        harborGroup.visible = false;
-        hemi.visible = moon.visible = warmFill.visible = false;
-        if (militaryData && militaryData.group) militaryData.group.visible = false;
-        if (biolabData && biolabData.group) biolabData.group.visible = false;
-        mapData.group.visible = true;
-        R.outputEncoding = THREE.sRGBEncoding || THREE.LinearEncoding;
-        R.toneMappingExposure = 0.98;
-        S.background = new THREE.Color(mapData.fogColor);
-        S.fog = new THREE.FogExp2(mapData.fogColor, mapData.fogDensity);
-        applySceneEnvMap(mapData.envMap, "desert");
-        cam.position.set(-18, 4.2 + EYE_STAND, 16.5);
-        cam.rotation.set(0, -0.7, 0);
-        if (mapData.updateAtmosphere) mapData.updateAtmosphere(gt, cam.position, activeQuality.preset);
-        if (mapData.setWarmupPassActive) {
-          mapData.setWarmupPassActive(true, activeQuality.preset, cam.position);
-          militaryWarmupActive = true;
-        }
-      } else {
-        if (militaryData && militaryData.group) militaryData.group.visible = false;
-        if (biolabData && biolabData.group) biolabData.group.visible = false;
-        if (desertData && desertData.group) desertData.group.visible = false;
-        harborGroup.visible = true;
-        hemi.visible = moon.visible = warmFill.visible = true;
-        R.outputEncoding = THREE.LinearEncoding;
-        R.toneMappingExposure = 1.08;
-        S.background = new THREE.Color(0x050a11);
-        S.fog = new THREE.FogExp2(0x050a11, 0.025);
-        applySceneEnvMap(mapData.envMap, "harbor");
-        cam.position.set(0, EYE_STAND, 0);
-        cam.rotation.set(0, 0, 0);
-        applyMoonShadowPreset(activeQuality.preset, true);
-        harborWarmupActive = true;
+      for (const id of ALL_MAP_IDS) {
+        const d = mapDataCache[id];
+        if (d?.group) d.group.visible = id === target;
+      }
+      applyMapVisualEnv(target, mapData);
+      cam.position.set(cfg.warmupCamPos[0], cfg.warmupCamPos[1], cfg.warmupCamPos[2]);
+      cam.rotation.set(0, cfg.warmupCamRotY, 0);
+      mapData.updateAtmosphere?.(gt, cam.position, activeQuality.preset);
+      if (mapData.setWarmupPassActive) {
+        mapData.setWarmupPassActive(true, activeQuality.preset, cam.position);
+        mapWarmupActive = true;
       }
       cam.updateMatrixWorld(true);
       vmCam.position.copy(cam.position);
@@ -1097,13 +940,14 @@ export function createSceneManager({
       laserBeam.visible = true;
       laserDot.visible = true;
       laserDot.position.set(0, 1.7, cam.position.z + fwdZ);
-      ballisticsVfx.setWarmupPassActive(true, cam.position, target === "military" ? 1 : -1);
+      ballisticsVfx.setWarmupPassActive(true, cam.position, cfg.vfxSign);
       vfxWarmupActive = true;
 
       emit(0.52, "Biên dịch Shader bản đồ, VFX & Drone...");
       cam.layers.set(0);
       worldCompileMode = await compileScenePass({ renderer: R, scene: S, camera: cam });
       await yieldToUI();
+      if (isAborted()) return null;
 
       if (includeShared || !sharedGpuWarmed) {
         gun.visible = true;
@@ -1122,6 +966,7 @@ export function createSceneManager({
         vmCompileMode = await compileScenePass({ renderer: R, scene: S, camera: vmCam });
         await yieldToUI();
         assetLoader.applyViewmodelWeapon(SLOT_TO_WEAPON_ID[getGameState().activeSlot] || "m416");
+        if (isAborted()) return null;
       }
 
       emit(0.92, "Render nháp 1 khung hình làm nóng GPU...");
@@ -1137,13 +982,9 @@ export function createSceneManager({
       R.render(S, vmCam);
       S.background = savedBgForVm;
 
-      if (militaryWarmupActive && mapData.setWarmupPassActive) {
+      if (mapWarmupActive && mapData.setWarmupPassActive) {
         mapData.setWarmupPassActive(false, activeQuality.preset, cam.position);
-        militaryWarmupActive = false;
-      }
-      if (harborWarmupActive) {
-        applyMoonShadowPreset(activeQuality.preset, false);
-        harborWarmupActive = false;
+        mapWarmupActive = false;
       }
       if (!activeQuality.preset.shadowsEnabled) {
         R.shadowMap.needsUpdate = true;
@@ -1156,11 +997,8 @@ export function createSceneManager({
       warmedMaps.add(target);
       if (includeShared) sharedGpuWarmed = true;
     } finally {
-      if (militaryWarmupActive && mapData.setWarmupPassActive) {
+      if (mapWarmupActive && mapData.setWarmupPassActive) {
         mapData.setWarmupPassActive(false, activeQuality.preset, cam.position);
-      }
-      if (harborWarmupActive) {
-        applyMoonShadowPreset(activeQuality.preset, false);
       }
       if (warmupDrone) warmupDrone.dispose();
       if (warmupSoldier) warmupSoldier.dispose();
@@ -1175,20 +1013,17 @@ export function createSceneManager({
       laserBeam.visible = prevLaserVis;
       laserDot.visible = prevDotVis;
 
-      const superseded = typeof isStale === "function" && isStale();
-      if (superseded && prevMapId && prevMapId !== target) {
-        harborGroup.visible = prevHarborVis;
-        if (militaryData && militaryData.group) militaryData.group.visible = prevMilVis;
-        if (biolabData && biolabData.group) biolabData.group.visible = prevBiolabVis;
-        if (desertData && desertData.group) desertData.group.visible = prevDesertVis;
-        hemi.visible = prevHemiVis;
-        moon.visible = prevMoonVis;
-        warmFill.visible = prevWarmVis;
+      // Always restore active scene state when warming a non-active map (e.g., background preload or preempted switch)
+      if ((prevMapId && prevMapId !== target) || isAborted()) {
+        for (const id of ALL_MAP_IDS) {
+          const d = mapDataCache[id];
+          if (d?.group) d.group.visible = prevMapVis[id];
+        }
         R.outputEncoding = prevEncoding;
         R.toneMappingExposure = prevExposure;
         S.background = prevBg;
         S.fog = prevFog;
-        if (prevEnv) applySceneEnvMap(prevEnv, prevMapId);
+        if (prevEnv) applySceneEnvMap(prevEnv, prevMapId || activeMapId);
         cam.position.copy(prevCamPos);
         cam.rotation.copy(prevCamRot);
         cam.updateMatrixWorld(true);
@@ -1216,23 +1051,81 @@ export function createSceneManager({
   }
 
   const mapGuard = createMapSwitchGuard({
-    isMapReady: (id) => isMapCached(id) && warmedMaps.has(id),
+    isMapReady: (id) => isMapCached(id) && warmedMaps.has(normalizeMapId(id)),
     getActiveMapId: () => currentActiveMapId,
     activateCached: (id) => activateCachedMap(id),
     buildAndWarmup: async (id, opts) => {
       const report = typeof opts.onProgress === "function" ? opts.onProgress : null;
-      await buildMapAssetsAsync(id, (f, detail) => {
-        if (report) report(f * 0.65, detail);
-      });
-      await warmupGpuForMap(id, {
-        includeShared: !sharedGpuWarmed,
-        isStale: opts.isStale,
-        onProgress: (f, detail) => {
-          if (report) report(0.65 + f * 0.35, detail);
+      const shouldWarmGpu = opts.warmupGpu !== false;
+      await buildMapAssetsAsync(
+        id,
+        (f, detail) => {
+          if (report) report(shouldWarmGpu ? f * 0.65 : f, detail);
         },
-      });
+        { deferEnvMap: !shouldWarmGpu },
+      );
+      if (shouldWarmGpu && !opts.isStale?.()) {
+        await warmupGpuForMap(id, {
+          includeShared: !sharedGpuWarmed,
+          isStale: opts.isStale,
+          background: Boolean(opts.background),
+          onProgress: (f, detail) => {
+            if (report) report(0.65 + f * 0.35, detail);
+          },
+        });
+      }
     },
   });
+
+  function startBackgroundMapPreload() {
+    if (backgroundPreloadPromise) return backgroundPreloadPromise;
+    const allowGpuWarmup = detectedQualityTier !== "low";
+    bgPreloadState.status = "running";
+    bgPreloadState.skippedGpuWarmup = !allowGpuWarmup;
+    bgPreloadState.currentMapId = null;
+
+    const waitWhileBusyOrNonIdle = async () => {
+      while (mapGuard.isBusy() || pendingQualityApply || getGameState().engineMode !== "idle") {
+        await yieldToUI();
+        if (mapGuard.isBusy() || pendingQualityApply || getGameState().engineMode !== "idle") {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      }
+    };
+
+    backgroundPreloadPromise = (async () => {
+      for (const id of ALL_MAP_IDS) {
+        if (id === currentActiveMapId) continue;
+        if (allowGpuWarmup ? mapGuard.isCached(id) : isMapCached(id)) {
+          if (!bgPreloadState.completed.includes(id)) bgPreloadState.completed.push(id);
+          continue;
+        }
+        await waitWhileBusyOrNonIdle();
+        if (allowGpuWarmup ? mapGuard.isCached(id) : isMapCached(id)) {
+          if (!bgPreloadState.completed.includes(id)) bgPreloadState.completed.push(id);
+          continue;
+        }
+        bgPreloadState.currentMapId = id;
+        try {
+          await mapGuard.ensureMapReady(id, {
+            background: true,
+            warmupGpu: allowGpuWarmup,
+          });
+          if (isMapCached(id) && !bgPreloadState.completed.includes(id)) {
+            bgPreloadState.completed.push(id);
+          }
+          onBackgroundMapCached?.(id);
+        } catch (err) {
+          bgPreloadState.errors[id] = String(err?.message || err);
+          console.warn(`Background preload failed for ${id}:`, err);
+        }
+        await yieldToUI();
+      }
+      bgPreloadState.currentMapId = null;
+      bgPreloadState.status = Object.keys(bgPreloadState.errors).length > 0 ? "error" : "done";
+    })();
+    return backgroundPreloadPromise;
+  }
 
   function emitLoading(payload) {
     if (typeof onLoadingUpdate === "function") {
@@ -1253,14 +1146,7 @@ export function createSceneManager({
       return { ...syncRes, sync: true, elapsedMs: 0 };
     }
 
-    const mapLabel =
-      target === "harbor"
-        ? "Bến Cảng Mưa"
-        : target === "biolab"
-          ? "Phòng Thí Nghiệm"
-          : target === "desert"
-            ? "Khu Sa Mạc"
-            : "Khu Quân Sự Cũ";
+    const mapLabel = (MAP_VIEW_CONFIG[target] || MAP_VIEW_CONFIG.military).label;
     const tracker = createLoadingTracker((st) => {
       if (showOverlay) {
         emitLoading({
@@ -1301,31 +1187,15 @@ export function createSceneManager({
     gt += dt;
     const { engineMode, activeState, P } = getGameState();
     const { snd, hasAudioContext, updateAmbientWind } = audioEngine;
-    if (activeMapId === "biolab") {
-      if (biolabData && biolabData.updateAtmosphere) {
-        if (biolabData.updateAtmosphere(gt, cam.position, activeQuality.preset)) {
-          shadowDirty = true;
-        }
-      }
-      return;
-    }
-    if (activeMapId === "desert") {
-      if (desertData && desertData.updateAtmosphere) {
-        if (desertData.updateAtmosphere(gt, cam.position, activeQuality.preset)) {
-          shadowDirty = true;
-        }
-      }
-      updateAmbientWind(gt);
-      return;
-    }
+    const activeData = mapDataCache[activeMapId];
     if (activeMapId !== "harbor") {
-      if (militaryData && militaryData.updateAtmosphere) {
-        if (militaryData.updateAtmosphere(gt, cam.position, activeQuality.preset)) {
-          shadowDirty = true;
-        }
+      if (activeData?.updateAtmosphere?.(gt, cam.position, activeQuality.preset)) {
+        shadowDirty = true;
       }
-      updateAmbientWind(gt);
-      if (activeState === "play" && hasAudioContext()) {
+      if (activeMapId === "military" || activeMapId === "desert") {
+        updateAmbientWind(gt);
+      }
+      if (activeMapId === "military" && activeState === "play" && hasAudioContext()) {
         nextBirdAt -= dt;
         if (nextBirdAt <= 0) {
           nextBirdAt = rnd(10, 22);
@@ -1335,10 +1205,10 @@ export function createSceneManager({
       return;
     }
 
-    if (harborData) {
+    if (activeData?.updateRain) {
       const rx = engineMode === "idle" ? cam.position.x : P.x;
       const rz = engineMode === "idle" ? cam.position.z : P.z;
-      harborData.updateRain(dt, gt, rx, rz);
+      activeData.updateRain(dt, gt, rx, rz);
     }
 
     ltn -= dt;
@@ -1349,10 +1219,13 @@ export function createSceneManager({
     }
     lt = Math.max(0, lt - dt);
     const b = lt > 0.28 || (lt < 0.2 && lt > 0.1) ? 1 : lt > 0 ? 0.3 : 0;
-    hemi.intensity = 0.28 + b * 2.0;
-    moon.intensity = 0.38 + b * 1.7;
-    S.fog.color.setRGB(0.020 + b * 0.24, 0.039 + b * 0.27, 0.067 + b * 0.33);
-    S.background.copy(S.fog.color);
+    const harborLights = activeData?.lights;
+    if (harborLights?.hemi) harborLights.hemi.intensity = 0.28 + b * 2.0;
+    if (harborLights?.moon) harborLights.moon.intensity = 0.38 + b * 1.7;
+    if (S.fog?.color) {
+      S.fog.color.setRGB(0.020 + b * 0.24, 0.039 + b * 0.27, 0.067 + b * 0.33);
+      S.background?.copy?.(S.fog.color);
+    }
   }
 
   return {
@@ -1361,10 +1234,10 @@ export function createSceneManager({
     getCurrentActiveMapId: () => currentActiveMapId,
     getActiveCollision: () => activeCollision,
     getActiveEnvMap: () => activeEnvMap,
-    getHarborData: () => harborData,
-    getMilitaryData: () => militaryData,
-    getBiolabData: () => biolabData,
-    getDesertData: () => desertData,
+    getHarborData: () => mapDataCache.harbor || null,
+    getMilitaryData: () => mapDataCache.military || null,
+    getBiolabData: () => mapDataCache.biolab || null,
+    getDesertData: () => mapDataCache.desert || null,
     getActiveQuality: () => activeQuality,
     getGt: () => gt,
     isSuspended: () => suspendRenderLoop,
@@ -1387,11 +1260,13 @@ export function createSceneManager({
       return false;
     },
     isMapCached,
+    isMapReady: (mapId) => mapGuard.isCached(mapId),
     getCachedMapData,
     isMapActiveAndReady: (mapId) => mapGuard.isActiveAndReady(mapId),
     activateSyncIfCached: (mapId) => mapGuard.activateSyncIfCached(mapId),
     buildMapAssetsAsync,
     activateCachedMap,
+    startBackgroundMapPreload,
     setColliderDebug: (enabled) => {
       colliderDebugEnabled = Boolean(enabled);
       syncColliderDebugOverlay();
@@ -1436,16 +1311,19 @@ export function createSceneManager({
     getLoadingStats: (isBootstrapped) => ({
       isBootstrapped,
       currentActiveMapId,
-      cachedMaps: [
-        ...(militaryData ? ["military"] : []),
-        ...(harborData ? ["harbor"] : []),
-        ...(biolabData ? ["biolab"] : []),
-        ...(desertData ? ["desert"] : []),
-      ],
+      cachedMaps: ALL_MAP_IDS.filter((id) => Boolean(mapDataCache[id])),
       warmedMaps: Array.from(warmedMaps),
       uploadedTextureCount: uploadedTextures.size,
       sharedGpuWarmed,
       lastWarmupStats,
+      backgroundPreload: {
+        status: bgPreloadState.status,
+        currentMapId: bgPreloadState.currentMapId,
+        completed: [...bgPreloadState.completed],
+        skippedGpuWarmup: bgPreloadState.skippedGpuWarmup,
+        errors: { ...bgPreloadState.errors },
+      },
+      cacheSource: { ...cacheSources },
     }),
     getGraphicsQuality: () => ({
       choice: activeQuality.choice,
@@ -1460,7 +1338,7 @@ export function createSceneManager({
       shadowMapEnabled: Boolean(activeQuality.preset.shadowsEnabled),
       rendererShadowMapEnabled: R.shadowMap.enabled,
       rendererShadowMapType: R.shadowMap.type,
-      mapQualityStats: militaryData && militaryData.getQualityStats ? militaryData.getQualityStats() : null,
+      mapQualityStats: mapDataCache.military?.getQualityStats?.() || null,
     }),
     setGraphicsQuality: (choice, opts = {}) => {
       const safeChoice = normalizeQualityChoice(choice);

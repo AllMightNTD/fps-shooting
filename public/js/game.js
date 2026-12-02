@@ -32,11 +32,17 @@ import {
   generateSpawnPoints,
   getSpawnRuleForMode,
 } from "/js/spawn_rules.js";
-import { createMilitaryMapLoader } from "/js/map_loader.js";
-import { createBiolabMapLoader, sampleBiolabPuddle } from "/js/biolab_map.js";
 import { BIOLAB_COLLIDERS } from "/js/biolab_map_data.js";
-import { createDesertMapLoader, sampleDesertSurface } from "/js/desert_map.js";
 import { DESERT_COLLIDERS } from "/js/desert_map_data.js";
+import { createMapAssetCache } from "/js/map_cache.js";
+import { MAPS_MANIFEST } from "/js/maps_manifest.js";
+import { createUnifiedMapLoader } from "/js/unified_map_loader.js";
+import {
+  createCanvasTexture,
+  sampleBiolabPuddle,
+  sampleDesertSurface,
+  sampleHarborPuddle,
+} from "/js/map_runtime_hooks.js";
 import {
   collectSceneTextures,
   compileScenePass,
@@ -72,11 +78,6 @@ import {
   createScopeController,
   stepBallisticStep,
 } from "/js/scope.js";
-import {
-  createCanvasTexture,
-  createHarborMapBuilder,
-  sampleHarborPuddle,
-} from "/js/harbor_map.js";
 import { createAudioEngine } from "/js/audio_engine.js";
 import { createAssetLoader } from "/js/asset_loader.js";
 import { loadPersistedCharacterId, normalizeCharacterId } from "/js/character_catalog.js";
@@ -104,7 +105,6 @@ const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 const VM_HIP_FOV = 62;
 const VM_ADS_FOV = 50;
-const MOON_EMPTY_SHADOW_Y = 500;
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -126,6 +126,7 @@ export function createGameEngine({
   onRequestExitToLobby,
   onLoadingUpdate,
   onQualityStatusChange,
+  onBackgroundMapCached,
   onSoloDefeated,
   onBotMatchEnd,
 }) {
@@ -165,80 +166,9 @@ export function createGameEngine({
   vmCam.layers.set(VIEW_LAYER);
   S.add(vmCam);
 
-  // ---------- Lights & Harbor Builder ----------
-  const harborGroup = new THREE.Group();
-  harborGroup.name = "HarborMapGroup";
-  harborGroup.visible = false;
-  S.add(harborGroup);
-
-  const hemi = new THREE.HemisphereLight(0x28456b, 0x030509, 0.28);
-  hemi.visible = false;
-  S.add(hemi);
-
-  const moon = new THREE.DirectionalLight(0x5b82b8, 0.38);
-  moon.position.set(-30, 50, 20);
-  moon.castShadow = true;
-  moon.shadow.mapSize.set(initialQuality.preset.shadowMapSize || 16, initialQuality.preset.shadowMapSize || 16);
-  Object.assign(moon.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, near: 0.5, far: 140 });
-  moon.visible = false;
-  S.add(moon, moon.target);
-
-  function applyMoonShadowPreset(preset, forceWarmupFrustum = false) {
-    moon.castShadow = true;
-    const useActiveFrustum = Boolean(forceWarmupFrustum || preset.shadowsEnabled);
-    const nextSize = forceWarmupFrustum
-      ? (preset.shadowsEnabled ? preset.shadowMapSize || 1024 : 16)
-      : (preset.shadowsEnabled ? preset.shadowMapSize || 1024 : preset.shadowMapSize || 16);
-    if (moon.shadow.mapSize.x !== nextSize) {
-      moon.shadow.mapSize.set(nextSize, nextSize);
-      if (moon.shadow.map) {
-        moon.shadow.map.dispose();
-        moon.shadow.map = null;
-      }
-    }
-    if (useActiveFrustum) {
-      moon.target.position.set(0, 0, 0);
-      moon.target.updateMatrixWorld();
-      moon.position.set(-30, 50, 20);
-      if (moon.shadow.camera.right !== 50 || moon.shadow.camera.far !== 140) {
-        Object.assign(moon.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, near: 0.5, far: 140 });
-        moon.shadow.camera.updateProjectionMatrix();
-      }
-    } else {
-      moon.target.position.set(0, MOON_EMPTY_SHADOW_Y, 0);
-      moon.target.updateMatrixWorld();
-      moon.position.set(-30, MOON_EMPTY_SHADOW_Y + 50, 20);
-      if (moon.shadow.camera.right !== 0.05 || moon.shadow.camera.far !== 1.0) {
-        Object.assign(moon.shadow.camera, { left: -0.05, right: 0.05, top: 0.05, bottom: -0.05, near: 0.1, far: 1.0 });
-        moon.shadow.camera.updateProjectionMatrix();
-      }
-    }
-  }
-  applyMoonShadowPreset(initialQuality.preset);
-
-  const warmFill = new THREE.DirectionalLight(0xffb45c, 0.20);
-  warmFill.position.set(12, 8, -6);
-  warmFill.visible = false;
-  S.add(warmFill);
-
   const maxAniso = Math.min(16, R.capabilities.getMaxAnisotropy ? R.capabilities.getMaxAnisotropy() : 16);
   const tex = (w, h, fn, rep) => createCanvasTexture(THREE, w, h, fn, rep, maxAniso);
-
-  let ground = null;
   const solid = [];
-  const cols = [];
-  const harborBuilder = createHarborMapBuilder({
-    THREE,
-    renderer: R,
-    harborGroup,
-    solid,
-    cols,
-    maxAniso,
-    yieldToUI,
-    rnd,
-    onGroundReady: (g) => { ground = g; },
-  });
-  const buildHarborSceneAsync = (onProgress = null) => harborBuilder.buildHarborSceneAsync(onProgress);
 
   // ---------- Ballistics VFX, Muzzle Flash & Spatial Audio ----------
   const ballisticsVfx = createBallisticsVfxSystem({ THREE, scene: S });
@@ -564,9 +494,13 @@ export function createGameEngine({
     }),
   });
 
-  const militaryLoader = createMilitaryMapLoader({ renderer: R, THREE });
-  const biolabLoader = createBiolabMapLoader({ renderer: R, THREE });
-  const desertLoader = createDesertMapLoader({ renderer: R, THREE });
+  const mapCache = createMapAssetCache();
+  const unifiedMapLoader = createUnifiedMapLoader({
+    renderer: R,
+    THREE,
+    mapCache,
+    manifest: MAPS_MANIFEST,
+  });
   sceneMgr = createSceneManager({
     THREE,
     $,
@@ -574,11 +508,6 @@ export function createGameEngine({
     S,
     cam,
     vmCam,
-    harborGroup,
-    hemi,
-    moon,
-    warmFill,
-    applyMoonShadowPreset,
     vmKey,
     vmFill,
     vmRim,
@@ -595,10 +524,7 @@ export function createGameEngine({
     remoteMgr,
     vmAnim,
     audioEngine,
-    buildHarborSceneAsync,
-    militaryLoader,
-    biolabLoader,
-    desertLoader,
+    unifiedMapLoader,
     detectHardwareTier,
     resolveQualityPreset,
     computeEffectivePixelRatio,
@@ -620,6 +546,7 @@ export function createGameEngine({
     settings,
     onLoadingUpdate,
     onQualityStatusChange,
+    onBackgroundMapCached,
     getDroneProtos: () => combat.getDroneProtos(),
     getGameState: () => ({
       engineMode,
@@ -677,7 +604,7 @@ export function createGameEngine({
         remotePlayers: remoteMgr.remotePlayers,
         meTeam,
         activeCollision: sceneMgr.getActiveCollision(),
-        ground,
+        ground: null,
         solid,
         P,
         yaw,
@@ -717,7 +644,7 @@ export function createGameEngine({
     ballisticsVfx,
     muzzleFlashRig,
     sampleHarborPuddle,
-    getGround: () => ground,
+    getGround: () => null,
     getViewmodelWorldPoint,
     sceneMgr,
     assetLoader,
@@ -1154,13 +1081,6 @@ export function createGameEngine({
     const checkRadius = PLAYER_RADIUS - 0.03;
     const activeCollision = sceneMgr.getActiveCollision();
     if (activeCollision) return activeCollision.canStandUp(P.x, P.y, P.z, checkRadius, targetHeight);
-    const minCheckY = targetHeight < 1.5 ? 0.52 : 1.05;
-    for (const c of cols) {
-      if (P.x >= c.x0 - checkRadius && P.x <= c.x1 + checkRadius && P.z >= c.z0 - checkRadius && P.z <= c.z1 + checkRadius) {
-        const baseY = c.y0 || 0;
-        if (baseY > P.y + minCheckY && baseY < P.y + targetHeight) return false;
-      }
-    }
     const rayStartY = targetHeight < 1.5 ? 0.45 : 1.0;
     _upOrigin.set(P.x, P.y + rayStartY, P.z);
     upRay.set(_upOrigin, UP);
@@ -1371,17 +1291,6 @@ export function createGameEngine({
         grounded = true;
       } else {
         grounded = false;
-      }
-      const rSq = PLAYER_RADIUS * PLAYER_RADIUS;
-      for (const c of cols) {
-        const dx = P.x - Math.max(c.x0, Math.min(P.x, c.x1));
-        const dz = P.z - Math.max(c.z0, Math.min(P.z, c.z1));
-        const d2 = dx * dx + dz * dz;
-        if (d2 < rSq && P.y < c.y1) {
-          const d = Math.sqrt(d2) || 0.001;
-          P.x += (dx / d) * (PLAYER_RADIUS - d);
-          P.z += (dz / d) * (PLAYER_RADIUS - d);
-        }
       }
       P.x = Math.max(-48, Math.min(48, P.x));
       P.z = Math.max(-48, Math.min(48, P.z));
@@ -1717,8 +1626,7 @@ export function createGameEngine({
       } else {
         laserRay.set(_ls, _ld);
         laserRay.far = 81;
-        const targets = ground ? [ground, ...solid] : solid;
-        hit = laserRay.intersectObjects(targets, false)[0] || null;
+        hit = laserRay.intersectObjects(solid, false)[0] || null;
       }
       const end = hit ? hit.point : _laserEnd.copy(_lp).addScaledVector(_ld, 80);
       const bp = laserBeam.geometry.attributes.position;
@@ -2187,6 +2095,7 @@ export function createGameEngine({
       startRenderLoop();
       sceneMgr.emitLoading({ visible: false, done: true, mode: "startup", percent: 100 });
       window.__fpsReady = true;
+      void sceneMgr.startBackgroundMapPreload();
     }
   }
 
@@ -2196,6 +2105,7 @@ export function createGameEngine({
     readyPromise,
     prepareMap: (id, opts) => sceneMgr.prepareMap(id, opts),
     isMapCached: (id) => sceneMgr.isMapCached(id),
+    isMapReady: (id) => sceneMgr.isMapReady(id),
     isMapActiveAndReady: (id) => sceneMgr.isMapActiveAndReady(id),
     startLanMatch,
     startBotMatch,

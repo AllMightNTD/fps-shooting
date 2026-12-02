@@ -123,29 +123,25 @@ test("HTTP server serves biolab colliders, GLBs, PBR PNGs and blocks traversal",
     const colJson = await colRes.json();
     assert.equal(colJson.mapId, "biolab");
 
-    const glbRes = await fetch(`http://127.0.0.1:${port}/model/dist/map_bio_core.glb`);
+    const manifestRes = await fetch(`http://127.0.0.1:${port}/shared/maps/maps_manifest.json`);
+    assert.equal(manifestRes.status, 200);
+    const manifestJson = await manifestRes.json();
+    assert.equal(manifestJson.maps?.biolab?.glb, "/model/dist/map_biolab.glb");
+
+    const glbRes = await fetch(`http://127.0.0.1:${port}/model/dist/map_biolab.glb`);
     assert.equal(glbRes.status, 200);
     const glbBuf = Buffer.from(await glbRes.arrayBuffer());
     assert.equal(glbBuf.subarray(0, 4).toString("ascii"), "glTF");
 
-    const texRes = await fetch(`http://127.0.0.1:${port}/assets/biolab_concrete_albedo.png`);
-    assert.equal(texRes.status, 200);
-    assert.equal(texRes.headers.get("content-type"), "image/png");
-
-    for (const assetPath of [
-      "/assets/biolab_floor_albedo.png",
-      "/assets/biolab_floor_normal.png",
-      "/assets/biolab_decal_oil.png",
-      "/assets/biolab_decal_crack.png",
-      "/assets/biolab_decal_hazard.png",
+    for (const jsPath of [
+      "/js/unified_map_loader.js",
+      "/js/map_runtime_hooks.js",
+      "/js/map_cache.js",
+      "/js/biolab_details.js",
     ]) {
-      const r = await fetch(`http://127.0.0.1:${port}${assetPath}`);
-      assert.equal(r.status, 200, `Expected 200 for ${assetPath}`);
-      assert.equal(r.headers.get("content-type"), "image/png");
+      const r = await fetch(`http://127.0.0.1:${port}${jsPath}`);
+      assert.equal(r.status, 200, `Expected 200 for ${jsPath}`);
     }
-
-    const detailsJs = await fetch(`http://127.0.0.1:${port}/js/biolab_details.js`);
-    assert.equal(detailsJs.status, 200);
 
     const badRes = await fetch(`http://127.0.0.1:${port}/shared/maps/..%2f..%2fpackage.json`);
     assert.equal(badRes.status, 404);

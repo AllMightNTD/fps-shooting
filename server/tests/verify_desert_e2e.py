@@ -8,6 +8,7 @@ import json
 import os
 import socket
 import subprocess
+import tempfile
 import time
 from typing import Any
 
@@ -17,7 +18,7 @@ from playwright.sync_api import sync_playwright
 
 from verify_e2e_suite import THREE_INIT_HOOK_JS, launch_browser
 
-REPO_ROOT = "/home/dev_ntd/Documents/FPS"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 GL_SWITCH_HOOK_JS = """
 (() => {
@@ -77,7 +78,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--out-dir",
-        default="/home/dev_ntd/.gemini/antigravity/brain/62d02c6b-e8a9-452f-89bb-18dacd74eb83/scratch/desert_e2e",
+        default=os.path.join(tempfile.gettempdir(), "desert_e2e_out"),
     )
     parser.add_argument("--write-thumb", action="store_true", help="Write 960x600 hero WebP thumbnail to public/assets/")
     args = parser.parse_args()

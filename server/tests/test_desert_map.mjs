@@ -236,23 +236,21 @@ test("UI/Showcase/IFF helpers and HTTP server expose all Khu Sa Mạc assets cle
     assert.equal(colJson.mapId, "desert");
     assert.equal(colJson.heightfield.gridW, 97);
 
-    const glbRes = await fetch(`http://127.0.0.1:${port}/model/dist/map_desert_jeep.glb`);
+    const glbRes = await fetch(`http://127.0.0.1:${port}/model/dist/map_desert.glb`);
     assert.equal(glbRes.status, 200);
     const glbBuf = Buffer.from(await glbRes.arrayBuffer());
     assert.equal(glbBuf.subarray(0, 4).toString("ascii"), "glTF");
 
     for (const p of [
-      "/model/dist/map_desert_watchtower.glb",
-      "/model/dist/map_desert_catwalk_stair.glb",
-      "/model/dist/map_desert_suspension_bridge.glb",
-      "/model/dist/map_desert_radar.glb",
-      "/assets/desert_sand_albedo.png",
-      "/assets/desert_rock_albedo.png",
-      "/assets/desert_adobe_albedo.png",
-      "/assets/desert_bunker_albedo.png",
-      "/assets/desert_wood_albedo.png",
-      "/assets/desert_grate_rgba.png",
-      "/js/desert_map.js",
+      "/model/dist/map_military.glb",
+      "/model/dist/map_biolab.glb",
+      "/model/dist/map_harbor.glb",
+      "/shared/maps/maps_manifest.json",
+      "/shared/maps/harbor_colliders.json",
+      "/js/unified_map_loader.js",
+      "/js/map_runtime_hooks.js",
+      "/js/map_cache.js",
+      "/js/maps_manifest.js",
       "/js/desert_details.js",
       "/js/desert_map_data.js",
     ]) {

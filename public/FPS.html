@@ -4544,7 +4544,7 @@
         if (game && typeof game.setLocalCharacter === "function") {
           game.setLocalCharacter(resolvedBotCfg.characterId);
         }
-        if (game.isMapCached(safeMap)) {
+        if (game.isMapReady ? game.isMapReady(safeMap) : game.isMapCached(safeMap)) {
           showScreen("none");
           game.startBotMatch(resolvedBotCfg);
           return;
@@ -4600,6 +4600,12 @@
           game && game.isMapCached
             ? game.isMapCached(mapId)
             : mapId === "military",
+        isMapReadyFn: (mapId) =>
+          game && game.isMapReady
+            ? game.isMapReady(mapId)
+            : game && game.isMapCached
+              ? game.isMapCached(mapId)
+              : mapId === "military",
         onSelectSoloMap: (mapId) => {
           if (!game) return Promise.resolve();
           return game.prepareMap(mapId, { showOverlay: false });
@@ -4609,7 +4615,7 @@
           defeatScreen.hideImmediate();
           lobbyMusic.setInMatch(true);
           // Step 2 & 4: Selected map is already cached & active -> 0ms synchronous start preserving Pointer Lock gesture!
-          if (game.isMapCached(mapId)) {
+          if (game.isMapReady ? game.isMapReady(mapId) : game.isMapCached(mapId)) {
             showScreen("none");
             game.startSolo(mapId);
             return;
@@ -4655,6 +4661,9 @@
         settings,
         input,
         onLoadingUpdate: updateLoadingOverlay,
+        onBackgroundMapCached: () => {
+          if (lobby && lobby.refreshMapStatus) lobby.refreshMapStatus();
+        },
         onQualityStatusChange: ({ pending, resolved }) => {
           settingsUI.setQualityApplying(pending, resolved);
         },

@@ -294,6 +294,7 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
     onProgress,
     yieldFn = yieldToUI,
     deferActivate = false,
+    deferEnvMap = false,
   }) {
     const mapId = normalizeMapId(rawMapId);
     const entry = manifest?.maps?.[mapId];
@@ -467,8 +468,21 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
       }
     }
 
+    const rawBounds = collidersRes.bounds || meta.bounds;
+    // Clamp Harbor bounds to ±48 so client matches RoomManager.js and stays inside [-50, 50] perimeter walls (no corner gaps)
+    const bounds =
+      mapId === "harbor" && rawBounds
+        ? {
+            ...rawBounds,
+            minX: Math.max(-48, rawBounds.minX ?? -48),
+            maxX: Math.min(48, rawBounds.maxX ?? 48),
+            minZ: Math.max(-48, rawBounds.minZ ?? -48),
+            maxZ: Math.min(48, rawBounds.maxZ ?? 48),
+          }
+        : rawBounds;
+
     const collision = createMapCollision({
-      bounds: collidersRes.bounds || meta.bounds,
+      bounds,
       boxes: collidersRes.boxes,
       obbs: collidersRes.obbs,
       walkableSlabs: collidersRes.walkableSlabs,
@@ -526,9 +540,11 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
       managedTextures,
       initialPreset,
       yieldFn,
+      deferEnvMap,
     });
 
     if (scene) {
+      if (deferActivate) group.visible = false;
       scene.add(group);
       if (!deferActivate) {
         scene.background = new THREE.Color(hooks.fogColor);

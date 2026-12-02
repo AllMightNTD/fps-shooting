@@ -93,7 +93,7 @@ test("HTTP server compresses .glb/.js/.json/.html via br/gzip with ETag 304 and 
   try {
     // Act & Assert Happy Path: Brotli compression + 86400s cache on .glb
     const glbBr = await httpRequestRaw(
-      `http://127.0.0.1:${port}/model/dist/map_oil_barrel.glb`,
+      `http://127.0.0.1:${port}/model/dist/map_military.glb`,
       { "Accept-Encoding": "gzip, deflate, br" },
     );
     assert.equal(glbBr.status, 200);

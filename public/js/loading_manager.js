@@ -272,6 +272,7 @@ export function createMapSwitchGuard({
   buildAndWarmup,
 }) {
   let requestSeq = 0;
+  let activeFgTarget = null;
   let busyCount = 0;
   const inFlightBuilds = new Map();
 
@@ -288,6 +289,7 @@ export function createMapSwitchGuard({
     const target = normalize(mapId);
     if (!isMapReady(target)) return { ok: false, mapId: target, status: "not-cached" };
     requestSeq++;
+    activeFgTarget = target;
     if (getActiveMapId() === target) {
       return { ok: true, mapId: target, status: "already-active" };
     }
@@ -297,7 +299,34 @@ export function createMapSwitchGuard({
 
   async function ensureMapReady(mapId, opts = {}) {
     const target = normalize(mapId);
+    const isBg = Boolean(opts && opts.background);
+
+    if (isBg) {
+      if (isMapReady(target)) {
+        return { ok: true, mapId: target, status: "already-cached", sync: true };
+      }
+      const startSeq = requestSeq;
+      let buildProm = inFlightBuilds.get(target);
+      if (!buildProm) {
+        buildProm = (async () =>
+          buildAndWarmup(target, {
+            ...opts,
+            isStale: () => requestSeq !== startSeq && activeFgTarget !== target,
+          }))().finally(() => {
+          inFlightBuilds.delete(target);
+        });
+        inFlightBuilds.set(target, buildProm);
+      }
+      await buildProm;
+
+      if (requestSeq !== startSeq) {
+        return { ok: false, mapId: target, status: "stale", sync: false };
+      }
+      return { ok: true, mapId: target, status: "preloaded", sync: false };
+    }
+
     const seq = ++requestSeq;
+    activeFgTarget = target;
 
     // Step 2 fast-path: exact cache hit -> 0ms no-op!
     if (getActiveMapId() === target && isMapReady(target)) {
@@ -327,6 +356,23 @@ export function createMapSwitchGuard({
 
       if (seq !== requestSeq) {
         return { ok: false, mapId: target, status: "stale", sync: false };
+      }
+      // Upgrade RAM-only background preload (low tier) to full GPU warmup for foreground switch
+      if (!isMapReady(target)) {
+        const upgradeProm = (async () =>
+          buildAndWarmup(target, {
+            ...opts,
+            background: false,
+            warmupGpu: true,
+            isStale: () => seq !== requestSeq,
+          }))().finally(() => {
+          inFlightBuilds.delete(target);
+        });
+        inFlightBuilds.set(target, upgradeProm);
+        await upgradeProm;
+        if (seq !== requestSeq) {
+          return { ok: false, mapId: target, status: "stale", sync: false };
+        }
       }
       if (!isMapReady(target)) {
         return { ok: false, mapId: target, status: "build-incomplete", sync: false };

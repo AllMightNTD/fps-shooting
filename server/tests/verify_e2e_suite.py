@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image
 from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
-REPO_ROOT = "/home/dev_ntd/Documents/FPS"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_URL = "http://localhost:8090/FPS.html"
 VIEWPORT = {"width": 1280, "height": 720}
 WEBGL_ARGS = [

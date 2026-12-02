@@ -180,8 +180,18 @@ test("Server military arena blocks spawn LoS, allows warehouse window shots, and
     const colRes = await fetch(`http://127.0.0.1:${port}/shared/maps/military_colliders.json`);
     assert.equal(colRes.status, 200);
 
-    const mapBundleRes = await fetch(`http://127.0.0.1:${port}/model/dist/map_warehouse.bundle.js`);
-    assert.equal(mapBundleRes.status, 200);
+    const manifestRes = await fetch(`http://127.0.0.1:${port}/shared/maps/maps_manifest.json`);
+    assert.equal(manifestRes.status, 200);
+    const manifestJson = await manifestRes.json();
+    assert.ok(manifestJson.maps?.military?.glb === "/model/dist/map_military.glb");
+
+    const mapGlbRes = await fetch(`http://127.0.0.1:${port}/model/dist/map_military.glb`);
+    assert.equal(mapGlbRes.status, 200);
+    const mapGlbBuf = Buffer.from(await mapGlbRes.arrayBuffer());
+    assert.equal(mapGlbBuf.subarray(0, 4).toString("ascii"), "glTF");
+
+    const loaderRes = await fetch(`http://127.0.0.1:${port}/js/unified_map_loader.js`);
+    assert.equal(loaderRes.status, 200);
 
     const badJson = await fetch(`http://127.0.0.1:${port}/shared/maps/../../server/index.js`);
     assert.equal(badJson.status, 404);

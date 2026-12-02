@@ -6,19 +6,17 @@
 
 _(ghi đè mỗi lần cập nhật)_
 
-- **Cập nhật lần cuối:** 2026-12-02 — Hoàn tất sửa toàn diện đồ họa & va chạm **Map 4 Khu Sa Mạc (`desert`)** theo kiến trúc Phương án 1 + Baked Contact AO / Dual-Scale / Fog `0.0074` (5 bước):
-  1. **Ánh sáng `VIEW_LAYER` & Gunmetal/Tay FPP (`desert_map.js`, `scene_manager.js`, `fps_arms.py`, `m416.py`, `textures.py`, `build.py`):** Bật `sunLight/hemiLight.layers.enableAll()` trên Map 4, giảm `shadow.normalBias` (`0.042 → 0.016`), nâng `envMapIntensity = 1.38` cho kim loại vũ khí (`rough = 0.41`), nâng cấp camo FPP lên họa tiết micro-digital đa tỷ lệ `1024px` + dệt `280Hz` hết vỡ khối vuông, bổ sung `--weapons-only`.
-  2. **Collider Đơn nguồn & Debug `F3` (`desert_spec.py`, `desert_details.js`, `spawn_rules.js`, `map_collision.js`, `game.js`):** Sinh 100% collider từ layout cho `cliffButtresses`, `rockClusters` (chặn vùng lửng `1.21–1.60m`), `pitAlcoves`, `rimFences` (`moveOnly`), `cliffOutposts` & `desert_radar`; bổ sung test chống sót collider & phím `F3` vẽ khung dây debug.
-  3. **Va chạm Vách đá, Step-Up `0.50m`, Ledge-Assist & Sub-step (`spawn_rules.js`, `map_collision.js`, `game.js`):** Trượt mượt dọc vách heightfield dốc `> 52°`, nâng Auto Step-Up lên `0.50m`, thống nhất `resolveHorizontalCollision` với Ledge-Assist dùng chung Client/Server/Bot (`≤ 1.22m`, giữ `truck_hood/bed` vẫn cần Crouch-Jump) và fixed sub-step tối đa `4–5` bước/frame.
-  4. **Chi tiết Sa Mạc & Khí quyển (`desert_textures.py`, `desert_assets.py`, `desert_map.js`, `desert_details.js`):** Trộn Dual-Scale UV mặt đất (`uDirtMap` + `uGravelMap`), sỏi 3D `DodecahedronGeometry`, bao cát gối võng organic `512px` xếp khít có kiểm tra pháp tuyến hướng ngoài, boong-ke ám cát `0xf4e4cf`, Adobe thêm chân đế (`plinth`), Contact AO tròn mềm và sương `0.0074` (giữ MSAA phần cứng).
-  5. **Kiểm chứng:** `46/46` Python + `139/139` Node (`133` `.mjs` + `6` `test_lan_v2.js`) + `verify_desert_e2e.py --write-thumb` (`0` recompile, `0` lỗi) + `dist-static/` (`164 files`, `40.64 MB`).
-- **Dự án / Giai đoạn:** FPS Web Game — Hoàn tất nâng cấp va chạm Phương án 1 & đại tu độ chân thực Map 4 Khu Sa Mạc (`desert`).
+- **Cập nhật lần cuối:** 2026-12-03 — Hoàn tất toàn bộ pipeline **Unified Pre-Baked Map Models, Persistent IndexedDB Cache & Background Idle Preload** (Task 9):
+  1. **Tích hợp `UnifiedMapLoader` + `map_cache.js` + `startBackgroundMapPreload` (`scene_manager.js`, `game.js`, `loading_manager.js`, `map_runtime_hooks.js`, `unified_map_loader.js`, `lobby.js`, `FPS.html`):** Nạp cả 4 map (`military`, `biolab`, `desert`, `harbor`) từ 4 `.glb` đóng gói sẵn + `maps_manifest.json`, giữ ánh sáng/sấm sét Harbor qua `harborData.lights`, đồng bộ `bounds` Harbor `±48` với `RoomManager.js`, cache `PMREMGenerator` tránh biên dịch lại shader khi chuyển chất lượng hoặc preload nền, và nối `createMapSwitchGuard` hợp nhất promise in-flight (`background: true`), tôn trọng ngân sách VRAM `low` tier (chỉ cache IDB+RAM+BVH, chỉ warm GPU ở `medium`/`high`).
+  2. **Dọn mã thừa & cập nhật test (`harbor_map.js`, `map_loader.js`, `biolab_map.js`, `desert_map.js` đã xóa; thêm `test_background_preload.mjs`, cập nhật `test_{military,biolab,desert}_map.mjs` & `test_render_optimization.mjs`):** Đạt `63/63` Python + `150/150` Node `.mjs` + `6/6` `test_lan_v2.js` + `dist-static/` (`96 files`, `46.58 MB`, mọi file `< 25 MB`) + Playwright E2E `military`/`biolab`/`desert` (`0` recompile, `0` lỗi, switch Desert sau preload nền `elapsedMs: 0`, reload `cacheSource: "idb"` với `0` fetch GLB).
+- **Dự án / Giai đoạn:** FPS Web Game — Hoàn tất kiến trúc Unified Pre-Baked Map GLBs, IndexedDB Cache & Background Preload.
 - **Nhánh Git đang làm:** `main`
 - **Đang làm dở:** Không có.
 - **Blocker:** Không có.
 
 ## 2. Quyết định đã chốt
 
+- [2026-12-03] **Unified Pre-Baked Map GLBs + IndexedDB Cache + Tier-Aware Background Preload ([2026-12-02-unified-prebaked-maps-design.md](file:///d:/FPS/fps-shooting/docs/superpowers/specs/2026-12-02-unified-prebaked-maps-design.md)):** Đóng gói offline toàn bộ kiến trúc/terrain/textures/BVH của 4 map vào 4 file `model/dist/map_<id>.glb` (`< 9 MB/map`) + `maps_manifest.json` hash SHA-256; trình duyệt cache `.glb` trong `IndexedDB` (`fps-map-cache-v1`), `startBackgroundMapPreload()` chạy nền sau `window.__fpsReady = true`, bỏ qua GPU warmup + PMREM ở tier `low` để tránh quá tải VRAM và giữ `0ms` chuyển map ở `medium`/`high`.
 - [2026-12-02] **Va chạm Phương án 1 + Đồ họa Baked Contact AO / Dual-Scale / Fog `0.0074` (thay vì Rapier WASM & GTAO/SSAO):** Giữ solver JS thuần 0-dependency dùng chung `resolveHorizontalCollision` giữa Client 60Hz, Server `Match.js` và Bot AI để đồng bộ prediction, trượt mượt dọc vách dốc `> 52°`, tăng Step-Up `0.50m`, shared Ledge-Assist `≤ 1.22m` và test hồi quy collider 1-1; không bật hậu kỳ GTAO/SSAO để giữ nguyên MSAA phần cứng trên lan can catwalk/rào gỗ mỏng.
 - [2026-12-02] **AWM Scoped Pre-Shot Accuracy & Angular Spread (`combat.js`, `weapons.js`):** Giữ tia đạn xuất phát tại góc ngắm trước khi cộng `kick` hậu phát bắn (`applyPostShotRecoilAndEffects`), giải tỏa `quickscopeMaxSpread` thành `settledSpread` khi ống ngắm đã hiện rõ & người chơi đứng yên, dùng `applyAngularSpread` radian tròn đều độc lập FOV/aspect, và hạ `kickAds` AWM (`0.028 → 0.011`) + căn gốc tracer trong `#sniperScope`.
 
@@ -33,10 +31,15 @@ _(ghi đè mỗi lần cập nhật)_
 
 ## 3. Việc cần làm (TODO)
 
+- [x] Unified Pre-Baked Map GLBs, IndexedDB Cache & Background Idle Preload (`military`, `biolab`, `desert`, `harbor`) — Ưu tiên: cao
 - [x] Nền tảng FPS LAN/Offline, Vật lý 60Hz, Map Military/Harbor, BioLab (`1A+2A`), IFF Gói A, Nhân vật Nam/Nữ `11` clips — Ưu tiên: cao
 - [x] Map 4 Khu Sa Mạc (`desert`) 3 tầng + đại tu độ chân thật hẻm núi/ánh sáng/kiến trúc/props quân sự — Ưu tiên: cao
 
 ## 4. Nhật ký bàn giao (mới nhất ở trên cùng)
+
+### [2026-12-03] Task 9: Tích hợp UnifiedMapLoader, IndexedDB Cache, Background Preload & Dọn Legacy Loaders
+- **Đã làm:** Nối `createMapAssetCache` + `createUnifiedMapLoader` + `startBackgroundMapPreload` vào `scene_manager.js`/`game.js`/`loading_manager.js`/`lobby.js`/`FPS.html`; giữ Harbor lights/lightning qua `harborData.lights`, đồng bộ Harbor bounds `±48`, thêm `enableAll()` cho lights của map & cache `PMREMGenerator` + `deferEnvMap` ở `low` tier trong `map_runtime_hooks.js`/`unified_map_loader.js`; xóa `harbor_map.js`, `map_loader.js`, `biolab_map.js`, `desert_map.js`; thêm `test_background_preload.mjs` và cập nhật `test_{military,biolab,desert}_map.mjs` & `test_render_optimization.mjs`.
+- **Kiểm chứng:** `63/63` Python + `150/150` Node `.mjs` + `6/6` `test_lan_v2.js` + `dist-static/` (`96 files`, `46.58 MB`) + Playwright E2E `military`/`biolab`/`desert` & preload/IDB (`0` shader recompile, `0` lỗi, Desert switch `elapsedMs: 0`, reload `cacheSource: "idb"` với `0` fetch GLB).
 
 ### [2026-12-02] Sửa va chạm Phương án 1, F3 Debug & Đại tu ánh sáng/vật liệu Khu Sa Mạc + FPP Camo/M416
 - **Đã làm:** (1) `sunLight/hemiLight.layers.enableAll()` + `normalBias 0.016` + `envMapIntensity 1.38` (`desert_map.js`, `scene_manager.js`); (2) Sinh collider từ layout cho `cliffButtresses`, `rockClusters`, `pitAlcoves`, `rimFences`, `cliffOutposts`, `desert_radar` + test 1-1 + debug wireframe `F3` (`desert_spec.py`, `map_collision.js`, `game.js`); (3) Heightfield cliff wall-slide, Auto Step-Up `0.50m`, shared Ledge-Assist `≤ 1.22m`, fixed sub-step tối đa `4–5` bước (`spawn_rules.js`, `map_collision.js`, `game.js`); (4) Micro-digital camo `1024px` + súng kim loại `rough 0.41` + cờ `--weapons-only` (`fps_arms.py`, `m416.py`, `textures.py`, `build.py`); (5) Dual-scale đất, sỏi 3D dodecahedron, gối bao cát `512px`, boong-ke ấm `0xf4e4cf`, Adobe plinth, Contact AO mềm & sương `0.0074` (`desert_textures.py`, `desert_assets.py`, `desert_details.js`).

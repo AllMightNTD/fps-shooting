@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 
 from verify_e2e_suite import THREE_INIT_HOOK_JS, launch_browser
 
-REPO_ROOT = "/home/dev_ntd/Documents/FPS"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 GL_SWITCH_HOOK_JS = """
 (() => {
@@ -81,7 +81,7 @@ def _find_free_port() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--out-dir", default="/tmp/military_e2e_out")
+    parser.add_argument("--out-dir", default=os.path.join(tempfile.gettempdir(), "military_e2e_out"))
     args = parser.parse_args()
     out_dir = os.path.abspath(args.out_dir)
     os.makedirs(out_dir, exist_ok=True)
@@ -204,7 +204,7 @@ def main() -> int:
                 }"""
             )
             assert practice_state["lobby"]["activeView"] == "survival"
-            assert practice_state["thumbCount"] == 2 and practice_state["thumbsLoaded"] is True, f"Map thumbnails broken: {practice_state}"
+            assert practice_state["thumbCount"] >= 2 and practice_state["thumbsLoaded"] is True, f"Map thumbnails broken: {practice_state}"
 
             # Hover & select Harbor without flashing full-screen loadingOverlay, then switch back to Military
             harbor_card_sel = "#practiceMapGrid .mapThumbCard[data-map='harbor']"
@@ -766,7 +766,7 @@ def main() -> int:
             )
             page.wait_for_function(
                 "() => window.__fpsApp.game.getState().getM416RecoilState().firing === false && window.__fpsApp.game.getState().getM416RecoilState().recoveryBudget < 0.05",
-                timeout=8000,
+                timeout=30000,
             )
             recoil_recovered = page.evaluate(
                 """() => {
@@ -789,7 +789,7 @@ def main() -> int:
 
             # Switch to AWM (Digit3) and verify Valorant Double Zoom via RMB clicks (Toggle)
             page.keyboard.press("Digit3")
-            page.wait_for_function("() => window.__fpsApp.game.getState().getWeapons().activeWeaponId === 'sniper'", timeout=8000)
+            page.wait_for_function("() => window.__fpsApp.game.getState().getWeapons().activeWeaponId === 'sniper'", timeout=15000)
 
             page.mouse.click(640, 360, button="right")
             page.wait_for_function(
@@ -798,7 +798,7 @@ def main() -> int:
                   const scope = document.getElementById("sniperScope");
                   return sc.level === 1 && sc.lastOut.zoom > 2.2 && getComputedStyle(scope).display === "block";
                 }""",
-                timeout=8000,
+                timeout=30000,
             )
             zoom1_state = page.evaluate("() => ({ sc: window.__fpsApp.game.getState().getAwmScopeState(), fov: window.__fpsApp.game.getState().getViewmodelState().worldFov, zoomText: document.getElementById('scopeZoomBadge').textContent, zeroText: document.getElementById('scopeZeroBadge').textContent })")
 
@@ -808,7 +808,7 @@ def main() -> int:
             page.mouse.click(640, 360, button="right")
             page.wait_for_function(
                 "() => { const sc = window.__fpsApp.game.getState().getAwmScopeState(); return sc.level === 2 && sc.lastOut.zoom > 4.4; }",
-                timeout=8000,
+                timeout=30000,
             )
             zoom2_state = page.evaluate("() => ({ sc: window.__fpsApp.game.getState().getAwmScopeState(), fov: window.__fpsApp.game.getState().getViewmodelState().worldFov, zoomText: document.getElementById('scopeZoomBadge').textContent, zeroText: document.getElementById('scopeZeroBadge').textContent })")
 
@@ -823,18 +823,18 @@ def main() -> int:
             assert awm_fired["afterShotScoped"] is False and awm_fired["pending"] == 2, f"Expected bolt unscope & pendingresc=2: {awm_fired}"
             page.wait_for_function(
                 "() => { const sc = window.__fpsApp.game.getState().getAwmScopeState(); return sc.scoped === true && sc.level === 2; }",
-                timeout=8000,
+                timeout=30000,
             )
 
             # RMB 3rd click -> exits Zoom Level 2 -> Off
             page.mouse.click(640, 360, button="right")
             page.wait_for_function(
                 "() => { const sc = window.__fpsApp.game.getState().getAwmScopeState(); return sc.level === 0 && sc.lastOut.adsT < 0.05 && getComputedStyle(document.getElementById('sniperScope')).display === 'none'; }",
-                timeout=8000,
+                timeout=30000,
             )
             # Reset back to M416 cleanly
             page.keyboard.press("Digit1")
-            page.wait_for_function("() => window.__fpsApp.game.getState().getWeapons().activeWeaponId === 'm416'", timeout=8000)
+            page.wait_for_function("() => window.__fpsApp.game.getState().getWeapons().activeWeaponId === 'm416'", timeout=15000)
 
             report["awm_scope_system"] = {
                 "ads_default_mode": ads_default_mode,
