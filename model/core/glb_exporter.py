@@ -8,7 +8,7 @@ import json
 import math
 from pathlib import Path
 import struct
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
@@ -205,7 +205,12 @@ class _BinBuilder:
         return bytes(self.buf)
 
 
-def export_glb(root_nodes: list[GLBNode], scene_name: str = "Scene") -> bytes:
+def export_glb(
+    root_nodes: list[GLBNode],
+    scene_name: str = "Scene",
+    extra_bin_blobs: Sequence[bytes] | None = None,
+    scene_extras_builder: Callable[[list[int]], dict[str, Any]] | None = None,
+) -> bytes:
     """Serialize a list of root GLBNodes into a valid glTF 2.0 binary (.glb) payload."""
     if not root_nodes:
         raise ValueError("root_nodes must not be empty")
@@ -410,7 +415,14 @@ def export_glb(root_nodes: list[GLBNode], scene_name: str = "Scene") -> bytes:
         return node_idx
 
     root_indices = [add_node(rn) for rn in root_nodes]
+    extra_bvs = [bin_builder.add_view(bytes(blob), target=None) for blob in (extra_bin_blobs or ())]
     bin_bytes = bin_builder.finalize_bytes()
+
+    scene_entry: dict[str, Any] = {"name": scene_name, "nodes": root_indices}
+    if scene_extras_builder is not None:
+        scene_extras = scene_extras_builder(extra_bvs)
+        if scene_extras:
+            scene_entry["extras"] = scene_extras
 
     gltf_doc: dict[str, Any] = {
         "asset": {
@@ -418,7 +430,7 @@ def export_glb(root_nodes: list[GLBNode], scene_name: str = "Scene") -> bytes:
             "generator": "FPS Python Procedural PBR Exporter",
         },
         "scene": 0,
-        "scenes": [{"name": scene_name, "nodes": root_indices}],
+        "scenes": [scene_entry],
         "nodes": nodes_json,
         "meshes": meshes_json,
         "materials": materials,

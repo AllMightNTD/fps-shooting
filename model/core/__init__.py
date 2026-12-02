@@ -1,5 +1,6 @@
 """Core geometry, PBR texture synthesis, and glTF 2.0 (.glb) export utilities."""
 
+from .bvh_baker import bake_triangle_bvh
 from .geometry import (
     MeshData,
     bake_vertical_foot_ao,
@@ -46,6 +47,7 @@ from .textures import (
 
 __all__ = [
     "MeshData",
+    "bake_triangle_bvh",
     "bake_vertical_foot_ao",
     "create_beveled_box",
     "create_box",
