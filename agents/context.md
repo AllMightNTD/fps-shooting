@@ -6,19 +6,18 @@
 
 _(ghi đè mỗi lần cập nhật)_
 
-- **Cập nhật lần cuối:** 2026-12-03 — Hoàn tất **Fix treo/đứng game tại sảnh chính sau khi load game** ([2026-12-03-fix-loadgame-lobby-freeze.md](file:///home/dev_ntd/Documents/FPS/docs/superpowers/plans/2026-12-03-fix-loadgame-lobby-freeze.md)):
-  1. **Loại bỏ nguyên nhân treo sảnh sau load (`scene_manager.js`, `game.js`, `loading_manager.js`, `unified_map_loader.js`, `asset_loader.js`, `map_cache.js`, `lobby.js`):**
-     - `startBackgroundMapPreload()` giờ chờ đủ khung hình sảnh render xong (`waitForLobbyFrames(4)` maxWait 8s + `800ms` settle + `350ms` inter-map gap, tạm dừng khi `document.hidden`/đang vào trận) và chỉ preload RAM/IDB/BVH với `warmupGpu: false`, `deferEnvMap: true`, `yieldAfterPaint` — bỏ `R.compile`/`R.render`/`suspendRenderLoop` chạy ngầm ở mọi tier phần cứng, warm GPU đúng 1 lần theo yêu cầu khi chuyển map.
-     - `bootstrapInitialScene()` chuyển camera về góc nhìn sảnh, mở loop và chờ `waitForLobbyFrames(3)` trước khi ẩn `#loadingOverlay` & đặt `window.__fpsReady = true`, đồng thời đặt lại `clock.getDelta()` + `setSuspended(false)` ở startup và `stopEngine()`.
-     - Thêm timeout an toàn IndexedDB (`openTimeoutMs: 1500`, `opTimeoutMs: 2000`), nhường UI qua từng bước parse/instancing/BVH/mount GLB, hoãn tải 4 texture tay nữ khi đang chọn SWAT, hạ `batchSize: 2` khi upload texture, và chặn `shadowDirty` 60Hz lúc idle ở `updateWeatherAndRain()`.
-  2. **Kiểm chứng:** `63/63` Python (`model/tests`) + `154/154` Node `.mjs` + `6/6` `test_lan_v2.js` + `dist-static/` (`96 files`, `46.54 MB`) + `verify_lobby_smoothness_e2e.py` (`low_tier` maxDt `869ms`/maxLongTask `78ms`, spoofed `high_tier` network & IDB reload `frozenOrbitTicks: 0` / maxLongTask `92–121ms`, 0 lỗi switch Desert) + `verify_{military,biolab,desert}_e2e.py`.
-- **Dự án / Giai đoạn:** FPS Web Game — Đã khắc phục dứt điểm treo/đứng sảnh chính sau load game trên cả tier thấp lẫn cao.
+- **Cập nhật lần cuối:** 2026-12-03 — Hoàn tất **Tích hợp âm thanh chạy & bước chân 3D không gian** ([2026-12-03-character-footstep-audio.md](file:///home/dev_ntd/Documents/FPS/docs/superpowers/plans/2026-12-03-character-footstep-audio.md)):
+  1. **Tài nguyên & Pipeline giải mã/cắt nhịp (`sound/footsteps/`, `public/js/footstep_audio.js`):** Giải nén `SOUND RUN/files.zip`, chuyển `run_concrete.wav`, `run_dirt.wav`, `run_metal.wav` (`44.1 kHz` stereo PCM, `4.000s` / `14` bước) vào `sound/footsteps/` (chỉ giữ `gen_footsteps.py` trong `SOUND RUN/`); cắt tuần hoàn `14` nhịp bước quanh transient onset (bao gồm bước `0` wrap qua biên `3.99s → 0.00s` của `run_concrete.wav`) thành pool stereo (FPP) & mono (3D remote).
+  2. **Tích hợp & mở rộng (`audio_engine.js`, `game.js`, `remote_players.js`):** Nối `resolveFootstepSurface` cho cả 4 map (bao gồm `sampleDirt` ở Military & trộn lớp nước cho `puddle`), đồng bộ theo stride & tốc độ, thêm stealth giảm âm/filter cho `crouch`/`prone`, tiếng tiếp đất (`snd.land`), và phát bước chân/tiếp đất không gian 3D cho cả Bot AI & người chơi LAN trong `26m` (`snd.remoteFootstep`, `snd.remoteLand`).
+  3. **Kiểm chứng:** `7/7` `test_footstep_audio.mjs` + `161/161` Node `.mjs` + `6/6` `test_lan_v2.js` + `63/63` Python (`model/tests`) + `dist-static/` (`100` files, `48.60 MB` có `sound/footsteps/run_*.wav`) + Playwright Chrome WebAudio xác nhận decode `3/3` mặt (`14/14/14` slices) + `verify_{lobby_smoothness,military,biolab,desert}_e2e.py` (`0` lỗi).
+- **Dự án / Giai đoạn:** FPS Web Game — Đã tích hợp hoàn chỉnh âm thanh bước chạy/tiếp đất đa bề mặt cho cả FPP, Bot & LAN 3D.
 - **Nhánh Git đang làm:** `main`
 - **Đang làm dở:** Không có.
 - **Blocker:** Không có.
 
 ## 2. Quyết định đã chốt
 
+- [2026-12-03] **Cyclic AudioBuffer Step-Slicing cho WAV bước chạy ([2026-12-03-character-footstep-audio.md](file:///home/dev_ntd/Documents/FPS/docs/superpowers/plans/2026-12-03-character-footstep-audio.md)):** Tách `14` bước lẻ theo transient onset ngay khi decode 3 file `run_*.wav` thay vì chỉ chạy `loop = true` nhằm đồng bộ 100% với `bob / stepStride`, chuyển bề mặt tức thời (concrete/dirt/metal/puddle), giữ nguyên stereo cho FPP và tạo bản mono riêng để pan không gian 3D chính xác cho Bot & LAN.
 - [2026-12-03] **Idle-only RAM/IDB Background Preload + On-Demand GPU Warmup ([2026-12-03-fix-loadgame-lobby-freeze.md](file:///home/dev_ntd/Documents/FPS/docs/superpowers/plans/2026-12-03-fix-loadgame-lobby-freeze.md)):** Three.js r128 `compile()`/`PMREMGenerator` chạy đồng bộ nên gây treo 5–7s/map ngay cả khi gọi nền; tách preload nền thành chỉ nạp RAM+IDB+BVH (`warmupGpu: false`, `yieldAfterPaint`, chờ khung hình sảnh thực sự) và chuyển `R.compile`/`PMREM` sang on-demand khi người chơi chọn map, đồng thời hoàn tất 3 frame sảnh trước khi tắt `#loadingOverlay`.
 - [2026-12-03] **Unified Pre-Baked Map GLBs + IndexedDB Cache + Tier-Aware Background Preload ([2026-12-02-unified-prebaked-maps-design.md](file:///d:/FPS/fps-shooting/docs/superpowers/specs/2026-12-02-unified-prebaked-maps-design.md)):** Đóng gói offline toàn bộ kiến trúc/terrain/textures/BVH của 4 map vào 4 file `model/dist/map_<id>.glb` (`< 9 MB/map`) + `maps_manifest.json` hash SHA-256; trình duyệt cache `.glb` trong `IndexedDB` (`fps-map-cache-v1`), `startBackgroundMapPreload()` chạy nền sau `window.__fpsReady = true`, bỏ qua GPU warmup + PMREM ở tier `low` để tránh quá tải VRAM và giữ `0ms` chuyển map ở `medium`/`high`.
 - [2026-12-02] **Va chạm Phương án 1 + Đồ họa Baked Contact AO / Dual-Scale / Fog `0.0074` (thay vì Rapier WASM & GTAO/SSAO):** Giữ solver JS thuần 0-dependency dùng chung `resolveHorizontalCollision` giữa Client 60Hz, Server `Match.js` và Bot AI để đồng bộ prediction, trượt mượt dọc vách dốc `> 52°`, tăng Step-Up `0.50m`, shared Ledge-Assist `≤ 1.22m` và test hồi quy collider 1-1; không bật hậu kỳ GTAO/SSAO để giữ nguyên MSAA phần cứng trên lan can catwalk/rào gỗ mỏng.
@@ -35,12 +34,17 @@ _(ghi đè mỗi lần cập nhật)_
 
 ## 3. Việc cần làm (TODO)
 
+- [x] Tích hợp âm thanh chạy & tiếp đất 3D từ `run_{concrete,dirt,metal}.wav` cho FPP, Bot & LAN — Ưu tiên: cao
 - [x] Khắc phục treo/đứng tại sảnh chính sau khi load game & nền map sảnh orbit mượt liên tục — Ưu tiên: cao
 - [x] Unified Pre-Baked Map GLBs, IndexedDB Cache & Background Idle Preload (`military`, `biolab`, `desert`, `harbor`) — Ưu tiên: cao
 - [x] Nền tảng FPS LAN/Offline, Vật lý 60Hz, Map Military/Harbor, BioLab (`1A+2A`), IFF Gói A, Nhân vật Nam/Nữ `11` clips — Ưu tiên: cao
 - [x] Map 4 Khu Sa Mạc (`desert`) 3 tầng + đại tu độ chân thật hẻm núi/ánh sáng/kiến trúc/props quân sự — Ưu tiên: cao
 
 ## 4. Nhật ký bàn giao (mới nhất ở trên cùng)
+
+### [2026-12-03] Tích hợp âm thanh chạy & bước chân 3D (`run_concrete/dirt/metal.wav`)
+- **Đã làm:** Giải nén `SOUND RUN/files.zip`, chuyển 3 `.wav` vào `sound/footsteps/` và giữ `SOUND RUN/gen_footsteps.py`; viết `public/js/footstep_audio.js` (`sliceFootstepLoopBuffer` cyclic 14 nhịp + `resolveFootstepSurface` 4 map + `computeFootstepMotionParams` & `createFootstepAudioBank`); nối `audio_engine.js` (`snd.footstep`, `snd.land`, `snd.remoteFootstep`, `snd.remoteLand`), `game.js` (FPP + nhảy/tiếp đất + `resolveGroundSurfaceAt`) và `remote_players.js` (Bot AI & LAN 3D spatial); bổ sung `server/tests/test_footstep_audio.mjs`.
+- **Kiểm chứng:** `7/7` `test_footstep_audio.mjs` + `161/161` Node `.mjs` + `6/6` LAN + `63/63` Python + `dist-static/` (`100` files, `48.60 MB`) + Chrome WebAudio decode (`3/3` mặt, `14/14/14` slices) + `verify_{lobby_smoothness,military,biolab,desert}_e2e.py` (`0` lỗi).
 
 ### [2026-12-03] Fix treo/đứng sảnh chính sau khi Load Game (`loadgame` + nền map 3D)
 - **Đã làm:** Thêm timeout `map_cache.js` (`openTimeoutMs`, `opTimeoutMs`); bổ sung `yieldAfterPaint` & `waitForLobbyFrames` (`loading_manager.js`); chèn yield qua `parseGlbRaw`/`gltfLoader.parse`/instancing/BVH/`asset_loader.js` mount & hoãn tải tay nữ khi SWAT active; khóa `shadowDirty` idle ở `updateWeatherAndRain()`, khôi phục lobby camera trong `warmupGpuForMap`, chuyển `startBackgroundMapPreload()` sang `warmupGpu: false` + `deferEnvMap: true` sau khi sảnh render ổn định (`scene_manager.js`, `lobby.js`), và flush 3 frame góc nhìn sảnh trước khi tắt `#loadingOverlay` (`game.js`).
@@ -81,3 +85,4 @@ _(ghi đè mỗi lần cập nhật)_
 - **Shader Warmup & InstancedMesh Culling:** Mọi `InstancedMesh` tĩnh quan trọng trong cảnh lớn cần `frustumCulled = false` và shader cần rẽ nhánh hợp lý để cả SwiftShader lẫn GPU thật giữ mượt `0` compileShader khi đổi preset đồ họa.
 - **`VIEW_LAYER` cho Viewmodel & Pháp tuyến gối lưới tự dựng:** Mọi map mới có `sunLight`/`hemiLight` riêng phải gọi `.layers.enableAll()`, nếu không súng & tay trên `VIEW_LAYER` sẽ mất hẳn nắng trực tiếp. Ngoài ra, lưới pillow tự chia mặt cần kiểm tra tích vô hướng `np.sum(fn * tri_center, axis=1) < 0` để tự đảo tam giác lộn mặt trước khi xuất `.glb`.
 - **Three.js r128 WebGL Compile & Pre-Ready Flush:** Không gọi `R.compile`/`R.render` nền sau khi đã ẩn `#loadingOverlay`; ngay cả với map đầu tiên, cần render 2–3 frame thật của góc nhìn sảnh trước khi tắt overlay vì Chromium GPU process flush shader JIT cho góc nhìn toàn cảnh sảnh chỉ hoàn tất qua SwapBuffers thực.
+- **Slicing Loop WAV có jitter biên & `data` chunk:** Loop âm thanh sinh từ `modulo total` (`gen_footsteps.py`) có thể có bước đầu wrap từ cuối file sang đầu file (`3.99s → 0.00s` ở `run_concrete.wav`), cần scan onset & copy modulo chu kỳ thay vì cắt tuyến tính; ngoài ra parser WAV thô cần dò đúng subchunk `"data"` thay vì cố định offset byte `44`.

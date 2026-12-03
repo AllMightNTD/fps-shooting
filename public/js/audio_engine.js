@@ -4,6 +4,7 @@
  */
 
 import { createWeaponAudioBank } from "/js/weapon_audio.js";
+import { REMOTE_FOOTSTEP_MAX_DIST, createFootstepAudioBank } from "/js/footstep_audio.js";
 
 export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
   let AC = null;
@@ -20,6 +21,55 @@ export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
   const weaponAudio = createWeaponAudioBank({
     getAudioContext: () => AC,
     getReverbNode: () => REV,
+  });
+
+  function playSynthFootstep(surface = "concrete", gainScale = 1.0) {
+    const k = Math.max(0.2, Math.min(1.4, gainScale));
+    if (surface === "puddle") {
+      nz(0.09, 2600, 640, 0.13 * k, 0.08 * k);
+      tone(380, 170, 0.055, 0.04 * k, "sine");
+    } else if (surface === "metal") {
+      tone(310, 140, 0.075, 0.095 * k, "triangle");
+      nz(0.045, 3200, 1100, 0.08 * k, 0.1 * k);
+    } else if (surface === "dirt") {
+      nz(0.08, 1750, 340, 0.11 * k, 0.03 * k);
+      tone(98, 44, 0.055, 0.08 * k, "sine");
+    } else {
+      nz(0.068, 2100, 480, 0.1 * k, 0.04 * k);
+      tone(112, 56, 0.052, 0.08 * k, "sine");
+    }
+  }
+
+  function playSynthPuddleSplash(att = 1.0, pan = 0, gain = 0.45) {
+    const vol = Math.max(0.015, Math.min(0.22, gain * att * 0.19));
+    nzPos(0.11, 3100, 620, vol, 0.08 * att, pan, "bandpass", 1.1);
+    tonePos(420, 165, 0.06, vol * 0.35, "sine", pan);
+  }
+
+  function playSynthLand(surface = "concrete", gainScale = 1.0) {
+    playSynthFootstep(surface, gainScale * 1.25);
+    tone(105, 34, 0.12, Math.min(0.32, 0.16 * gainScale), "sine");
+  }
+
+  function normalizeSurfaceInput(surfaceInfo = "concrete") {
+    if (surfaceInfo && typeof surfaceInfo === "object") {
+      return {
+        baseSurface: surfaceInfo.baseSurface || surfaceInfo.surface || "concrete",
+        hasPuddle: Boolean(surfaceInfo.hasPuddle),
+      };
+    }
+    return {
+      baseSurface: surfaceInfo === "puddle" ? "concrete" : surfaceInfo || "concrete",
+      hasPuddle: surfaceInfo === "puddle",
+    };
+  }
+
+  const footstepAudio = createFootstepAudioBank({
+    getAudioContext: () => AC,
+    getReverbNode: () => REV,
+    onPlayFallbackFootstep: playSynthFootstep,
+    onPlayPuddleSplash: playSynthPuddleSplash,
+    onPlayFallbackLand: playSynthLand,
   });
 
   const _audRight = new THREE.Vector3();
@@ -107,7 +157,7 @@ export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
       }
     }
 
-    await weaponAudio.preload();
+    await Promise.all([weaponAudio.preload(), footstepAudio.preload()]);
     await yieldToUI();
   }
 
@@ -147,6 +197,7 @@ export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
       startAmbientLoopOnce();
       AC.resume().catch(() => {});
       weaponAudio.ensureDecodedOnGesture();
+      footstepAudio.ensureDecodedOnGesture();
       syncAmbientAudio();
     } catch {
       // Audio blocked until gesture
@@ -333,17 +384,61 @@ export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
       tone(64, 34, 0.13, vol, "sine");
       setTimeout(() => tone(54, 30, 0.14, vol * 0.75, "sine"), 165);
     },
-    footstep(surface = "concrete") {
-      if (surface === "puddle") {
-        nz(0.09, 2600, 640, 0.13, 0.08);
-        tone(380, 170, 0.055, 0.04, "sine");
-      } else if (surface === "metal") {
-        tone(310, 140, 0.075, 0.095, "triangle");
-        nz(0.045, 3200, 1100, 0.08, 0.10);
-      } else {
-        nz(0.068, 2100, 480, 0.10, 0.04);
-        tone(112, 56, 0.052, 0.08, "sine");
-      }
+    footstep(surfaceInfo = "concrete", opts = {}) {
+      const { baseSurface, hasPuddle } = normalizeSurfaceInput(surfaceInfo);
+      footstepAudio.playStep({
+        surface: baseSurface,
+        hasPuddle,
+        stance: opts.stance || "stand",
+        isSprinting: Boolean(opts.isSprinting),
+        speedRatio: opts.speedRatio ?? 1.0,
+        isRemote: false,
+        actorId: "local",
+      });
+    },
+    land(surfaceInfo = "concrete", opts = {}) {
+      const { baseSurface, hasPuddle } = normalizeSurfaceInput(surfaceInfo);
+      footstepAudio.playLand({
+        surface: baseSurface,
+        hasPuddle,
+        impactVy: opts.impactVy ?? -5.0,
+        isRemote: false,
+        actorId: "local",
+      });
+    },
+    remoteFootstep(worldPos, opts = {}) {
+      if (!worldPos || !AC) return false;
+      const { dist, att, pan } = computeSpatialAudio(worldPos);
+      if (dist > REMOTE_FOOTSTEP_MAX_DIST || att < 0.04) return false;
+      const { baseSurface, hasPuddle } = normalizeSurfaceInput(opts);
+      return footstepAudio.playStep({
+        surface: baseSurface,
+        hasPuddle,
+        stance: opts.stance || "stand",
+        isSprinting: Boolean(opts.isSprinting),
+        speedRatio: opts.speedRatio ?? 1.0,
+        pan,
+        dist,
+        att,
+        isRemote: true,
+        actorId: opts.actorId || "remote",
+      });
+    },
+    remoteLand(worldPos, opts = {}) {
+      if (!worldPos || !AC) return false;
+      const { dist, att, pan } = computeSpatialAudio(worldPos);
+      if (dist > REMOTE_FOOTSTEP_MAX_DIST || att < 0.04) return false;
+      const { baseSurface, hasPuddle } = normalizeSurfaceInput(opts);
+      return footstepAudio.playLand({
+        surface: baseSurface,
+        hasPuddle,
+        impactVy: opts.impactVy ?? -5.0,
+        pan,
+        dist,
+        att,
+        isRemote: true,
+        actorId: opts.actorId || "remote",
+      });
     },
     distantBird() {
       const f = 2200 + Math.random() * 900;
@@ -362,6 +457,7 @@ export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
   return {
     snd,
     weaponAudio,
+    footstepAudio,
     isReady: () => Boolean(AC),
     hasAudioContext: () => Boolean(AC),
     precomputeAudioBuffersAsync,

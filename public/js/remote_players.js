@@ -50,6 +50,9 @@ export function createRemotePlayersManager({
   getActiveCollision = () => null,
   getSolidMeshes = () => [],
   getLocalAds = () => 0,
+  resolveSurfaceAt = null,
+  snd = null,
+  canEmitFootsteps = () => true,
 }) {
   const remotePlayers = new Map();
   const _muzWorldPos = new THREE.Vector3();
@@ -860,7 +863,12 @@ export function createRemotePlayersManager({
       localVelRight: 0,
       hasLocalVel: false,
       prevWorldX: p.x || 0,
+      prevWorldY: p.y || 0,
       prevWorldZ: p.z || 0,
+      footstepDist: 0,
+      footstepStrideIdx: 0,
+      footstepCooldownSec: 0,
+      wasAir: Boolean(FLAG.AIR && ((p.flags || 0) & FLAG.AIR)),
       markerOccluded: false,
       nextLosCheckMs: 0,
     };
@@ -1113,6 +1121,41 @@ export function createRemotePlayersManager({
     alignRigWeaponToHands(showcase, rig, 0, false, targetKey === "showcase_idle" ? "showcase_idle" : "idle");
   }
 
+  function stepAvatarFootsteps(av, pose, { dt, horizStep, isTeleportStep, isMovingPose, estVy, isProne, targetCrouch }) {
+    if (!snd || typeof canEmitFootsteps !== "function" || !canEmitFootsteps()) return;
+    av.footstepCooldownSec = Math.max(0, (av.footstepCooldownSec || 0) - dt);
+    const isAirPose = Boolean(FLAG.AIR && (pose.flags & FLAG.AIR));
+    const flagsSprinting = Boolean(FLAG.SPRINT && (pose.flags & FLAG.SPRINT));
+    const stance = isProne ? "prone" : targetCrouch > 0.5 ? "crouch" : "stand";
+    const pos3 = { x: pose.x, y: pose.y, z: pose.z };
+
+    if (av.wasAir && !isAirPose && estVy < -2.2 && !isTeleportStep && typeof snd.remoteLand === "function") {
+      const surf = typeof resolveSurfaceAt === "function" ? resolveSurfaceAt(pos3, false) : { baseSurface: "concrete", hasPuddle: false };
+      snd.remoteLand(pos3, { ...surf, impactVy: estVy, actorId: av.id });
+    }
+    av.wasAir = isAirPose;
+
+    if (!isAirPose && !isTeleportStep && horizStep > 1e-4 && isMovingPose && typeof snd.remoteFootstep === "function") {
+      const stepStride = isProne ? 0.95 : targetCrouch > 0.5 ? 1.24 : 1.54;
+      av.footstepDist = (av.footstepDist || 0) + horizStep;
+      const nextIdx = Math.floor(av.footstepDist / stepStride);
+      if (nextIdx !== av.footstepStrideIdx) {
+        av.footstepStrideIdx = nextIdx;
+        if (av.footstepCooldownSec <= 0) {
+          av.footstepCooldownSec = 0.145;
+          const surf = typeof resolveSurfaceAt === "function" ? resolveSurfaceAt(pos3, false) : { baseSurface: "concrete", hasPuddle: false };
+          snd.remoteFootstep(pos3, {
+            ...surf,
+            stance,
+            isSprinting: flagsSprinting || pose.mv >= 1.18,
+            speedRatio: pose.mv || 1.0,
+            actorId: av.id,
+          });
+        }
+      }
+    }
+  }
+
   function updateRemotePlayers(dt) {
     const nowMs = performance.now();
     const renderTime = Date.now() + net.clockOffsetMs - INTERP_DELAY_MS;
@@ -1153,6 +1196,10 @@ export function createRemotePlayersManager({
         av.localVelRight = 0;
         av.hasLocalVel = false;
         av.gaitYawOffset = 0;
+        av.footstepDist = 0;
+        av.footstepStrideIdx = 0;
+        av.footstepCooldownSec = 0;
+        av.wasAir = Boolean(FLAG.AIR && ((pose.flags || 0) & FLAG.AIR));
       }
       if (pose.characterId) {
         const nextChar = normalizeCharacterId(pose.characterId);
@@ -1171,9 +1218,18 @@ export function createRemotePlayersManager({
         av.reloadEndsAt = 0;
       }
       const stepWorldDx = pose.x - (av.prevWorldX !== undefined ? av.prevWorldX : pose.x);
+      const prevWorldY = av.prevWorldY !== undefined ? av.prevWorldY : pose.y;
       const stepWorldDz = pose.z - (av.prevWorldZ !== undefined ? av.prevWorldZ : pose.z);
+      const estVy = dt > 1e-4 ? (pose.y - prevWorldY) / dt : 0;
       av.prevWorldX = pose.x;
+      av.prevWorldY = pose.y;
       av.prevWorldZ = pose.z;
+
+      const rawHorizStep = Math.hypot(stepWorldDx, stepWorldDz);
+      const isTeleportStep = rawHorizStep > 1.5;
+      const horizStep = isTeleportStep ? 0 : rawHorizStep;
+      const intent = decodeMoveIntentFromFlags(pose.flags, FLAG);
+      const isMovingPose = pose.mv > 0.08 || (intent.hasIntent && (intent.fwd !== 0 || intent.right !== 0));
 
       av.alive = pose.alive;
       av.flags = pose.flags || 0;
@@ -1322,16 +1378,11 @@ export function createRemotePlayersManager({
       if (av.rig.isSkinned) {
         const rig = av.rig;
 
-        // Combine explicit 4-way movement intent (instant LAN & Bot direction) with smoothed delta fallback
+        // Shared movement step vectors & intent decoded before rig branch
         const snY = Math.sin(pose.yaw);
         const csY = Math.cos(pose.yaw);
-        const rawHorizStep = Math.hypot(stepWorldDx, stepWorldDz);
-        const isTeleportStep = rawHorizStep > 1.5;
-        const horizStep = isTeleportStep ? 0 : rawHorizStep;
         const fwdStep = isTeleportStep ? 0 : -snY * stepWorldDx - csY * stepWorldDz;
         const rightStep = isTeleportStep ? 0 : csY * stepWorldDx - snY * stepWorldDz;
-        const intent = decodeMoveIntentFromFlags(pose.flags, FLAG);
-        const isMovingPose = pose.mv > 0.08 || (intent.hasIntent && (intent.fwd !== 0 || intent.right !== 0));
 
         if (isTeleportStep) {
           av.localVelFwd = 0;
@@ -1561,6 +1612,8 @@ export function createRemotePlayersManager({
         if (av.rig.legL) av.rig.legL.position.y = 0.86 - 0.14 * av.crouchK;
         if (av.rig.legR) av.rig.legR.position.y = 0.86 - 0.14 * av.crouchK;
       }
+
+      stepAvatarFootsteps(av, pose, { dt, horizStep, isTeleportStep, isMovingPose, estVy, isProne, targetCrouch });
 
       if (av.flashTimer > 0) {
         av.flashTimer -= dt;

@@ -39,8 +39,6 @@ import { MAPS_MANIFEST } from "/js/maps_manifest.js";
 import { createUnifiedMapLoader } from "/js/unified_map_loader.js";
 import {
   createCanvasTexture,
-  sampleBiolabPuddle,
-  sampleDesertSurface,
   sampleHarborPuddle,
 } from "/js/map_runtime_hooks.js";
 import {
@@ -81,6 +79,7 @@ import {
   stepBallisticStep,
 } from "/js/scope.js";
 import { createAudioEngine } from "/js/audio_engine.js";
+import { resolveFootstepSurface } from "/js/footstep_audio.js";
 import { createAssetLoader } from "/js/asset_loader.js";
 import { loadPersistedCharacterId, normalizeCharacterId } from "/js/character_catalog.js";
 import { createRemotePlayersManager } from "/js/remote_players.js";
@@ -408,6 +407,19 @@ export function createGameEngine({
   });
   const { snd, weaponAudio, precomputeAudioBuffersAsync, initAudio } = audioEngine;
 
+  function resolveGroundSurfaceAt(pos, onLadderFlag = false) {
+    const mapId = sceneMgr ? sceneMgr.getActiveMapId() : "military";
+    const mapData = sceneMgr ? sceneMgr.getCachedMapData(mapId) : null;
+    return resolveFootstepSurface({
+      mapId,
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      onLadder: onLadderFlag,
+      mapData,
+    });
+  }
+
   const assetLoader = createAssetLoader({
     THREE,
     VIEW_LAYER,
@@ -460,6 +472,9 @@ export function createGameEngine({
     getActiveCollision: () => (sceneMgr ? sceneMgr.getActiveCollision() : null),
     getSolidMeshes: () => solid,
     getLocalAds: () => (vmAnim ? vmAnim.getAds() : 0),
+    resolveSurfaceAt: resolveGroundSurfaceAt,
+    snd,
+    canEmitFootsteps: () => activeState === "play",
   });
 
   const vmAnim = createViewmodelAnimator({
@@ -1302,6 +1317,9 @@ export function createGameEngine({
 
     if (!wasGrounded && grounded && preImpactVy < -2.4) {
       landDip = Math.min(0.16, Math.abs(preImpactVy) * 0.018);
+      if (activeState === "play") {
+        snd.land(resolveGroundSurfaceAt(P, false), { impactVy: preImpactVy });
+      }
     }
     prevGrounded = grounded;
     landDip *= Math.exp(-15 * dtFixed);
@@ -1314,19 +1332,13 @@ export function createGameEngine({
       if (stepIdx !== lastStepIdx) {
         lastStepIdx = stepIdx;
         if (activeState === "play") {
-          const curMap = sceneMgr.getActiveMapId();
-          const militaryData = sceneMgr.getMilitaryData();
-          let surface = "concrete";
-          if (curMap === "desert") {
-            surface = onLadder ? "metal" : sampleDesertSurface(P.x, P.y, P.z);
-          } else if (onLadder || P.y > (curMap === "biolab" ? 0.45 : 2.5)) surface = "metal";
-          else if (P.y > 0.1 && curMap === "military") surface = "metal"; // standing on a military prop
-          else if (curMap === "harbor") surface = "puddle";
-          else if (curMap === "biolab") surface = sampleBiolabPuddle(P.x, P.z) > 0.38 ? "puddle" : "concrete";
-          else if (militaryData && militaryData.samplePuddle && militaryData.samplePuddle(P.x, P.z) > 0.35) {
-            surface = "puddle";
-          }
-          snd.footstep(surface);
+          const stance = prone ? "prone" : crouched ? "crouch" : "stand";
+          const speedRatio = actualHorizSpeed / BASE_MOVE_SPEED;
+          snd.footstep(resolveGroundSurfaceAt(P, onLadder), {
+            stance,
+            isSprinting,
+            speedRatio,
+          });
         }
       }
     }
@@ -2305,6 +2317,7 @@ export function createGameEngine({
       rotateRoomPreview: (deltaRad) => sceneMgr.rotateRoomPreview(deltaRad),
       getRoomPreviewState: () => sceneMgr.getRoomPreviewState(),
       getLocalCharacter: () => localCharacterId,
+      getFootstepAudioStats: () => audioEngine.footstepAudio.getStats(),
     }),
     setLocalCharacter,
     setRoomPreviewState: (opts) => sceneMgr.setRoomPreviewState(opts),
