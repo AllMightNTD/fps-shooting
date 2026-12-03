@@ -751,12 +751,12 @@ test("Anti-cheat tolerates stance-transition eyeHeight lerp & 35ms M416 fire jit
   assert.ok(room.match.antiCheat.getScore(pA.id, now + 111) > 0);
 });
 
-test("Client game.js guards uncached map physics, syncs camera before shoot, and FPS.html surfaces in-match errors", () => {
+test("Client game.js guards uncached map physics, syncs camera before shoot, and main.js surfaces in-match errors", () => {
   const gameSrc = fs.readFileSync(path.join(ROOT_DIR, "public", "js", "game.js"), "utf8");
-  const htmlSrc = fs.readFileSync(path.join(ROOT_DIR, "public", "FPS.html"), "utf8");
+  const mainSrc = fs.readFileSync(path.join(ROOT_DIR, "public", "js", "main.js"), "utf8");
 
   assert.match(gameSrc, /awaitingMapReady/);
   assert.match(gameSrc, /POS_CORRECT/);
   assert.match(gameSrc, /syncCameraToPlayerPose/);
-  assert.match(htmlSrc, /showInMatchNotice|showKillAlert/);
+  assert.match(mainSrc, /showInMatchNotice|showKillAlert/);
 });

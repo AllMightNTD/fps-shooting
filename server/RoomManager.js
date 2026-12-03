@@ -178,6 +178,15 @@ export class RoomManager {
     this.broadcastLobbyList();
   }
 
+  retireSession(session) {
+    if (!session) return;
+    this.leaveRoom(session);
+    if (session.token) this.tokens.delete(session.token);
+    if (session.id) this.sessions.delete(session.id);
+    session.connected = false;
+    session.ws = null;
+  }
+
   _syncPlayerName(session, playerName) {
     if (typeof playerName === "string" && playerName.trim()) {
       session.name = this._uniqueName(playerName, session.id);

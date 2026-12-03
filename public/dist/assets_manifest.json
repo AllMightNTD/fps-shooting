@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "models": {
+    "m416": {
+      "glb": "/model/dist/m416.glb",
+      "hash": "6abe2adfa53a",
+      "bytes": 2242984
+    },
+    "pistol": {
+      "glb": "/model/dist/pistol.glb",
+      "hash": "e08280371d73",
+      "bytes": 845232
+    },
+    "awm": {
+      "glb": "/model/dist/awm.glb",
+      "hash": "a2eae2fa7787",
+      "bytes": 1322520
+    },
+    "fps_arms": {
+      "glb": "/model/dist/fps_arms.glb",
+      "hash": "cffa281d3e41",
+      "bytes": 829692
+    },
+    "soldier": {
+      "glb": "/model/dist/soldier.glb",
+      "hash": "82098d63867b",
+      "bytes": 3609284
+    },
+    "soldier_female": {
+      "glb": "/model/dist/soldier_female.glb",
+      "hash": "0fffead12c0b",
+      "bytes": 2324416
+    }
+  }
+}

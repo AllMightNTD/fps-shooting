@@ -2,6 +2,7 @@
  * PBR GLTF/GLB Asset Loader, Material Hydration, Socket Hierarchy & Team Materials.
  */
 
+import { ASSETS_MANIFEST } from "/js/assets_manifest.js";
 import { buildSocketPose, createSkinnedArmsController } from "/js/arm_rig.js";
 import { CHARACTER_IDS, CHARACTER_META, normalizeCharacterId } from "/js/character_catalog.js";
 import { updateTexturesAnisotropyInPlace } from "/js/graphics_quality.js";
@@ -31,6 +32,7 @@ export function createAssetLoader({
   getActiveSlot,
   getInitialIffConfig,
   getInitialAnisotropy,
+  assetCache = null,
   onWeaponsUpgraded,
   onSoldiersUpgraded,
   onGunAnimZero,
@@ -69,6 +71,7 @@ export function createAssetLoader({
   let activeArmsCharacterId = "swat";
   let armsSwapGeneration = 0;
   let sharedModelsLoaded = false;
+  let sharedModelsPromise = null;
 
   const m416ViewGroup = new THREE.Group();
   const pistolViewGroup = new THREE.Group();
@@ -353,28 +356,23 @@ export function createAssetLoader({
     }
   }
 
-  function decodeBase64ToArrayBuffer(b64) {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return bytes.buffer;
-  }
-
   function hydratePbrMaterial(src, objName = "", envScale = 1.45, isSkinned = false) {
     const phys = (src.userData && src.userData.pbrPhysical) || {};
     const activeEnvMap = getActiveEnvMap();
+    const useLegacySkinning = !THREE.REVISION || Number(THREE.REVISION) < 130;
     if (phys.unlit) {
       const col = src.emissive && src.emissive.getHex() ? src.emissive : src.color;
       const isOverlayReticle = objName === "reticle_group";
-      return new THREE.MeshBasicMaterial({
+      const basicOpts = {
         name: src.name || objName || "",
         color: col,
         side: src.side,
         fog: false,
         toneMapped: false,
         depthWrite: !isOverlayReticle,
-        skinning: Boolean(src.skinning || isSkinned),
-      });
+      };
+      if (useLegacySkinning) basicOpts.skinning = Boolean(src.skinning || isSkinned);
+      return new THREE.MeshBasicMaterial(basicOpts);
     }
     const isGlass = phys.transmission > 0 || src.transparent;
     const isHoloLens = objName === "holo_lens";
@@ -385,7 +383,7 @@ export function createAssetLoader({
       src.name === "material" ||
       src.name === "Soldier_Glove" ||
       objName.toLowerCase().includes("armmesh");
-    const mat = new THREE.MeshPhysicalMaterial({
+    const physOpts = {
       name: src.name || objName || "",
       color: src.color,
       map: src.map || null,
@@ -405,9 +403,17 @@ export function createAssetLoader({
       opacity: isHoloLens ? 0.1 : isGlass ? 0.26 : 1,
       depthWrite: !isGlass,
       side: src.side,
-      skinning: Boolean(src.skinning || isSkinned),
-    });
-    if (phys.sheenColor !== undefined) mat.sheen = new THREE.Color(phys.sheenColor);
+    };
+    if (useLegacySkinning) physOpts.skinning = Boolean(src.skinning || isSkinned);
+    const mat = new THREE.MeshPhysicalMaterial(physOpts);
+    if (phys.sheenColor !== undefined) {
+      if ("sheenColor" in mat) {
+        mat.sheen = typeof phys.sheen === "number" ? phys.sheen : 0.65;
+        mat.sheenColor = new THREE.Color(phys.sheenColor);
+      } else {
+        mat.sheen = new THREE.Color(phys.sheenColor);
+      }
+    }
     if (objName === "watch_dial" && src.map) {
       mat.emissiveMap = src.map;
       mat.emissive = new THREE.Color(0x88ffcc);
@@ -443,13 +449,12 @@ export function createAssetLoader({
         return;
       }
       const loader = new THREE.GLTFLoader();
-      const b64 = window.FPS_MODELS && window.FPS_MODELS[key];
-      if (b64) {
-        try {
-          loader.parse(decodeBase64ToArrayBuffer(b64), "", resolve, reject);
-        } catch (err) {
-          reject(err);
-        }
+      const entry = ASSETS_MANIFEST?.models?.[key];
+      if (entry?.hash && assetCache && typeof assetCache.loadMapGlbCached === "function") {
+        assetCache
+          .loadMapGlbCached(`model:${key}`, { glb: entry.glb || glbPath, hash: entry.hash })
+          .then(({ buffer }) => loader.parse(buffer, "", resolve, reject))
+          .catch(() => loader.load(glbPath, resolve, undefined, reject));
         return;
       }
       loader.load(glbPath, resolve, undefined, reject);
@@ -576,8 +581,9 @@ export function createAssetLoader({
     if (THREE.sRGBEncoding !== undefined && THREE.LinearEncoding !== undefined) {
       tex.encoding = isColor ? THREE.sRGBEncoding : THREE.LinearEncoding;
     }
-    if (THREE.SRGBColorSpace !== undefined && THREE.LinearSRGBColorSpace !== undefined) {
-      tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
+    if (THREE.SRGBColorSpace !== undefined) {
+      const linearSpace = THREE.NoColorSpace !== undefined ? THREE.NoColorSpace : THREE.LinearSRGBColorSpace;
+      tex.colorSpace = isColor ? THREE.SRGBColorSpace : linearSpace;
     }
     configureTrackedPbrTexture(tex, targetAniso, isLoaded);
   }
@@ -813,7 +819,11 @@ export function createAssetLoader({
   }
 
   async function loadAllSharedModelsAsync(onProgress = null) {
-    if (sharedModelsLoaded) return;
+    if (sharedModelsLoaded) {
+      if (typeof onProgress === "function") onProgress(1, "Đã nạp toàn bộ mô hình 3D");
+      return;
+    }
+    if (sharedModelsPromise) return sharedModelsPromise;
     const specs = [
       { key: "m416", path: "/model/dist/m416.glb", label: "M416 Tactical", mount: mountM416Gltf },
       { key: "pistol", path: "/model/dist/pistol.glb", label: "Glock-17", mount: mountPistolGltf },
@@ -821,7 +831,7 @@ export function createAssetLoader({
       { key: "fps_arms", path: "/model/dist/fps_arms.glb?v=20261202", label: "Tay nhân vật FPP", mount: mountFpsArmsGltf },
       { key: "soldier", path: CHARACTER_META.swat.glbPath, label: "Chiến binh Vanguard", mount: (g) => mountCharacterGltf("swat", g) },
     ];
-    if (CHARACTER_META.female.glbReady || (window.FPS_MODELS && window.FPS_MODELS.soldier_female)) {
+    if (CHARACTER_META.female.glbReady) {
       specs.push({
         key: "soldier_female",
         path: CHARACTER_META.female.glbPath,
@@ -829,34 +839,40 @@ export function createAssetLoader({
         mount: (g) => mountCharacterGltf("female", g),
       });
     }
-    let doneCount = 0;
-    const loadedPayloads = await Promise.all(
-      specs.map(async (sp) => {
-        try {
-          const gltf = await loadModelAssetAsync(sp.key, sp.path);
-          doneCount += 1;
-          if (typeof onProgress === "function") {
-            onProgress((doneCount / specs.length) * 0.85, `Nạp mô hình (${doneCount}/${specs.length}): ${sp.label}...`);
+    sharedModelsPromise = (async () => {
+      let doneCount = 0;
+      const loadedPayloads = await Promise.all(
+        specs.map(async (sp) => {
+          try {
+            const gltf = await loadModelAssetAsync(sp.key, sp.path);
+            doneCount += 1;
+            if (typeof onProgress === "function") {
+              onProgress((doneCount / specs.length) * 0.85, `Nạp mô hình (${doneCount}/${specs.length}): ${sp.label}...`);
+            }
+            return { sp, gltf, err: null };
+          } catch (err) {
+            console.error(`Failed to load model ${sp.key}:`, err);
+            return { sp, gltf: null, err };
           }
-          return { sp, gltf, err: null };
-        } catch (err) {
-          console.error(`Failed to load model ${sp.key}:`, err);
-          return { sp, gltf: null, err };
+        }),
+      );
+      for (let i = 0; i < loadedPayloads.length; i++) {
+        const { sp, gltf } = loadedPayloads[i];
+        if (gltf) {
+          sp.mount(gltf);
+          if (typeof yieldToUI === "function") await yieldToUI();
         }
-      }),
-    );
-    for (let i = 0; i < loadedPayloads.length; i++) {
-      const { sp, gltf } = loadedPayloads[i];
-      if (gltf) {
-        sp.mount(gltf);
-        if (typeof yieldToUI === "function") await yieldToUI();
       }
-    }
-    sharedModelsLoaded = true;
-    if (activeArmsCharacterId === "female") {
-      void loadFemaleArmsMaps();
-    }
-    if (typeof onProgress === "function") onProgress(1, "Đã nạp toàn bộ mô hình 3D");
+      sharedModelsLoaded = true;
+      if (activeArmsCharacterId === "female") {
+        void loadFemaleArmsMaps();
+      }
+      if (typeof onProgress === "function") onProgress(1, "Đã nạp toàn bộ mô hình 3D");
+    })().catch((err) => {
+      sharedModelsPromise = null;
+      throw err;
+    });
+    return sharedModelsPromise;
   }
 
   return {
@@ -872,6 +888,7 @@ export function createAssetLoader({
     applyViewmodelWeapon,
     applyFpsArmsCharacter,
     loadAllSharedModelsAsync,
+    isSharedModelsReady: () => sharedModelsLoaded,
     mountFpsArmsGltf,
     getSoldierBodyMats: (characterId = "swat") => {
       const { bank } = resolveCharacterBank(characterId);

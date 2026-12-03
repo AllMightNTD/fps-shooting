@@ -1095,3 +1095,112 @@ test("remote_players applies 3P tactical M416 stance (shoulder tuck, cheek-weld 
     globalThis.document = prevDoc;
   }
 });
+
+test("removeRemotePlayer, clearRemotePlayers, and swapAvatarRig dispose per-avatar GPU textures, materials, and AnimationMixer caches", () => {
+  const disposed = { tex: 0, mat: 0, geo: 0, stopAll: 0, uncachedRoots: [], sharedMatDisposed: 0 };
+  class Node {
+    constructor(name = "") {
+      this.name = name;
+      this.children = [];
+      this.parent = null;
+      this.position = { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } };
+      this.rotation = { x: 0, y: 0, z: 0 };
+      this.quaternion = { x: 0, y: 0, z: 0, w: 1, copy() { return this; }, setFromRotationMatrix() { return this; }, invert() { return this; }, multiply() { return this; } };
+      this.scale = { x: 1, y: 1, z: 1, set(x, y, z) { this.x = x; this.y = y; this.z = z; }, setScalar(s) { this.x = this.y = this.z = s; } };
+      this.visible = true;
+      this.userData = {};
+      this.layers = { set() {} };
+    }
+    add(...items) { for (const it of items) { it.parent = this; this.children.push(it); } return this; }
+    remove(it) { const i = this.children.indexOf(it); if (i !== -1) this.children.splice(i, 1); it.parent = null; }
+    traverse(fn) { fn(this); for (const c of this.children) c.traverse(fn); }
+    getObjectByName(q) { if (this.name === q) return this; for (const c of this.children) { const h = c.getObjectByName(q); if (h) return h; } return null; }
+    clone(rec = true) {
+      const c = new this.constructor(this.name);
+      c.isMesh = this.isMesh; c.isSkinnedMesh = this.isSkinnedMesh; c.isBone = this.isBone;
+      c.geometry = this.geometry; c.material = this.material;
+      if (rec) for (const ch of this.children) c.add(ch.clone(true));
+      return c;
+    }
+  }
+  const sharedAccent = { dispose() { disposed.sharedMatDisposed++; } };
+  const THREE_MOCK = {
+    Vector3: class { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } },
+    Object3D: Node,
+    Group: Node,
+    Mesh: class extends Node { constructor(g, m) { super("mesh"); this.isMesh = true; this.geometry = g; this.material = m; } },
+    Sprite: class extends Node { constructor(m) { super("sprite"); this.material = m; } },
+    SpriteMaterial: class { dispose() { disposed.mat++; } },
+    CanvasTexture: class { dispose() { disposed.tex++; } },
+    MeshStandardMaterial: class { dispose() { disposed.mat++; } },
+    MeshBasicMaterial: class { constructor(o = {}) { Object.assign(this, o); } dispose() { disposed.mat++; } },
+    BoxGeometry: class { dispose() { disposed.geo++; } },
+    SphereGeometry: class { dispose() { disposed.geo++; } },
+    TorusGeometry: class { dispose() { disposed.geo++; } },
+    AnimationMixer: class {
+      constructor(root) { this.root = root; }
+      clipAction() { return { setLoop() { return this; }, setEffectiveWeight() { return this; }, play() { return this; } }; }
+      stopAllAction() { disposed.stopAll++; }
+      uncacheRoot(r) { disposed.uncachedRoots.push(r); }
+    },
+    LoopRepeat: 2201,
+    LoopOnce: 2200,
+    MathUtils: { lerp: (a, b, t) => a + (b - a) * t },
+  };
+
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({ width: 64, height: 32, getContext: () => ({ clearRect() {}, fillRect() {}, strokeRect() {}, fillText() {} }) }),
+  };
+  try {
+    const scene = new Node("scene");
+    let useProto = false;
+    const proto = new Node("proto");
+    const skinnedMesh = new Node("body");
+    skinnedMesh.isMesh = true;
+    skinnedMesh.isSkinnedMesh = true;
+    skinnedMesh.material = { name: "FSB_Operator_PBR" };
+    skinnedMesh.bind = () => {};
+    skinnedMesh.skeleton = { bones: [], boneInverses: [] };
+    proto.add(skinnedMesh);
+
+    const mgr = createRemotePlayersManager({
+      THREE: THREE_MOCK,
+      scene,
+      net: { clockOffsetMs: 0 },
+      TEAM_META,
+      FLAG,
+      INTERP_DELAY_MS: 0,
+      remoteMuzFlashGeo: {},
+      remoteMuzFlashMat: {},
+      getPrototypes: () => (useProto ? { soldierProto: proto, soldierAnimations: [{ name: "idle", duration: 1 }] } : {}),
+      getTeamAccentMats: () => ({ A: sharedAccent, B: sharedAccent, FFA: sharedAccent }),
+      getMatchMeta: () => ({ currentMode: "TDM", meTeam: "A" }),
+    });
+
+    // 1. Fallback avatar -> swapAvatarRig disposes fallback geometry & material without touching sharedAccent
+    const av1 = mgr.createRemoteAvatar({ id: "p1", name: "One", team: "B", hp: 100, alive: true });
+    useProto = true;
+    mgr.swapAvatarRig(av1, "B", "swat");
+    assert.ok(disposed.geo >= 4, "Fallback rig geometries must be disposed on swap");
+    assert.ok(disposed.mat >= 1, "Fallback rig material must be disposed on swap");
+    assert.equal(disposed.sharedMatDisposed, 0, "Shared teamAccentMat must never be disposed");
+
+    // 2. removeRemotePlayer disposes nameplate texture/material & uncaches AnimationMixer root
+    const av2 = mgr.createRemoteAvatar({ id: "p2", name: "Two", team: "B", hp: 100, alive: true });
+    const root2 = av2.rig.root;
+    mgr.removeRemotePlayer("p2");
+    assert.equal(disposed.tex, 1);
+    assert.ok(disposed.uncachedRoots.includes(root2));
+    assert.equal(disposed.stopAll, 1);
+
+    // 3. clearRemotePlayers disposes remaining avatars cleanly
+    const root1 = av1.rig.root;
+    mgr.clearRemotePlayers();
+    assert.equal(disposed.tex, 2);
+    assert.ok(disposed.uncachedRoots.includes(root1));
+    assert.equal(mgr.remotePlayers.size, 0);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

@@ -437,7 +437,10 @@ function buildMilitaryEnvMap(THREE, renderer, sunDir) {
     }
     ctx.putImageData(img, 0, 0);
   });
-  if (tex && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+  if (tex) {
+    if (THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
+    if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+  }
 
   const envMap = safeBuildPMREMFromScene(
     THREE,
@@ -505,7 +508,7 @@ function buildMilitarySkyDome(THREE, cloudNoiseTex, cloudCirrusTex, sunDir) {
           vec3 groundCol = mix(vec3(0.30, 0.36, 0.42), vec3(0.10, 0.12, 0.14), smoothstep(-0.05, -0.42, elev));
           gl_FragColor = vec4(groundCol, 1.0);
           #include <tonemapping_fragment>
-          #include <encodings_fragment>
+          #include <colorspace_fragment>
           return;
         }
         float tElev = clamp(elev, 0.0, 1.0);
@@ -556,7 +559,7 @@ function buildMilitarySkyDome(THREE, cloudNoiseTex, cloudCirrusTex, sunDir) {
         sky += vec3(1.0, 0.96, 0.86) * (sunCorona * sunThroughCloud + sunDisc * (0.48 + 0.52 * sunThroughCloud));
         gl_FragColor = vec4(sky, 1.0);
         #include <tonemapping_fragment>
-        #include <encodings_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -669,7 +672,7 @@ function createMilitaryTerrainMaterial(THREE, sunDir, detailTex, mottleTex, fogU
         }
         gl_FragColor = vec4(lit, 1.0);
         #include <tonemapping_fragment>
-        #include <encodings_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -746,7 +749,7 @@ function hydrateMilitaryHooks({ THREE, renderer, group, meta, texturesMap, insta
           vec3 col = mix(vec3(0.68, 0.77, 0.85), vec3(0.95, 0.90, 0.80), sunScatter * 0.52);
           gl_FragColor = vec4(col, soft * wave * uOpacity);
           #include <tonemapping_fragment>
-          #include <encodings_fragment>
+          #include <colorspace_fragment>
         }
       `,
     });
@@ -1210,22 +1213,30 @@ function buildBiolabEnvMap(THREE, renderer) {
     THREE,
     renderer,
     (envScene, disposables) => {
-      envScene.background = new THREE.Color(0x060b0f);
+      envScene.background = new THREE.Color(0x1b2e3b);
       const shellGeo = new THREE.BoxGeometry(24, 10, 28);
-      const shellMat = new THREE.MeshBasicMaterial({ color: 0x0c1318, side: THREE.BackSide });
+      const shellMat = new THREE.MeshBasicMaterial({ color: 0x284354, side: THREE.BackSide });
       envScene.add(new THREE.Mesh(shellGeo, shellMat));
-      const stripGeo = new THREE.PlaneGeometry(3.2, 0.35);
-      const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.8, 3.1) });
-      for (const [sx, sz] of [[-5, -6], [5, -6], [-5, 6], [5, 6], [0, -10], [0, 10]]) {
+      const stripGeo = new THREE.PlaneGeometry(3.8, 0.55);
+      const stripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.8, 4.4, 4.8) });
+      for (const [sx, sz] of [[-5, -6], [5, -6], [-5, 6], [5, 6], [0, -10], [0, 10], [-10, 0], [10, 0]]) {
         const s = new THREE.Mesh(stripGeo, stripMat);
         s.position.set(sx, 4.9, sz);
         s.rotation.x = Math.PI * 0.5;
         envScene.add(s);
       }
-      const cyanMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 2.4, 2.3) });
+      const wallStripGeo = new THREE.PlaneGeometry(8.0, 1.4);
+      const wallStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 2.5, 3.0), side: THREE.DoubleSide });
+      for (const [wx, rotY] of [[-11.8, Math.PI * 0.5], [11.8, -Math.PI * 0.5]]) {
+        const ws = new THREE.Mesh(wallStripGeo, wallStripMat);
+        ws.position.set(wx, 2.4, 0);
+        ws.rotation.y = rotY;
+        envScene.add(ws);
+      }
+      const cyanMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 3.2, 3.1) });
       const coreGeo = new THREE.CylinderGeometry(1.1, 1.1, 6.2, 12);
       envScene.add(new THREE.Mesh(coreGeo, cyanMat));
-      disposables.push(shellGeo, shellMat, stripGeo, stripMat, coreGeo, cyanMat);
+      disposables.push(shellGeo, shellMat, stripGeo, stripMat, wallStripGeo, wallStripMat, coreGeo, cyanMat);
     },
     0.03,
   );
@@ -1265,23 +1276,38 @@ function hydrateBiolabHooks({ THREE, renderer, group, meta, texturesMap, instanc
           diffuseColor.rgb *= mix(1.0, 0.76, bWet);`,
         )
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.26, bWet * 0.82);")
-        .replace("vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;\n\tmapN.xy *= normalScale;", "vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;\nmapN.xy *= normalScale * mix(1.0, 0.35, bWet);")
+        .replace(
+          "vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;\n\tmapN.xy *= normalScale;",
+          "vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;\nmapN.xy *= normalScale * mix(1.0, 0.35, bWet);",
+        )
+        .replace(
+          "vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;\n\tmapN.xy *= normalScale;",
+          "vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;\nmapN.xy *= normalScale * mix(1.0, 0.35, bWet);",
+        )
         .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= mix(1.0, 1.38, bWet);");
     };
     floorMat.needsUpdate = true;
   }
 
+  // Calibrate Biolab lights for Three.js >= r155 physical lighting units (PI diffuse & inverse-square falloff)
+  const ambient = new THREE.AmbientLight(0xa6cde2, 0.62);
+  group.add(ambient);
   const hemiCfg = meta.lights?.hemi || {};
-  const hemi = new THREE.HemisphereLight(hemiCfg.sky ?? 0x5e92ac, hemiCfg.ground ?? 0x1e2c36, hemiCfg.intensity ?? 0.78);
+  const hemi = new THREE.HemisphereLight(hemiCfg.sky ?? 0x7cb6d4, 0x364f60, (hemiCfg.intensity ?? 0.78) * 2.2);
   group.add(hemi);
   const dirCfg = meta.lights?.dir || {};
   const dirPos = dirCfg.pos || [-6.0, 26.0, 6.0];
-  const dirLight = createDirectionalSun(THREE, dirCfg, 0xd8f0ff, 0.92, dirPos);
+  const dirLight = createDirectionalSun(THREE, { ...dirCfg, intensity: (dirCfg.intensity ?? 0.92) * 2.85 }, 0xd8f0ff, 2.62, dirPos);
   group.add(dirLight, dirLight.target);
 
   const ptMap = {};
   for (const pt of meta.lights?.points || []) {
-    const pLight = new THREE.PointLight(pt.color, pt.intensity, pt.distance, pt.decay);
+    const pLight = new THREE.PointLight(
+      pt.color,
+      (pt.intensity ?? 2.0) * 6.5,
+      (pt.distance ?? 18) * 1.35,
+      Math.max(1.0, (pt.decay ?? 1.6) * 0.85),
+    );
     pLight.position.set(pt.pos[0], pt.pos[1], pt.pos[2]);
     group.add(pLight);
     ptMap[pt.id] = pLight;
@@ -1352,8 +1378,8 @@ function hydrateBiolabHooks({ THREE, renderer, group, meta, texturesMap, instanc
 
   const updateAtmosphere = (tSec) => {
     const pulse = Math.sin(tSec * 2.1);
-    if (ptMap.core_cyan) ptMap.core_cyan.intensity = 1.95 + pulse * 0.22;
-    if (ptMap.core_amber) ptMap.core_amber.intensity = 1.72 - pulse * 0.16;
+    if (ptMap.core_cyan) ptMap.core_cyan.intensity = 14.5 + pulse * 1.6;
+    if (ptMap.core_amber) ptMap.core_amber.intensity = 12.2 - pulse * 1.1;
     for (let i = 0; i < flickerControllers.length; i++) {
       const fc = flickerControllers[i];
       const u = tSec * 1.9 + fc.phase;
@@ -1488,9 +1514,9 @@ function injectDesertTerrainTriplanar(THREE, mat, texturesMap, maskBoundsArr) {
         uniform sampler2D uDesertMask; uniform sampler2D uDesertMaskStrata; uniform vec4 uMaskBounds;
         varying vec3 vDesertWPos; varying vec3 vDesertWNrm;
         vec3 sampleTriplanarRock(sampler2D tex, vec3 wp, vec3 tw, float sc, vec2 off) {
-          vec3 rx = mapTexelToLinear(texture2D(tex, wp.zy * sc + off)).rgb;
-          vec3 ry = mapTexelToLinear(texture2D(tex, wp.xz * sc + off)).rgb;
-          vec3 rz = mapTexelToLinear(texture2D(tex, wp.xy * sc + off)).rgb;
+          vec3 rx = texture2D(tex, wp.zy * sc + off).rgb;
+          vec3 ry = texture2D(tex, wp.xz * sc + off).rgb;
+          vec3 rz = texture2D(tex, wp.xy * sc + off).rgb;
           return rx * tw.x + ry * tw.y + rz * tw.z;
         }`,
       )
@@ -1510,13 +1536,13 @@ function injectDesertTerrainTriplanar(THREE, mat, texturesMap, maskBoundsArr) {
         vec3 dDirtCol = diffuseColor.rgb;
         if (dRockW < 0.99 || dUp > 0.78) {
           vec2 gUvRot = vec2(vDesertWPos.x * 0.8 + vDesertWPos.z * 0.6, -vDesertWPos.x * 0.6 + vDesertWPos.z * 0.8);
-          vec3 dDirtMacro = mapTexelToLinear(texture2D(uDirtMap, vDesertWPos.xz * 0.28)).rgb;
-          vec3 dDirtMicro = mapTexelToLinear(texture2D(uDirtMap, gUvRot * 0.86 + vec2(0.41, 0.17))).rgb;
+          vec3 dDirtMacro = texture2D(uDirtMap, vDesertWPos.xz * 0.28).rgb;
+          vec3 dDirtMicro = texture2D(uDirtMap, gUvRot * 0.86 + vec2(0.41, 0.17)).rgb;
           dDirtCol = mix(dDirtMacro, dDirtMicro, 0.44);
           dGroundCol = mix(dGroundCol, dGroundCol * (0.86 + 0.30 * dDirtMicro), 0.55);
           if (dRockW < 0.99) {
-            vec3 dGravelMacro = mapTexelToLinear(texture2D(uGravelMap, vDesertWPos.xz * 0.36)).rgb;
-            vec3 dGravelMicro = mapTexelToLinear(texture2D(uGravelMap, gUvRot * 1.02 + vec2(0.23, 0.67))).rgb;
+            vec3 dGravelMacro = texture2D(uGravelMap, vDesertWPos.xz * 0.36).rgb;
+            vec3 dGravelMicro = texture2D(uGravelMap, gUvRot * 1.02 + vec2(0.23, 0.67)).rgb;
             vec3 dGravelCol = mix(dGravelMacro, dGravelMicro, 0.42);
             dGroundCol = mix(dGroundCol, dDirtCol, clamp(dMask.r * 0.92, 0.0, 1.0));
             dGroundCol = mix(dGroundCol, dGravelCol, clamp(dMask.g * 0.88, 0.0, 1.0));
@@ -1530,7 +1556,7 @@ function injectDesertTerrainTriplanar(THREE, mat, texturesMap, maskBoundsArr) {
           dTriW /= max(dTriW.x + dTriW.y + dTriW.z, 1e-4);
           vec3 dRockMacro = sampleTriplanarRock(uRockMap, vDesertWPos, dTriW, 0.082, vec2(0.0, 0.0));
           vec2 dFineUv = dAbsN.y > max(dAbsN.x, dAbsN.z) ? vDesertWPos.xz : (dAbsN.x > dAbsN.z ? vDesertWPos.zy : vDesertWPos.xy);
-          vec3 dRockFine = mapTexelToLinear(texture2D(uRockMap, dFineUv * 0.213 + vec2(0.37, 0.73))).rgb;
+          vec3 dRockFine = texture2D(uRockMap, dFineUv * 0.213 + vec2(0.37, 0.73)).rgb;
           dRockCol = mix(dRockMacro, dRockFine, 0.42);
           float dStrataPhase = vDesertWPos.y * 1.18 + dStrataWarp * 4.4 + sin(vDesertWPos.x * 0.045 - vDesertWPos.z * 0.042) * 0.85;
           float dBandA = 0.5 + 0.5 * sin(dStrataPhase);
@@ -1782,30 +1808,40 @@ function hydrateHarborHooks({ THREE, renderer, group, meta, texturesMap, staticM
     gMat.customProgramCacheKey = () => "harbor_asphalt_detail_v1";
     gMat.onBeforeCompile = (shader) => {
       shader.uniforms.detailNormalMap = { value: asphaltDetail };
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vHarborUv;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHarborUv = uv;");
+      const normalTarget = shader.fragmentShader.includes("vNormalMapUv")
+        ? "vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;\n\tmapN.xy *= normalScale;"
+        : "vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;\n\tmapN.xy *= normalScale;";
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <normalmap_pars_fragment>", "#include <normalmap_pars_fragment>\nuniform sampler2D detailNormalMap;")
-        .replace("#include <map_fragment>", "#include <map_fragment>\n\tfloat gritA = texture2D( detailNormalMap, vUv * 22.0 ).z;\n\tfloat gritB = texture2D( detailNormalMap, vUv * 57.0 ).z;\n\tdiffuseColor.rgb *= (0.62 + 0.68 * mix(gritA, gritB, 0.48));")
-        .replace("vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;\n\tmapN.xy *= normalScale;", "vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;\n\tmapN.xy *= normalScale;\n\tvec3 detN1 = texture2D( detailNormalMap, vUv * 22.0 ).xyz * 2.0 - 1.0;\n\tvec3 detN2 = texture2D( detailNormalMap, vUv * 57.0 ).xyz * 2.0 - 1.0;\n\tfloat puddleCalm = clamp((0.32 - roughnessFactor) * 4.5, 0.0, 1.0);\n\tmapN.xy += (detN1.xy * 1.75 + detN2.xy * 1.35) * (1.0 - puddleCalm);\n\tmapN = normalize(mapN);")
-        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n\tvec3 detR = texture2D( detailNormalMap, vUv * 22.0 ).xyz * 2.0 - 1.0;\n\tfloat rCalm = clamp((0.32 - roughnessFactor) * 4.5, 0.0, 1.0);\n\troughnessFactor = clamp(roughnessFactor - abs(detR.x + detR.y) * 0.24 * (1.0 - rCalm), 0.035, 0.94);");
+        .replace("#include <normalmap_pars_fragment>", "#include <normalmap_pars_fragment>\nvarying vec2 vHarborUv;\nuniform sampler2D detailNormalMap;")
+        .replace("#include <map_fragment>", "#include <map_fragment>\n\tfloat gritA = texture2D( detailNormalMap, vHarborUv * 22.0 ).z;\n\tfloat gritB = texture2D( detailNormalMap, vHarborUv * 57.0 ).z;\n\tdiffuseColor.rgb *= (0.62 + 0.68 * mix(gritA, gritB, 0.48));")
+        .replace(normalTarget, `${normalTarget}\n\tvec3 detN1 = texture2D( detailNormalMap, vHarborUv * 22.0 ).xyz * 2.0 - 1.0;\n\tvec3 detN2 = texture2D( detailNormalMap, vHarborUv * 57.0 ).xyz * 2.0 - 1.0;\n\tfloat puddleCalm = clamp((0.32 - roughnessFactor) * 4.5, 0.0, 1.0);\n\tmapN.xy += (detN1.xy * 1.75 + detN2.xy * 1.35) * (1.0 - puddleCalm);\n\tmapN = normalize(mapN);`)
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n\tvec3 detR = texture2D( detailNormalMap, vHarborUv * 22.0 ).xyz * 2.0 - 1.0;\n\tfloat rCalm = clamp((0.32 - roughnessFactor) * 4.5, 0.0, 1.0);\n\troughnessFactor = clamp(roughnessFactor - abs(detR.x + detR.y) * 0.24 * (1.0 - rCalm), 0.035, 0.94);");
     };
     gMat.needsUpdate = true;
   }
 
+  const ambient = new THREE.AmbientLight(0x3a5878, 0.34);
+  group.add(ambient);
   const hemiCfg = meta.lights?.hemi || {};
-  const hemi = new THREE.HemisphereLight(hemiCfg.sky ?? 0x28456b, hemiCfg.ground ?? 0x030509, hemiCfg.intensity ?? 0.28);
+  const baseHemiIntensity = (hemiCfg.intensity ?? 0.28) * 2.1;
+  const hemi = new THREE.HemisphereLight(hemiCfg.sky ?? 0x3b6394, 0x101824, baseHemiIntensity);
   group.add(hemi);
   const moonCfg = meta.lights?.moon || {};
   const moonPos = moonCfg.pos || [-30, 50, 20];
-  const moon = createDirectionalSun(THREE, { ...moonCfg, bias: -0.0004, normalBias: 0.02 }, 0x5b82b8, 0.38, moonPos);
+  const baseMoonIntensity = (moonCfg.intensity ?? 0.38) * 2.4;
+  const moon = createDirectionalSun(THREE, { ...moonCfg, intensity: baseMoonIntensity, bias: -0.0004, normalBias: 0.02 }, 0x6f98cc, baseMoonIntensity, moonPos);
   group.add(moon, moon.target);
   const warmCfg = meta.lights?.warmFill || {};
   const warmPos = warmCfg.pos || [12, 8, -6];
-  const warmFill = new THREE.DirectionalLight(warmCfg.color ?? 0xffb45c, warmCfg.intensity ?? 0.20);
+  const warmFill = new THREE.DirectionalLight(warmCfg.color ?? 0xffb45c, (warmCfg.intensity ?? 0.20) * 2.2);
   warmFill.position.set(warmPos[0], warmPos[1], warmPos[2]);
   group.add(warmFill);
 
   for (const l of meta.harborLampLights || []) {
-    const pt = new THREE.PointLight(l.color, l.intensity, l.distance, l.decay);
+    const pt = new THREE.PointLight(l.color, (l.intensity ?? 1.55) * 5.2, (l.distance ?? 30) * 1.2, Math.max(1.0, (l.decay ?? 1.75) * 0.85));
     pt.position.set(l.x, l.y, l.z);
     group.add(pt);
   }
@@ -1965,7 +2001,7 @@ function hydrateHarborHooks({ THREE, renderer, group, meta, texturesMap, staticM
     ensureEnvMap: envHandle.ensureEnvMap,
     fogColor: fogHex,
     fogDensity,
-    lights: { hemi, moon, warmFill },
+    lights: { hemi, moon, warmFill, baseHemiIntensity, baseMoonIntensity },
     applyQualityPreset,
     setWarmupPassActive,
     updateAtmosphere: () => false,

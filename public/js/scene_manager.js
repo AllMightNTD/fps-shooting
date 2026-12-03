@@ -66,6 +66,7 @@ export function createSceneManager({
     military: {
       label: "Khu Quân Sự Cũ",
       exposure: 0.86,
+      envIntensity: 1.0,
       srgb: true,
       vignette: true,
       minFar: 0,
@@ -76,7 +77,8 @@ export function createSceneManager({
     },
     biolab: {
       label: "Phòng Thí Nghiệm",
-      exposure: 1.02,
+      exposure: 1.48,
+      envIntensity: 1.55,
       srgb: true,
       vignette: false,
       minFar: 200,
@@ -88,6 +90,7 @@ export function createSceneManager({
     desert: {
       label: "Khu Sa Mạc",
       exposure: 0.98,
+      envIntensity: 1.0,
       srgb: true,
       vignette: true,
       minFar: 360,
@@ -98,8 +101,9 @@ export function createSceneManager({
     },
     harbor: {
       label: "Bến Cảng Mưa",
-      exposure: 1.08,
-      srgb: false,
+      exposure: 1.32,
+      envIntensity: 1.35,
+      srgb: true,
       vignette: false,
       minFar: 200,
       warmupCamPos: [0, EYE_STAND, 0],
@@ -265,8 +269,11 @@ export function createSceneManager({
   }
 
   function clearRoomShowcaseAvatar() {
-    if (roomShowcaseState.avatar && roomShowcaseState.group) {
-      roomShowcaseState.group.remove(roomShowcaseState.avatar.container);
+    if (roomShowcaseState.avatar) {
+      remoteMgr.disposeAvatarResources?.(roomShowcaseState.avatar);
+      if (roomShowcaseState.group) {
+        roomShowcaseState.group.remove(roomShowcaseState.avatar.container);
+      }
     }
     roomShowcaseState.avatar = null;
   }
@@ -700,10 +707,17 @@ export function createSceneManager({
   function applyMapVisualEnv(target, mapData) {
     mapData.ensureEnvMap?.();
     const cfg = MAP_VIEW_CONFIG[target] || MAP_VIEW_CONFIG.military;
-    R.outputEncoding = cfg.srgb ? (THREE.sRGBEncoding || THREE.LinearEncoding) : THREE.LinearEncoding;
+    if ("outputColorSpace" in R && THREE.SRGBColorSpace !== undefined) {
+      R.outputColorSpace = cfg.srgb
+        ? THREE.SRGBColorSpace
+        : (THREE.LinearSRGBColorSpace || THREE.NoColorSpace);
+    } else {
+      R.outputEncoding = cfg.srgb ? (THREE.sRGBEncoding || THREE.LinearEncoding) : THREE.LinearEncoding;
+    }
     R.toneMappingExposure = cfg.exposure;
     S.background = new THREE.Color(mapData.fogColor);
     S.fog = new THREE.FogExp2(mapData.fogColor, mapData.fogDensity);
+    if ("environmentIntensity" in S) S.environmentIntensity = cfg.envIntensity ?? 1.0;
     applySceneEnvMap(mapData.envMap, target);
   }
 
@@ -834,6 +848,38 @@ export function createSceneManager({
     };
   }
 
+  function buildOffscreenCompileTarget(target, mapData) {
+    if (typeof THREE.Scene !== "function" || !mapData?.group) return S;
+    const cfg = MAP_VIEW_CONFIG[target] || MAP_VIEW_CONFIG.military;
+    const targetScene = new THREE.Scene();
+    targetScene.fog = new THREE.FogExp2(mapData.fogColor, mapData.fogDensity);
+    targetScene.environment = mapData.envMap || null;
+    if ("environmentIntensity" in targetScene) targetScene.environmentIntensity = cfg.envIntensity ?? 1.0;
+    mapData.group.traverse((o) => {
+      if (!o?.isLight) return;
+      let proxy = null;
+      if (o.isDirectionalLight && THREE.DirectionalLight) {
+        proxy = new THREE.DirectionalLight(o.color, o.intensity);
+        proxy.castShadow = Boolean(o.castShadow);
+        if (proxy.castShadow && proxy.shadow?.mapSize && o.shadow?.mapSize) {
+          proxy.shadow.mapSize.copy(o.shadow.mapSize);
+        }
+      } else if (o.isHemisphereLight && THREE.HemisphereLight) {
+        proxy = new THREE.HemisphereLight(o.color, o.groundColor, o.intensity);
+      } else if (o.isPointLight && THREE.PointLight) {
+        proxy = new THREE.PointLight(o.color, o.intensity, o.distance, o.decay);
+      } else if (o.isAmbientLight && THREE.AmbientLight) {
+        proxy = new THREE.AmbientLight(o.color, o.intensity);
+      }
+      if (proxy) {
+        proxy.position?.copy?.(o.position);
+        proxy.layers?.enableAll?.();
+        targetScene.add(proxy);
+      }
+    });
+    return targetScene;
+  }
+
   async function warmupGpuForMap(mapId, { includeShared = false, onProgress = null, isStale = null, background = false } = {}) {
     const target = normalizeMapId(mapId);
     const mapData = getCachedMapData(target);
@@ -846,6 +892,7 @@ export function createSceneManager({
     };
 
     const tStart = performance.now();
+    const bgYield = yieldAfterPaint || yieldToUI;
     const prevSuspend = suspendRenderLoop;
     const restoreSuspendIfIdle = (engineModeNow) => {
       if (background) return;
@@ -875,17 +922,63 @@ export function createSceneManager({
     const texResult = await warmupTexturesChunked({
       renderer: R,
       textures,
-      batchSize: 2,
-      yieldFn: yieldToUI,
+      batchSize: background ? 4 : 10,
+      yieldFn: background ? bgYield : yieldToUI,
       uploadedSet: uploadedTextures,
       onProgress: (f, info) => {
         emit(0.05 + f * 0.40, `Tải VRAM (${info.uploaded}/${info.total} texture)...`);
       },
     });
-    await yieldToUI();
+    await (background ? bgYield() : yieldToUI());
     if (isAborted()) {
       restoreSuspendIfIdle(getGameState?.()?.engineMode ?? "idle");
       return null;
+    }
+
+    // Off-screen non-blocking background compileAsync (Three.js r161+): compiles exact map shader variants
+    // without disturbing active Lobby camera, visible scene, or render loop.
+    if (background && typeof R.compileAsync === "function") {
+      emit(0.60, "Biên dịch nền Shader bản đồ...");
+      const compileTarget = buildOffscreenCompileTarget(target, mapData);
+      const worldCompileMode = await compileScenePass({
+        renderer: R,
+        scene: mapData.group,
+        targetScene: compileTarget,
+        camera: cam,
+      });
+      let vmCompileMode = "noop";
+      if ((includeShared || !sharedGpuWarmed) && !isAborted()) {
+        if (typeof THREE.PointLight === "function" && compileTarget && typeof compileTarget.add === "function") {
+          for (const vl of [vmKey, vmFill, vmRim, flashL]) {
+            if (!vl) continue;
+            const p = new THREE.PointLight(vl.color, vl.intensity, vl.distance, vl.decay);
+            p.layers?.set?.(VIEW_LAYER);
+            compileTarget.add(p);
+          }
+        }
+        vmCam.layers.set(VIEW_LAYER);
+        vmCompileMode = await compileScenePass({
+          renderer: R,
+          scene: gun,
+          targetScene: compileTarget,
+          camera: vmCam,
+        });
+        sharedGpuWarmed = true;
+      }
+      await bgYield();
+      if (isAborted()) return null;
+      warmedMaps.add(target);
+      lastWarmupStats = {
+        mapId: target,
+        texturesUploaded: texResult.uploaded,
+        texturesSkipped: texResult.skipped,
+        texturesFailed: texResult.failed,
+        worldCompileMode,
+        vmCompileMode,
+        elapsedMs: Math.round(performance.now() - tStart),
+      };
+      emit(1.0, "Hoàn tất làm nóng nền GPU");
+      return lastWarmupStats;
     }
 
     const prevMapId = currentActiveMapId;
@@ -893,6 +986,7 @@ export function createSceneManager({
       ALL_MAP_IDS.map((id) => [id, Boolean(mapDataCache[id]?.group?.visible)]),
     );
     const prevEncoding = R.outputEncoding;
+    const prevColorSpace = R.outputColorSpace;
     const prevExposure = R.toneMappingExposure;
     const prevBg = S.background;
     const prevFog = S.fog;
@@ -1040,7 +1134,11 @@ export function createSceneManager({
             const d = mapDataCache[id];
             if (d?.group) d.group.visible = prevMapVis[id];
           }
-          R.outputEncoding = prevEncoding;
+          if ("outputColorSpace" in R && prevColorSpace !== undefined) {
+            R.outputColorSpace = prevColorSpace;
+          } else {
+            R.outputEncoding = prevEncoding;
+          }
           R.toneMappingExposure = prevExposure;
           S.background = prevBg;
           S.fog = prevFog;
@@ -1111,16 +1209,17 @@ export function createSceneManager({
   function startBackgroundMapPreload(opts = {}) {
     if (backgroundPreloadPromise) return backgroundPreloadPromise;
     const hasDom = typeof globalThis.document !== "undefined";
-    const settleFrames = Number.isFinite(opts.settleFrames) ? opts.settleFrames : (hasDom ? 4 : 0);
-    const initialSettleMs = Number.isFinite(opts.initialSettleMs) ? opts.initialSettleMs : (hasDom ? 800 : 0);
-    const interMapGapMs = Number.isFinite(opts.interMapGapMs) ? opts.interMapGapMs : (hasDom ? 350 : 0);
+    const settleFrames = Number.isFinite(opts.settleFrames) ? opts.settleFrames : (hasDom ? 2 : 0);
+    const initialSettleMs = Number.isFinite(opts.initialSettleMs) ? opts.initialSettleMs : (hasDom ? 250 : 0);
+    const interMapGapMs = Number.isFinite(opts.interMapGapMs) ? opts.interMapGapMs : (hasDom ? 80 : 0);
     const bgYield = typeof opts.yieldFn === "function" ? opts.yieldFn : (yieldAfterPaint || yieldToUI);
     const waitFrames = typeof opts.waitFramesFn === "function" ? opts.waitFramesFn : waitForLobbyFrames;
 
-    // Skip synchronous R.compile()/R.render() in background on all tiers (Three.js r128 compile() is synchronous)
-    // to keep the Main Lobby & 3D map backdrop free of multi-second stalls.
+    // On Three.js r161+ with compileAsync(), warm textures & compile shaders
+    // offscreen in the background so switching maps becomes 0ms instant without lobby stalls.
+    const canAsyncWarmup = typeof R.compileAsync === "function";
     bgPreloadState.status = "running";
-    bgPreloadState.skippedGpuWarmup = true;
+    bgPreloadState.skippedGpuWarmup = !canAsyncWarmup;
     bgPreloadState.currentMapId = null;
 
     const waitWhileBusyOrNonIdle = async () => {
@@ -1142,6 +1241,8 @@ export function createSceneManager({
       }
     };
 
+    const isAlreadyPreloaded = (id) => (canAsyncWarmup ? mapGuard.isCached(id) : isMapCached(id));
+
     backgroundPreloadPromise = (async () => {
       if (settleFrames > 0 && typeof waitFrames === "function") {
         await waitFrames(settleFrames);
@@ -1151,12 +1252,12 @@ export function createSceneManager({
       }
       for (const id of ALL_MAP_IDS) {
         if (id === currentActiveMapId) continue;
-        if (isMapCached(id)) {
+        if (isAlreadyPreloaded(id)) {
           if (!bgPreloadState.completed.includes(id)) bgPreloadState.completed.push(id);
           continue;
         }
         await waitWhileBusyOrNonIdle();
-        if (isMapCached(id)) {
+        if (isAlreadyPreloaded(id)) {
           if (!bgPreloadState.completed.includes(id)) bgPreloadState.completed.push(id);
           continue;
         }
@@ -1164,9 +1265,9 @@ export function createSceneManager({
         try {
           const bgRes = await mapGuard.ensureMapReady(id, {
             background: true,
-            warmupGpu: false,
+            warmupGpu: canAsyncWarmup,
           });
-          if (bgRes?.ok && isMapCached(id)) {
+          if (bgRes?.ok && isAlreadyPreloaded(id)) {
             if (!bgPreloadState.completed.includes(id)) bgPreloadState.completed.push(id);
             onBackgroundMapCached?.(id);
           }
@@ -1279,8 +1380,8 @@ export function createSceneManager({
     lt = Math.max(0, lt - dt);
     const b = lt > 0.28 || (lt < 0.2 && lt > 0.1) ? 1 : lt > 0 ? 0.3 : 0;
     const harborLights = activeData?.lights;
-    if (harborLights?.hemi) harborLights.hemi.intensity = 0.28 + b * 2.0;
-    if (harborLights?.moon) harborLights.moon.intensity = 0.38 + b * 1.7;
+    if (harborLights?.hemi) harborLights.hemi.intensity = (harborLights.baseHemiIntensity ?? 0.28) + b * 2.5;
+    if (harborLights?.moon) harborLights.moon.intensity = (harborLights.baseMoonIntensity ?? 0.38) + b * 2.1;
     if (S.fog?.color) {
       S.fog.color.setRGB(0.020 + b * 0.24, 0.039 + b * 0.27, 0.067 + b * 0.33);
       S.background?.copy?.(S.fog.color);

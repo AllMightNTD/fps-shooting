@@ -1,0 +1,1616 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="fps-ws-url" content="" />
+    <title>BEFORE THE BREACH</title>
+    <link rel="icon" href="data:," />
+    <link
+      rel="preload"
+      as="image"
+      href="/assets/loading_bg.webp"
+      fetchpriority="high"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Chakra+Petch:wght@600;700&family=Oswald:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <link rel="stylesheet" href="/dist/app.S5CLQ5ZZ.css" />
+  </head>
+  <body>
+    <!-- Màn hình Loading khởi động & chuyển bản đồ (hiển thị ngay từ 0ms với ảnh đội đặc nhiệm 3D + thanh tiến độ dưới đáy) -->
+    <div id="loadingOverlay" role="status" aria-live="polite">
+      <img
+        class="loadingBgImg"
+        src="/assets/loading_bg.webp"
+        alt=""
+        decoding="sync"
+        fetchpriority="high"
+      />
+      <div class="loadingScrim"></div>
+      <div class="loadingTopBrand">
+        <span class="loadingBrandAccent"></span>
+        <span class="loadingTag">BEFORE THE BREACH • Multiplayer</span>
+      </div>
+      <div></div>
+      <div class="loadingBottomDock">
+        <div class="loadingMetaRow">
+          <div class="loadingTitleGroup">
+            <h2 id="loadingTitle">Đang khởi tạo chiến trường 3D</h2>
+            <span id="loadingStatus">Đang tải gói mô hình 3D...</span>
+          </div>
+          <b id="loadingPercent">0%</b>
+        </div>
+        <div class="loadingTrack">
+          <div id="loadingBarFill"></div>
+        </div>
+        <div class="loadingFootRow">
+          <span id="loadingDetail"
+            >Đang giải mã tài nguyên — vui lòng chờ trong giây lát...</span
+          >
+          <span class="loadingTip"
+            >Mẹo: Phím 1 / 2 / 3 đổi súng • Chuột phải ngắm ADS • C / Ctrl ngồi
+            • Z nằm</span
+          >
+        </div>
+      </div>
+    </div>
+
+    <!-- Bảng đo hiệu năng tùy chọn (bật/tắt bằng phím F3 hoặc trong Cài đặt) -->
+    <div id="perfHud" aria-live="off"></div>
+
+    <!-- HUD trong trận -->
+    <div id="hud">
+      <div id="vignette"></div>
+      <div id="top">Đợt <b id="wv">0</b> &nbsp; Điểm <b id="sc">0</b></div>
+      <canvas id="radarCanvas" width="124" height="124"></canvas>
+      <div id="pvpTop">
+        <span id="pvpLeftWrap" style="color: var(--ally-color)"
+          ><span id="pvpLeftLabel">▲ ĐỘI BẠN</span>
+          <b class="scA" id="scA">0</b></span
+        >
+        <span id="pvpMeta">10:00 | 30 Mạng</span>
+        <span id="pvpRightWrap" style="color: var(--enemy-color)"
+          ><b class="scB" id="scB">0</b>
+          <span id="pvpRightLabel">ĐỘI ĐỊCH ●</span></span
+        >
+      </div>
+      <div id="killfeed"></div>
+      <div id="hudChatLog"></div>
+      <div id="killAlert"></div>
+      <div id="respawnBanner">
+        <div id="respawnKillerMeta">BỊ HẠ GỤC</div>
+        <div id="respawnKillerHp"></div>
+        <div id="respawnTimerText">HỒI SINH SAU 3.5s</div>
+        <div class="respawnTrack"><div id="respawnProgressFill"></div></div>
+      </div>
+      <div id="shieldVignette"></div>
+      <div id="lowHpOverlay"></div>
+      <div id="dmg"></div>
+      <div id="sniperScope">
+        <div id="scopeReticleWrap">
+          <svg
+            id="scopeReticleSvg"
+            viewBox="-200 -200 400 400"
+            aria-hidden="true"
+          >
+            <line
+              x1="-200"
+              y1="0"
+              x2="-12"
+              y2="0"
+              stroke="rgba(18,24,30,0.92)"
+              stroke-width="1.6"
+            />
+            <line
+              x1="12"
+              y1="0"
+              x2="200"
+              y2="0"
+              stroke="rgba(18,24,30,0.92)"
+              stroke-width="1.6"
+            />
+            <line
+              x1="0"
+              y1="-200"
+              x2="0"
+              y2="-12"
+              stroke="rgba(18,24,30,0.92)"
+              stroke-width="1.6"
+            />
+            <line
+              x1="0"
+              y1="12"
+              x2="0"
+              y2="200"
+              stroke="rgba(18,24,30,0.92)"
+              stroke-width="1.6"
+            />
+            <line
+              x1="-200"
+              y1="0"
+              x2="-92"
+              y2="0"
+              stroke="rgba(12,16,20,0.96)"
+              stroke-width="3.4"
+            />
+            <line
+              x1="92"
+              y1="0"
+              x2="200"
+              y2="0"
+              stroke="rgba(12,16,20,0.96)"
+              stroke-width="3.4"
+            />
+            <line
+              x1="0"
+              y1="92"
+              x2="0"
+              y2="200"
+              stroke="rgba(12,16,20,0.96)"
+              stroke-width="3.4"
+            />
+            <circle cx="-48" cy="0" r="2" fill="rgba(22,28,34,0.92)" />
+            <circle cx="-24" cy="0" r="1.6" fill="rgba(22,28,34,0.92)" />
+            <circle cx="24" cy="0" r="1.6" fill="rgba(22,28,34,0.92)" />
+            <circle cx="48" cy="0" r="2" fill="rgba(22,28,34,0.92)" />
+            <circle cx="0" cy="-48" r="2" fill="rgba(22,28,34,0.92)" />
+            <circle cx="0" cy="-24" r="1.6" fill="rgba(22,28,34,0.92)" />
+            <circle cx="0" cy="24" r="1.6" fill="rgba(22,28,34,0.92)" />
+            <circle cx="0" cy="48" r="2" fill="rgba(22,28,34,0.92)" />
+            <circle cx="0" cy="0" r="2.2" fill="#ef4444" />
+          </svg>
+        </div>
+        <div id="scopeHudMeta">
+          <span id="scopeZoomBadge">2.5x</span>
+          <span id="scopeZeroBadge">ZERO 100m [ / ]</span>
+          <div id="scopeBreathWrap">
+            <span>THỞ [SHIFT]</span>
+            <div class="scopeBreathTrack"><div id="scopeBreathFill"></div></div>
+          </div>
+        </div>
+      </div>
+      <div id="cross" aria-hidden="true">
+        <span class="chArm chTop"></span>
+        <span class="chArm chBot"></span>
+        <span class="chArm chLeft"></span>
+        <span class="chArm chRight"></span>
+        <span class="chDot"></span>
+      </div>
+      <svg id="reloadRingWrap" viewBox="0 0 46 46">
+        <circle
+          cx="23"
+          cy="23"
+          r="17"
+          fill="none"
+          stroke="rgba(255,255,255,0.22)"
+          stroke-width="3"
+        ></circle>
+        <circle
+          id="reloadArc"
+          cx="23"
+          cy="23"
+          r="17"
+          fill="none"
+          stroke="#f0b429"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-dasharray="106.81"
+          stroke-dashoffset="106.81"
+          transform="rotate(-90 23 23)"
+        ></circle>
+      </svg>
+      <div id="reloadHint">Nạp đạn (R)</div>
+      <div id="hm"></div>
+      <div id="bot">
+        <div id="hpWrap">
+          <div id="spawnProtectBar">
+            <span id="spawnProtectText">🛡 BẢO VỆ HỒI SINH</span>
+            <div class="spawnProtectTrack"><div id="spawnProtectFill"></div></div>
+          </div>
+          <div id="postureBadge">Đứng</div>
+          <div id="hpRow">
+            <div id="hp"><div id="hpb"></div></div>
+            <span id="hpLabel">MÁU 100 / 100</span>
+          </div>
+        </div>
+        <div id="ammoWrap">
+          <div id="weaponBar">
+            <span id="slotPill1" class="wSlot active">[1] M416</span>
+            <span id="slotPill2" class="wSlot">[2] Glock-17</span>
+            <span id="slotPill3" class="wSlot">[3] AWM</span>
+          </div>
+          <div id="am">30 / ∞</div>
+        </div>
+      </div>
+    </div>
+    <input
+      id="hudChatInput"
+      maxlength="120"
+      placeholder="Nhắn nhanh trong trận (Enter gửi, Esc đóng)..."
+    />
+
+    <div id="scoreboard">
+      <h2 id="sbTitle">Bảng điểm</h2>
+      <table style="width: 100%; border-collapse: collapse">
+        <thead>
+          <tr>
+            <th>Chiến binh</th>
+            <th>Phe</th>
+            <th>Hạ</th>
+            <th>Tử</th>
+            <th>HS</th>
+            <th>Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="sbBody"></tbody>
+      </table>
+    </div>
+
+    <!-- Màn 1: SẢNH CHÍNH 3D (Top-Left Tên, Top-Right Cài đặt, Center 3 Chế độ & Màn Chọn Map 3D) -->
+    <div
+      id="screenLobby"
+      class="screenLayer"
+      style="display: grid"
+      data-lobby-view="home"
+    >
+      <header class="lobbyTopHud">
+        <div class="lobbyOperatorWrap">
+          <div class="lobbyOperatorCard">
+            <span class="lobbyOpTag">CHIẾN BINH</span>
+            <input
+              id="nickInput"
+              class="lobbyNickInput"
+              maxlength="16"
+              placeholder="Tên chiến binh"
+            />
+            <div id="lobbyCharPicker" class="lobbyCharSwitch" role="group" aria-label="Chọn nhân vật">
+              <button type="button" class="lobbyCharBtn active" data-char-select="swat">VANGUARD</button>
+              <button type="button" class="lobbyCharBtn" data-char-select="female">VALKYRIE</button>
+              <span id="lobbySelectedCharTag" style="display: none">VANGUARD</span>
+            </div>
+            <span id="netStatusBadge" class="statusPill warn"
+              >Đang kết nối máy chủ...</span
+            >
+          </div>
+          <div id="lanShare" class="lobbyLanShareCompact">
+            <span id="lanShareText"></span>
+            <button id="btnCopyUrl" type="button" class="sec btnSm">
+              Copy link
+            </button>
+          </div>
+        </div>
+        <div class="lobbyTopActions">
+          <button
+            id="btnLobbyMusicToggle"
+            type="button"
+            class="btnLobbyHud"
+            title="Bật/tắt nhạc nền sảnh chính"
+          >
+            ♪ Nhạc: Bật
+          </button>
+          <button id="btnOpenSettingsLobby" type="button" class="btnLobbyHud">
+            ⚙ Cài đặt
+          </button>
+        </div>
+      </header>
+
+      <main class="lobbyStage">
+        <!-- View 1: Trung tâm Sảnh chính — 3 Chế độ chơi -->
+        <section
+          id="lobbyHomeView"
+          class="lobbyView active"
+          aria-label="Chọn chế độ chơi"
+        >
+          <div class="lobbyHeroHeader">
+            <div class="lobbyEyebrow">TRUY KÍCH ONLINE &amp; LAN • ĐẤU TRƯỜNG 3D</div>
+            <h1 class="lobbyHeroTitle">CHỌN CHẾ ĐỘ CHIẾN ĐẤU</h1>
+          </div>
+          <div class="modeCardGrid">
+            <button id="btnModeFFA" type="button" class="modeCard">
+              <span class="modeCardFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <div>
+                  <div class="modeCardTag">
+                    <span class="modeCardDot"></span
+                    ><span>FFA • SINH TỬ CÁ NHÂN</span>
+                  </div>
+                  <h2 class="modeCardTitle">ĐẤU ĐƠN</h2>
+                  <p class="modeCardDesc">
+                    Không đồng minh — Mỗi phát súng đều là cuộc đua điểm số cá
+                    nhân kịch tính.
+                  </p>
+                </div>
+                <div class="modeCardFooter">
+                  <span>PHÒNG ĐẤU ĐƠN</span><span class="modeCardArrow">→</span>
+                </div>
+              </span>
+            </button>
+
+            <button id="btnModeTDM" type="button" class="modeCard mode-tdm">
+              <span class="modeCardFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <div>
+                  <div class="modeCardTag">
+                    <span class="modeCardDot"></span
+                    ><span>5v5 • ĐẶC NHIỆM VS NỔI LOẠN</span>
+                  </div>
+                  <h2 class="modeCardTitle">ĐẤU ĐỘI</h2>
+                  <p class="modeCardDesc">
+                    Tác chiến theo đội 5v5 cân bằng — Chiếm lĩnh tháp canh, nhà
+                    kho & bãi container.
+                  </p>
+                </div>
+                <div class="modeCardFooter">
+                  <span>PHÒNG ĐẤU ĐỘI</span><span class="modeCardArrow">→</span>
+                </div>
+              </span>
+            </button>
+
+            <button
+              id="btnModePractice"
+              type="button"
+              class="modeCard mode-practice"
+            >
+              <span class="modeCardFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <div>
+                  <div class="modeCardTag">
+                    <span class="modeCardDot"></span
+                    ><span>OFFLINE • ĐẤU MÁY &amp; SINH TỒN</span>
+                  </div>
+                  <h2 class="modeCardTitle">LUYỆN TẬP</h2>
+                  <p class="modeCardDesc">
+                    Đấu với Máy (Đấu Đơn / Đấu Đội AI SWAT) hoặc thử thách Sinh
+                    tồn qua các đợt Drone 3D.
+                  </p>
+                </div>
+                <div class="modeCardFooter">
+                  <span>CHỌN CHẾ ĐỘ</span><span class="modeCardArrow">→</span>
+                </div>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- View 2: Trung tâm Luyện tập — Chọn Đấu với Máy hoặc Sinh tồn -->
+        <section
+          id="lobbyPracticeView"
+          class="lobbyView"
+          aria-label="Chọn hình thức luyện tập"
+        >
+          <div class="practiceHeader">
+            <button id="btnPracticeBack" type="button" class="btnLobbyHud">
+              ← Quay lại Sảnh
+            </button>
+            <div class="practiceTitleGroup">
+              <div class="lobbyEyebrow" style="margin-bottom: 2px">
+                CHẾ ĐỘ LUYỆN TẬP OFFLINE
+              </div>
+              <h2 class="practiceTitle">CHỌN HÌNH THỨC LUYỆN TẬP</h2>
+            </div>
+            <div style="width: 140px"></div>
+          </div>
+
+          <div class="practiceModeGrid">
+            <button id="btnPracticeBots" type="button" class="modeCard mode-tdm">
+              <span class="modeCardFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <div>
+                  <div class="modeCardTag">
+                    <span class="modeCardDot"></span
+                    ><span>BOT SWAT AI • ĐẤU ĐƠN / ĐẤU ĐỘI</span>
+                  </div>
+                  <h2 class="modeCardTitle">ĐẤU VỚI MÁY</h2>
+                  <p class="modeCardDesc">
+                    Đối đầu hoặc phối hợp cùng Bot SWAT 6 tư thế (đứng, ngồi,
+                    nhảy, chạy, nằm, bò) với M416, Glock-17 &amp; AWM.
+                  </p>
+                </div>
+                <div class="modeCardFooter">
+                  <span>ĐẤU ĐƠN &amp; ĐẤU ĐỘI</span><span class="modeCardArrow">→</span>
+                </div>
+              </span>
+            </button>
+
+            <button
+              id="btnPracticeSurvival"
+              type="button"
+              class="modeCard mode-practice"
+            >
+              <span class="modeCardFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <div>
+                  <div class="modeCardTag">
+                    <span class="modeCardDot"></span
+                    ><span>OFFLINE • SÓNG DRONE VÔ TẬN</span>
+                  </div>
+                  <h2 class="modeCardTitle">SINH TỒN</h2>
+                  <p class="modeCardDesc">
+                    Rèn phản xạ aim &amp; kiểm soát đạn trước các đợt Drone tấn
+                    công liên hoàn trên bản đồ 3D.
+                  </p>
+                </div>
+                <div class="modeCardFooter">
+                  <span>CHỌN BẢN ĐỒ SINH TỒN</span><span class="modeCardArrow">→</span>
+                </div>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- View 2A: Màn Thiết lập Đấu với Máy (Đấu Đơn FFA / Đấu Đội TDM + Chọn Map 3D + Cài đặt nhanh) -->
+        <section
+          id="lobbyBotView"
+          class="lobbyView"
+          aria-label="Thiết lập Đấu với Máy"
+        >
+          <div class="practiceHeader">
+            <button id="btnBotBack" type="button" class="btnLobbyHud">
+              ← Quay lại Luyện tập
+            </button>
+            <div class="practiceTitleGroup">
+              <div class="lobbyEyebrow" style="margin-bottom: 2px">
+                OFFLINE AI • SWAT TACTICAL BOTS
+              </div>
+              <h2 class="practiceTitle">ĐẤU VỚI MÁY</h2>
+            </div>
+            <div style="width: 150px"></div>
+          </div>
+
+          <div class="botModeGrid">
+            <button
+              id="btnBotModeFFA"
+              type="button"
+              class="botModeBtn"
+              data-bot-mode="FFA"
+              aria-pressed="false"
+            >
+              <span class="tacCorner tl"></span><span class="tacCorner br"></span>
+              <span class="modeCardTag"
+                ><span class="modeCardDot"></span><span>FFA • SINH TỬ TỰ DO</span></span
+              >
+              <span class="botModeBtnTitle">ĐẤU ĐƠN (FFA)</span>
+              <span class="botModeBtnDesc"
+                >Mọi Bot đều là đối thủ • Hồi sinh nhanh 2.0s toàn map • Bảo vệ nhấp nháy 2.0s.</span
+              >
+            </button>
+
+            <button
+              id="btnBotModeTDM"
+              type="button"
+              class="botModeBtn selected"
+              data-bot-mode="TDM"
+              aria-pressed="true"
+            >
+              <span class="tacCorner tl"></span><span class="tacCorner br"></span>
+              <span class="modeCardTag"
+                ><span class="modeCardDot"></span><span>TDM • TÁC CHIẾN 2 PHE</span></span
+              >
+              <span class="botModeBtnTitle">ĐẤU ĐỘI (TDM)</span>
+              <span class="botModeBtnDesc"
+                >Phối hợp cùng Bot đồng đội • Hồi sinh căn cứ 3.5s + Đảo đầu động • Bảo vệ 3.0s.</span
+              >
+            </button>
+          </div>
+
+          <div id="botMapGrid" class="mapSelectGrid">
+            <button
+              type="button"
+              class="mapThumbCard selected"
+              data-bot-map="military"
+              aria-pressed="true"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span><span class="tacCorner br"></span>
+                <img src="/assets/map_military_thumb.webp" alt="Khu Quân Sự Cũ" />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">BAN NGÀY • NÚI ALPINE</span>
+                    <span id="botMilReadyChip" class="mapStatusPill">ĐANG CHỌN • SẴN SÀNG</span>
+                  </div>
+                  <h3 class="mapThumbTitle">KHU QUÂN SỰ CŨ</h3>
+                  <p class="mapThumbDesc">Căn cứ đối xứng 5v5 • Tháp canh 4m, nhà kho &amp; container.</p>
+                </div>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="mapThumbCard"
+              data-bot-map="harbor"
+              aria-pressed="false"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span><span class="tacCorner br"></span>
+                <img src="/assets/map_harbor_thumb.webp" alt="Bến Cảng Mưa" />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">ĐÊM MƯA • ĐÈN SODIUM</span>
+                    <span id="botHarborReadyChip" class="mapStatusPill">CHỌN ĐỂ NẠP</span>
+                  </div>
+                  <h3 class="mapThumbTitle">BEFORE THE BREACH</h3>
+                  <p class="mapThumbDesc">Bãi container ẩm ướt giữa màn mưa • Góc khuất &amp; phản xạ gần.</p>
+                </div>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="mapThumbCard"
+              data-bot-map="biolab"
+              aria-pressed="false"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span><span class="tacCorner br"></span>
+                <img src="/assets/map_biolab_thumb.webp" alt="Phòng Thí Nghiệm" />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">HẦM NGẦM • ĐA NGUỒN</span>
+                    <span id="botBiolabReadyChip" class="mapStatusPill">CHỌN ĐỂ NẠP</span>
+                  </div>
+                  <h3 class="mapThumbTitle">PHÒNG THÍ NGHIỆM</h3>
+                  <p class="mapThumbDesc">Bio Lab 01 đối xứng Bắc–Nam • Lò phản ứng, cầu Catwalk &amp; Server Room.</p>
+                </div>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="mapThumbCard"
+              data-bot-map="desert"
+              aria-pressed="false"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span><span class="tacCorner br"></span>
+                <img src="/assets/map_desert_thumb.webp" alt="Khu Sa Mạc" />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">CANYON • 3 TẦNG</span>
+                    <span id="botDesertReadyChip" class="mapStatusPill">CHỌN ĐỂ NẠP</span>
+                  </div>
+                  <h3 class="mapThumbTitle">KHU SA MẠC</h3>
+                  <p class="mapThumbDesc">Hẻm đá đỏ • Hố trũng trung tâm, cầu treo, làng Adobe, Boong-ke &amp; hầm đá.</p>
+                </div>
+              </span>
+            </button>
+          </div>
+
+          <div class="botQuickBar">
+            <div class="botCtrlGroup">
+              <span>Độ khó:</span>
+              <div class="botSegGroup" role="group" aria-label="Độ khó Bot">
+                <button type="button" class="botSegBtn" data-bot-diff="easy">Dễ</button>
+                <button type="button" class="botSegBtn active" data-bot-diff="medium">Trung bình</button>
+                <button type="button" class="botSegBtn" data-bot-diff="hard">Khó</button>
+              </div>
+            </div>
+            <div class="botCtrlGroup">
+              <label for="botCountSelect">Số Bot:</label>
+              <select id="botCountSelect">
+                <option value="5">5 Bot (3v3)</option>
+                <option value="9">9 Bot (5v5)</option>
+                <option value="11">11 Bot (6v6)</option>
+                <option value="13">13 Bot (7v7)</option>
+                <option value="15" selected>15 Bot (8v8)</option>
+                <option value="17">17 Bot (9v9)</option>
+              </select>
+              <span id="botTeamSummary" class="botTeamPill">8v8 • Bạn + 7 Đồng đội vs 8 Bot địch</span>
+            </div>
+            <div class="botCtrlGroup">
+              <label for="botKillsSelect">Mục tiêu:</label>
+              <select id="botKillsSelect">
+                <option value="15">15 Mạng</option>
+                <option value="20">20 Mạng</option>
+                <option value="30" selected>30 Mạng</option>
+                <option value="50">50 Mạng</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="practiceActionBar">
+            <button id="btnBotStart" type="button" class="btnPrimaryLaunch">
+              VÀO TRẬN ĐẤU MÁY
+            </button>
+          </div>
+        </section>
+
+        <!-- View 2B: Màn 3D Chọn Map Thu Nhỏ khi click Sinh tồn -->
+        <section
+          id="lobbySurvivalView"
+          class="lobbyView"
+          aria-label="Chọn bản đồ sinh tồn"
+        >
+          <div class="practiceHeader">
+            <button id="btnSurvivalBack" type="button" class="btnLobbyHud">
+              ← Quay lại Luyện tập
+            </button>
+            <div class="practiceTitleGroup">
+              <div class="lobbyEyebrow" style="margin-bottom: 2px">
+                CHẾ ĐỘ SINH TỒN DRONE
+              </div>
+              <h2 class="practiceTitle">CHỌN BẢN ĐỒ TÁC CHIẾN</h2>
+            </div>
+            <div style="width: 150px"></div>
+          </div>
+
+          <div id="practiceMapGrid" class="mapSelectGrid">
+            <button
+              type="button"
+              class="mapThumbCard selected"
+              data-map="military"
+              aria-pressed="true"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <img
+                  src="/assets/map_military_thumb.webp"
+                  alt="Khu Quân Sự Cũ"
+                />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">BAN NGÀY • NÚI ALPINE</span>
+                    <span id="milReadyChip" class="mapStatusPill"
+                      >ĐANG CHỌN • SẴN SÀNG</span
+                    >
+                  </div>
+                  <h3 class="mapThumbTitle">KHU QUÂN SỰ CŨ</h3>
+                  <p class="mapThumbDesc">
+                    Căn cứ huấn luyện đối xứng 5v5 • Tháp canh 4m, hai nhà kho
+                    và bãi container.
+                  </p>
+                </div>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="mapThumbCard"
+              data-map="harbor"
+              aria-pressed="false"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <img
+                  src="/assets/map_harbor_thumb.webp"
+                  alt="BEFORE THE BREACH"
+                />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">ĐÊM MƯA • ĐÈN SODIUM</span>
+                    <span id="harborReadyChip" class="mapStatusPill"
+                      >CHỌN ĐỂ NẠP</span
+                    >
+                  </div>
+                  <h3 class="mapThumbTitle">BEFORE THE BREACH</h3>
+                  <p class="mapThumbDesc">
+                    Bãi container ẩm ướt giữa màn mưa • Vũng nước phản chiếu và
+                    ánh đèn vàng đêm.
+                  </p>
+                </div>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="mapThumbCard"
+              data-map="biolab"
+              aria-pressed="false"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <img
+                  src="/assets/map_biolab_thumb.webp"
+                  alt="Phòng Thí Nghiệm"
+                />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">HẦM NGẦM • ĐA NGUỒN</span>
+                    <span id="biolabReadyChip" class="mapStatusPill"
+                      >CHỌN ĐỂ NẠP</span
+                    >
+                  </div>
+                  <h3 class="mapThumbTitle">PHÒNG THÍ NGHIỆM</h3>
+                  <p class="mapThumbDesc">
+                    Bio Lab 01 đối xứng Bắc–Nam • Lò phản ứng trung tâm, tầng
+                    Catwalk &amp; Server Room.
+                  </p>
+                </div>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="mapThumbCard"
+              data-map="desert"
+              aria-pressed="false"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <img
+                  src="/assets/map_desert_thumb.webp"
+                  alt="Khu Sa Mạc"
+                />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">CANYON • 3 TẦNG</span>
+                    <span id="desertReadyChip" class="mapStatusPill"
+                      >CHỌN ĐỂ NẠP</span
+                    >
+                  </div>
+                  <h3 class="mapThumbTitle">KHU SA MẠC</h3>
+                  <p class="mapThumbDesc">
+                    Hẻm đá đỏ 3 tầng • Hố trũng trung tâm, cầu treo, làng Adobe,
+                    Boong-ke &amp; hầm đá Nam.
+                  </p>
+                </div>
+              </span>
+            </button>
+          </div>
+
+          <select
+            id="soloMapSelect"
+            class="srOnlySelect"
+            aria-hidden="true"
+            tabindex="-1"
+          >
+            <option value="military" selected>Khu Quân Sự Cũ</option>
+            <option value="harbor">Bến Cảng Mưa</option>
+            <option value="biolab">Phòng Thí Nghiệm</option>
+            <option value="desert">Khu Sa Mạc</option>
+          </select>
+
+          <div class="practiceActionBar">
+            <button id="btnSoloMode" type="button" class="btnPrimaryLaunch">
+              BẮT ĐẦU SINH TỒN
+            </button>
+            <span
+              style="
+                font-size: 12px;
+                color: #b8c7d4;
+                text-shadow: 0 1px 6px #000;
+              "
+              >Nhấp đúp vào bản đồ để vào trận ngay</span
+            >
+          </div>
+        </section>
+
+        <!-- View 3: Màn Danh Sách Phòng LAN đã lọc sẵn chế độ ĐẤU ĐƠN / ĐẤU ĐỘI -->
+        <section
+          id="lobbyLanView"
+          class="lobbyView"
+          aria-label="Danh sách phòng LAN"
+        >
+          <div class="lanGlassCard">
+            <div class="topBar">
+              <div class="row">
+                <button id="btnLanBack" type="button" class="sec btnSm">
+                  ← Quay lại Sảnh
+                </button>
+                <h2 id="lanViewTitle" style="margin: 0; font-size: 19px">
+                  Phòng Đấu Đội (TDM)
+                </h2>
+              </div>
+              <div
+                class="lanTabBar"
+                role="tablist"
+                aria-label="Lọc chế độ phòng"
+              >
+                <button
+                  id="btnTabFFA"
+                  type="button"
+                  class="lanModeTab"
+                  data-filter="FFA"
+                >
+                  Đấu Đơn (FFA)
+                </button>
+                <button
+                  id="btnTabTDM"
+                  type="button"
+                  class="lanModeTab active"
+                  data-filter="TDM"
+                >
+                  Đấu Đội (TDM)
+                </button>
+                <button
+                  id="btnTabAll"
+                  type="button"
+                  class="lanModeTab"
+                  data-filter="ALL"
+                >
+                  Tất cả
+                </button>
+              </div>
+            </div>
+
+            <div id="lobbyError" class="errBox"></div>
+
+            <div
+              class="row"
+              style="justify-content: space-between; margin-bottom: 10px"
+            >
+              <div class="row">
+                <button id="btnOpenCreate" type="button">+ Tạo phòng</button>
+                <button id="btnQuickJoin" type="button" class="sec">
+                  Vào trận nhanh
+                </button>
+              </div>
+              <span
+                id="lanModeHint"
+                style="font-size: 12.5px; color: var(--sub)"
+                >Hiển thị phòng theo chế độ đã chọn</span
+              >
+            </div>
+
+            <div id="createRoomPanel" class="subPanel">
+              <div class="createMapGrid" id="createMapPicker">
+                <button
+                  type="button"
+                  class="createMapThumb selected"
+                  data-create-map="military"
+                >
+                  <img
+                    src="/assets/map_military_thumb.webp"
+                    alt="Khu Quân Sự Cũ"
+                  />
+                  <span>✓ Khu Quân Sự Cũ (5v5)</span>
+                </button>
+                <button
+                  type="button"
+                  class="createMapThumb"
+                  data-create-map="harbor"
+                >
+                  <img src="/assets/map_harbor_thumb.webp" alt="Bến Cảng Mưa" />
+                  <span>BEFORE THE BREACH</span>
+                </button>
+                <button
+                  type="button"
+                  class="createMapThumb"
+                  data-create-map="biolab"
+                >
+                  <img
+                    src="/assets/map_biolab_thumb.webp"
+                    alt="Phòng Thí Nghiệm"
+                  />
+                  <span>Phòng Thí Nghiệm</span>
+                </button>
+                <button
+                  type="button"
+                  class="createMapThumb"
+                  data-create-map="desert"
+                >
+                  <img
+                    src="/assets/map_desert_thumb.webp"
+                    alt="Khu Sa Mạc"
+                  />
+                  <span>Khu Sa Mạc</span>
+                </button>
+              </div>
+              <select
+                id="createMap"
+                class="srOnlySelect"
+                aria-hidden="true"
+                tabindex="-1"
+              >
+                <option value="military" selected>Khu Quân Sự Cũ (5v5)</option>
+                <option value="harbor">Bến Cảng Mưa</option>
+                <option value="biolab">Phòng Thí Nghiệm</option>
+                <option value="desert">Khu Sa Mạc</option>
+              </select>
+              <div class="row" style="margin-bottom: 8px">
+                <input
+                  id="createRoomName"
+                  maxlength="24"
+                  placeholder="Tên phòng"
+                  value="Khu Quân Sự TDM"
+                  style="flex: 1.4; min-width: 140px"
+                />
+                <select id="createMode">
+                  <option value="TDM">Đấu Đội (TDM)</option>
+                  <option value="FFA">Đấu Đơn (FFA)</option>
+                </select>
+                <select id="createKills">
+                  <option value="10">10 Mạng</option>
+                  <option value="20">20 Mạng</option>
+                  <option value="30" selected>30 Mạng</option>
+                  <option value="50">50 Mạng</option>
+                </select>
+                <select id="createTime">
+                  <option value="300">5 Phút</option>
+                  <option value="600" selected>10 Phút</option>
+                </select>
+                <select id="createMaxPlayers">
+                  <option value="4">4 Người (2v2)</option>
+                  <option value="6">6 Người (3v3)</option>
+                  <option value="10">10 Người (5v5)</option>
+                  <option value="12">12 Người (6v6)</option>
+                  <option value="16" selected>16 Người (8v8)</option>
+                  <option value="18">18 Người (9v9)</option>
+                </select>
+              </div>
+              <div class="row" style="justify-content: space-between">
+                <div class="row">
+                  <input
+                    id="createPassword"
+                    maxlength="24"
+                    placeholder="Mật khẩu (tùy chọn)"
+                    style="width: 170px"
+                  />
+                  <label
+                    style="
+                      font-size: 12.5px;
+                      display: flex;
+                      align-items: center;
+                      gap: 4px;
+                    "
+                  >
+                    <input id="createAllowSolo" type="checkbox" /> Cho phép test
+                    1 người (Dev)
+                  </label>
+                </div>
+                <button id="btnCreateSubmit" type="button">Xác nhận tạo</button>
+              </div>
+            </div>
+
+            <div
+              id="pwModal"
+              class="subPanel"
+              style="gap: 8px; align-items: center"
+            >
+              <span style="font-size: 13px; font-weight: 600"
+                >Nhập mật khẩu phòng:</span
+              >
+              <input
+                id="pwJoinInput"
+                type="password"
+                maxlength="24"
+                placeholder="Mật khẩu"
+              />
+              <button id="btnPwConfirm" type="button" class="btnSm">Vào</button>
+              <button id="btnPwCancel" type="button" class="sec btnSm">
+                Hủy
+              </button>
+            </div>
+
+            <table class="cleanTable">
+              <thead>
+                <tr>
+                  <th>Tên phòng</th>
+                  <th>Chế độ</th>
+                  <th>Bản đồ</th>
+                  <th>Sĩ số</th>
+                  <th>Trạng thái</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="lobbyRoomBody"></tbody>
+            </table>
+            <p id="lobbyEmpty" style="font-size: 13px; color: var(--sub)">
+              Chưa có phòng nào đang mở cho chế độ này. Bấm
+              <b>+ Tạo phòng</b> hoặc <b>Vào trận nhanh</b> để khởi tạo.
+            </p>
+          </div>
+        </section>
+      </main>
+
+      <footer class="lobbyBottomFoot">
+        <span
+          >SẢNH 3D TRỰC TIẾP • KHU QUÂN SỰ CŨ, BẾN CẢNG MƯA, PHÒNG THÍ NGHIỆM &amp; KHU SA MẠC • F3 HIỆN
+          FPS</span
+        >
+      </footer>
+    </div>
+
+    <!-- Màn 2: PHÒNG CHỜ 3D SHOWCASE & CÀI ĐẶT -->
+    <div id="screenRoom" class="screenLayer">
+      <header class="roomTopBar">
+        <div class="roomTopLeft">
+          <button id="btnRoomLeave" type="button" class="sec roomLeaveBtn">
+            « Rời phòng
+          </button>
+          <div class="roomTitleGroup">
+            <h2 id="roomTitle">PHÒNG CHỜ</h2>
+            <span id="roomMeta" class="roomMetaLine"></span>
+          </div>
+        </div>
+        <div class="lobbyTopActions">
+          <button
+            id="btnRoomMusicToggle"
+            type="button"
+            class="btnLobbyHud"
+            title="Bật/tắt nhạc nền"
+          >
+            ♪ Nhạc: Bật
+          </button>
+          <button id="btnOpenSettingsRoom" type="button" class="btnLobbyHud">
+            ⚙ Cài đặt
+          </button>
+        </div>
+      </header>
+
+      <div class="roomBodyGrid">
+        <!-- Cột trái: Showcase 3D nhân vật trên bản đồ đang chọn -->
+        <aside id="roomCharStage" class="roomCharStage">
+          <div class="roomCharCallout">
+            <div class="roomCharEyebrow">NHÂN VẬT ĐÃ CHỌN</div>
+            <div id="roomSelectedCharName" class="roomCharName">VANGUARD</div>
+            <div id="roomSelectedCharSub" class="roomCharSub">
+              SWAT Nam • Kéo để xoay 360°
+            </div>
+          </div>
+
+          <div class="roomCharDock" role="group" aria-label="Đổi nhân vật">
+            <button
+              id="roomCharPrev"
+              type="button"
+              class="roomCharCycleBtn"
+              title="Nhân vật trước"
+            >
+              ‹
+            </button>
+            <button type="button" class="roomCharCard active" data-room-char="swat">
+              <strong>VANGUARD</strong>
+              <span>SWAT Nam</span>
+            </button>
+            <button type="button" class="roomCharCard" data-room-char="female">
+              <strong>VALKYRIE</strong>
+              <span>Nữ Đặc Nhiệm</span>
+            </button>
+            <button
+              id="roomCharNext"
+              type="button"
+              class="roomCharCycleBtn"
+              title="Nhân vật tiếp"
+            >
+              ›
+            </button>
+          </div>
+        </aside>
+
+        <!-- Cột phải: Bảng tổ đội / Đấu đơn + Tùy chỉnh Host + Chat + Bản đồ + Bắt đầu -->
+        <section class="roomMainPanel">
+          <div id="roomError" class="errBox" style="margin: 0"></div>
+          <div id="roomCountdown" class="countdownBanner" style="margin: 0"></div>
+
+          <div class="roomQuickBar">
+            <div class="roomQuickGroup" role="group" aria-label="Chế độ phòng">
+              <button
+                type="button"
+                class="roomQuickTab active"
+                data-room-quick-mode="TDM"
+              >
+                ĐẤU ĐỘI
+              </button>
+              <button
+                type="button"
+                class="roomQuickTab"
+                data-room-quick-mode="FFA"
+              >
+                ĐẤU ĐƠN
+              </button>
+            </div>
+            <div class="roomQuickGroup">
+              <div id="roomQuickSizes" class="roomQuickGroup"></div>
+              <button
+                id="btnRoomSettingsToggle"
+                type="button"
+                class="sec btnSm"
+                aria-expanded="false"
+                aria-controls="roomSettingsPopover"
+              >
+                ⚙ Tùy chỉnh
+              </button>
+            </div>
+          </div>
+
+          <div id="roomSettingsPopover" class="roomSettingsPopover">
+            <select id="roomSetMap" aria-label="Bản đồ">
+              <option value="military">Khu Quân Sự Cũ</option>
+              <option value="harbor">Bến Cảng Mưa</option>
+              <option value="biolab">Phòng Thí Nghiệm</option>
+              <option value="desert">Khu Sa Mạc</option>
+            </select>
+            <select id="roomSetMode" aria-label="Chế độ">
+              <option value="TDM">Đấu Đội (TDM)</option>
+              <option value="FFA">Đấu Đơn (FFA)</option>
+            </select>
+            <select id="roomSetKills" aria-label="Mục tiêu mạng">
+              <option value="1">1 Mạng</option>
+              <option value="10">10 Mạng</option>
+              <option value="20">20 Mạng</option>
+              <option value="30">30 Mạng</option>
+              <option value="50">50 Mạng</option>
+            </select>
+            <select id="roomSetTime" aria-label="Thời gian">
+              <option value="300">5 Phút</option>
+              <option value="600">10 Phút</option>
+            </select>
+            <select id="roomSetMax" aria-label="Số người tối đa">
+              <option value="2">2 Người</option>
+              <option value="4">4 Người</option>
+              <option value="6">6 Người</option>
+              <option value="10">10 Người</option>
+              <option value="12">12 Người</option>
+              <option value="16">16 Người</option>
+              <option value="18">18 Người</option>
+              <option value="20">20 Người</option>
+            </select>
+            <input
+              id="roomSetPassword"
+              maxlength="24"
+              placeholder="Đổi mật khẩu (trống = bỏ)"
+            />
+            <label
+              style="
+                font-size: 12px;
+                display: flex;
+                align-items: center;
+                gap: 5px;
+                color: var(--ink);
+              "
+            >
+              <input id="roomSetSolo" type="checkbox" /> Test 1 người
+            </label>
+            <button id="btnSaveRoomSettings" type="button" class="btnSm">
+              Lưu cài đặt
+            </button>
+          </div>
+
+          <div id="roomTeamCols" class="teamCols">
+            <div class="teamBox teamBlueBox">
+              <h3 id="roomTeamAHeader" style="color: #4ea1ff">
+                ▲ PHE ĐẶC NHIỆM (0/5)
+              </h3>
+              <div id="teamAList"></div>
+            </div>
+            <div class="teamBox teamRedBox">
+              <h3 id="roomTeamBHeader" style="color: #ff664d">
+                ● PHE NỔI LOẠN (0/5)
+              </h3>
+              <div id="teamBList"></div>
+            </div>
+          </div>
+
+          <div
+            id="roomFfaCol"
+            class="teamBox teamFfaBox"
+            style="display: none"
+          >
+            <h3 id="roomFfaHeader" style="color: var(--amber)">
+              DANH SÁCH ĐẤU ĐƠN (0/10)
+            </h3>
+            <div id="ffaList"></div>
+          </div>
+
+          <div class="roomSwitchRow">
+            <button id="btnRoomSwitchTeam" type="button" class="sec btnSm">
+              ⇄ Đổi phe
+            </button>
+            <span style="font-size: 11.5px; color: var(--sub)">
+              Kéo khung nhân vật bên trái để xoay 3D
+            </span>
+          </div>
+
+          <div class="roomFooterBar">
+            <div class="roomChatPanel">
+              <div id="roomChatLog"></div>
+              <div class="row" style="gap: 5px; flex-wrap: nowrap">
+                <input
+                  id="roomChatInput"
+                  maxlength="120"
+                  placeholder="Chat với phòng..."
+                  style="flex: 1; padding: 5px 8px; font-size: 12px"
+                />
+                <button id="btnRoomChatSend" type="button" class="sec btnSm">
+                  Gửi
+                </button>
+              </div>
+            </div>
+
+            <div class="roomMapCard">
+              <img
+                id="roomMapThumbImg"
+                class="roomMapThumbImg"
+                src="/assets/map_military_thumb.webp"
+                alt="Bản đồ đã chọn"
+              />
+              <div class="roomMapInfo">
+                <div id="roomMapNameLabel" class="roomMapTitle">
+                  BẢN ĐỒ: CĂN CỨ QUÂN SỰ
+                </div>
+                <div id="roomMapModeNote" class="roomMapSub">
+                  ĐẤU ĐỘI • 30 MẠNG
+                </div>
+              </div>
+            </div>
+
+            <div class="roomStartCol">
+              <button
+                id="btnRoomReady"
+                type="button"
+                class="roomPrimaryBtn"
+              >
+                Sẵn sàng
+              </button>
+              <button
+                id="btnRoomStart"
+                type="button"
+                class="roomPrimaryBtn"
+              >
+                Bắt đầu
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Màn 3: TỔNG KẾT TRẬN (ENDING) -->
+    <div id="screenEnding" class="screenLayer">
+      <div class="card">
+        <h2
+          id="endTitle"
+          style="margin: 0 0 6px; font-size: 24px; color: var(--amber)"
+        >
+          Kết quả trận đấu
+        </h2>
+        <p
+          id="endAutoReturn"
+          style="font-size: 13.5px; color: var(--sub); margin: 0 0 10px"
+        ></p>
+        <table class="cleanTable">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Chiến binh</th>
+              <th>Phe</th>
+              <th>Hạ</th>
+              <th>Tử</th>
+              <th>HS</th>
+            </tr>
+          </thead>
+          <tbody id="endScoreBody"></tbody>
+        </table>
+        <div class="row" style="justify-content: flex-end; margin-top: 12px">
+          <button
+            id="btnEndReturnLobby"
+            type="button"
+            class="sec"
+            style="display: none"
+          >
+            Về sảnh chính
+          </button>
+          <button id="btnReturnRoom" type="button">Về phòng ngay</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Màn hình Tử Trận (Sinh tồn Offline — tự động về Sảnh sau 5s) -->
+    <section
+      id="defeatOverlay"
+      class="hidden-screen"
+      aria-label="Màn hình Tử Trận"
+    >
+      <canvas id="defeatAtmosphereCanvas"></canvas>
+      <div class="defeatAmbientGlow"></div>
+      <div class="defeatVignette"></div>
+      <div class="defeatFilmGrain"></div>
+      <div id="defeatRedFlash"></div>
+      <div id="defeatLightSweep"></div>
+
+      <div id="defeatImpactStage" class="defeatImpactStage">
+        <div class="defeatTitleBlock">
+          <div id="defeatLineTop" class="defeatLine"></div>
+          <h1 id="defeatTitle" class="defeatTitle" data-text="TỬ TRẬN">
+            TỬ TRẬN
+          </h1>
+          <div id="defeatLineBottom" class="defeatLine"></div>
+        </div>
+
+        <div id="defeatActionArea" class="defeatActionArea">
+          <button
+            id="btnDefeatReturnLobby"
+            class="btnDefeatTactical"
+            type="button"
+          >
+            <span class="corner c-tl"></span>
+            <span class="corner c-tr"></span>
+            <span class="corner c-bl"></span>
+            <span class="corner c-br"></span>
+            <span>QUAY VỀ SẢNH</span>
+            <span id="defeatBtnProgressBar" class="defeatBtnProgress"></span>
+          </button>
+
+          <div class="defeatCountdownWrap">
+            <p class="defeatCountdownText">
+              Tự động quay về sảnh sau
+              <span id="defeatCountdownSeconds">5</span>s...
+            </p>
+            <div class="defeatProgressTrack">
+              <div id="defeatProgressFill" class="defeatProgressFill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Màn Tạm Dừng / Mở khóa chuột Trong Trận -->
+    <div id="pauseOverlay" class="screenLayer">
+      <div class="card" style="width: min(460px, 92vw)">
+        <h2 id="pauseTitle" style="margin: 0 0 6px">Menu trận đấu</h2>
+        <p id="pauseSub" style="font-size: 13.5px; color: var(--sub)"></p>
+        <p style="font-size: 12.5px; color: var(--sub)">
+          WASD di chuyển • C / Ctrl ngồi • Z nằm/bò • Shift chạy (hoặc nín thở
+          khi ngắm AWM) • Space nhảy • Chuột trái bắn • Chuột phải bật/đổi zoom
+          ngắm • [ / ] Zeroing AWM • R nạp • 1/2/3/Q/Cuộn đổi súng • L laser •
+          Tab bảng điểm • Enter chat
+        </p>
+        <div class="row">
+          <button id="btnPauseResume" type="button">Tiếp tục</button>
+          <button id="btnOpenSettingsPause" type="button" class="sec">
+            Cài đặt
+          </button>
+          <button id="btnPauseLeave" type="button" class="sec">
+            Rời phòng
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Cài Đặt -->
+    <div id="settingsModal" class="screenLayer" style="z-index: 35">
+      <div class="card" style="width: min(540px, 94vw)">
+        <div class="topBar">
+          <h2 style="margin: 0; font-size: 20px">
+            Cài đặt Đồ họa & Điều khiển
+          </h2>
+          <button id="btnSetClose" type="button" class="btnSm">Đóng</button>
+        </div>
+        <div
+          style="display: grid; gap: 8px; font-size: 13px; margin-bottom: 10px"
+        >
+          <div
+            style="
+              padding: 8px 10px;
+              background: rgba(128, 150, 168, 0.12);
+              border-radius: 4px;
+              display: grid;
+              gap: 5px;
+            "
+          >
+            <div class="row" style="justify-content: space-between">
+              <label for="setGraphicsQuality" style="font-weight: 700"
+                >Chất lượng đồ họa:</label
+              >
+              <select id="setGraphicsQuality">
+                <option value="auto">Tự động (Nhận diện phần cứng)</option>
+                <option value="low">Thấp (Máy yếu / FPS cao)</option>
+                <option value="medium">Vừa (Cân bằng)</option>
+                <option value="high">Cao (Đầy đủ hiệu ứng)</option>
+              </select>
+            </div>
+            <div
+              id="setGraphicsHint"
+              style="font-size: 11.5px; color: var(--sub)"
+            ></div>
+            <label
+              style="
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 12px;
+                margin-top: 2px;
+              "
+            >
+              <input id="setShowPerfHud" type="checkbox" /> Hiển thị thông số
+              FPS / GPU (phím F3)
+            </label>
+          </div>
+          <div
+            style="
+              padding: 8px 10px;
+              background: rgba(128, 150, 168, 0.12);
+              border-radius: 4px;
+              display: grid;
+              gap: 6px;
+            "
+          >
+            <div class="row" style="justify-content: space-between">
+              <label for="setEnemyHighlightColor" style="font-weight: 700"
+                >Màu nhận diện Địch (IFF):</label
+              >
+              <select id="setEnemyHighlightColor">
+                <option value="red">Đỏ (Valorant — Mặc định)</option>
+                <option value="yellow">Vàng (Hỗ trợ mù màu Đỏ-Lục)</option>
+                <option value="purple">Tím (Tương phản cao)</option>
+              </select>
+            </div>
+            <div class="row" style="justify-content: space-between">
+              <label for="setEnemyRimStrength" style="font-weight: 700"
+                >Viền sáng silhouette Địch:</label
+              >
+              <select id="setEnemyRimStrength">
+                <option value="strong">Rõ kiểu Valorant (Mặc định)</option>
+                <option value="crisp">Mảnh sắc nét</option>
+                <option value="off">Tắt viền (Chỉ HUD & Radar)</option>
+              </select>
+            </div>
+            <div style="font-size: 11.5px; color: var(--sub)">
+              Đồng đội luôn màu Xanh (chỉ TDM) kèm mũi tên xuyên tường tự mờ gần
+              tâm ngắm. Kẻ địch giữ nguyên 100% độ sắc nét giáp PBR bên trong.
+            </div>
+          </div>
+          <div class="row" style="justify-content: space-between">
+            <label style="display: flex; align-items: center; gap: 6px"
+              ><input id="setLobbyMusic" type="checkbox" /> Nhạc nền sảnh
+              chính</label
+            >
+            <div class="row" style="gap: 8px">
+              <span style="font-size: 12px; color: var(--sub)"
+                ><b id="setLobbyMusicVolVal">45%</b></span
+              >
+              <input
+                id="setLobbyMusicVol"
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                style="width: 140px"
+              />
+            </div>
+          </div>
+          <div class="row" style="justify-content: space-between">
+            <span>Độ nhạy chuột: <b id="setSensVal">1.00</b></span>
+            <input
+              id="setSens"
+              type="range"
+              min="0.2"
+              max="3.0"
+              step="0.05"
+              style="width: 200px"
+            />
+          </div>
+          <div class="row" style="justify-content: space-between">
+            <span>Độ nhạy ngắm (ADS): <b id="setAdsSensVal">0.58</b></span>
+            <input
+              id="setAdsSens"
+              type="range"
+              min="0.2"
+              max="1.2"
+              step="0.02"
+              style="width: 200px"
+            />
+          </div>
+          <div class="row" style="justify-content: space-between">
+            <span>Góc nhìn FOV: <b id="setFovVal">75°</b></span>
+            <input
+              id="setFov"
+              type="range"
+              min="65"
+              max="95"
+              step="1"
+              style="width: 200px"
+            />
+          </div>
+          <div class="row" style="justify-content: space-between">
+            <label style="display: flex; align-items: center; gap: 6px"
+              ><input id="setInvertY" type="checkbox" /> Đảo ngược trục dọc
+              Y</label
+            >
+            <div class="row">
+              <label
+                >Ngồi:
+                <select id="setCrouchMode">
+                  <option value="hold">Giữ (Hold)</option>
+                  <option value="toggle">Bật/tắt (Toggle)</option>
+                </select></label
+              >
+              <label
+                >Ngắm:
+                <select id="setAdsMode">
+                  <option value="hold">Giữ (Hold)</option>
+                  <option value="toggle">Bật/tắt (Toggle)</option>
+                </select></label
+              >
+            </div>
+          </div>
+        </div>
+        <h3 style="margin: 8px 0 4px; font-size: 14px">Gán phím điều khiển</h3>
+        <div
+          id="setBindList"
+          style="max-height: 220px; overflow-y: auto; margin-bottom: 10px"
+        ></div>
+        <div class="row" style="justify-content: space-between">
+          <span style="font-size: 12px; color: var(--sub)"
+            >Bấm vào nút phím rồi nhấn phím mới (Esc để hủy)</span
+          >
+          <button id="btnSetReset" type="button" class="sec btnSm">
+            Khôi phục mặc định
+          </button>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        function showBootError(msg) {
+          var ov = document.getElementById("loadingOverlay");
+          if (!ov || ov.style.display === "none") return;
+          var st = document.getElementById("loadingStatus");
+          var dt = document.getElementById("loadingDetail");
+          if (st) st.textContent = "Lỗi khởi động module game — thử tải lại trang (Ctrl+F5)";
+          if (dt && msg) dt.textContent = String(msg).slice(0, 180);
+        }
+        window.addEventListener("error", function (ev) {
+          if (window.__fpsReady) return;
+          var t = ev && ev.target;
+          if (t && t.tagName === "SCRIPT") {
+            try {
+              if (!sessionStorage.getItem("fpsBootRetried")) {
+                sessionStorage.setItem("fpsBootRetried", "1");
+                var sep = location.search ? "&" : "?";
+                location.replace(location.pathname + location.search + sep + "_cb=" + Date.now() + location.hash);
+                return;
+              }
+            } catch (_) {}
+            showBootError("Không tải được script: " + (t.src || ""));
+          } else if (ev && ev.message) {
+            showBootError(ev.message);
+          }
+        }, true);
+        window.addEventListener("unhandledrejection", function (ev) {
+          if (!window.__fpsReady && ev && ev.reason) {
+            showBootError(ev.reason.message || ev.reason);
+          }
+        });
+        setTimeout(function () {
+          if (!window.__fpsReady) {
+            showBootError("Khởi tạo quá thời gian — hãy bấm Ctrl+F5 để xóa cache trình duyệt.");
+          }
+        }, 12000);
+      })();
+    </script>
+    <script type="module" src="/dist/app.C5UK4JOZ.js"></script>
+  </body>
+</html>

@@ -90,7 +90,9 @@ const SPRITE_CLAMP_TEX = new Set([
 
 function configureExtractedTexture(THREE, key, tex, isLinear) {
   if (!tex) return;
+  const linearSpace = THREE.NoColorSpace !== undefined ? THREE.NoColorSpace : THREE.LinearSRGBColorSpace;
   if (WORLD_MASK_TEX.has(key)) {
+    if (linearSpace !== undefined) tex.colorSpace = linearSpace;
     if (THREE.LinearEncoding !== undefined) tex.encoding = THREE.LinearEncoding;
     if (THREE.ClampToEdgeWrapping !== undefined) tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
     if (THREE.LinearFilter !== undefined) {
@@ -99,12 +101,15 @@ function configureExtractedTexture(THREE, key, tex, isLinear) {
     }
     tex.generateMipmaps = false;
   } else if (isLinear || LINEAR_WRAP_TEX.has(key)) {
+    if (linearSpace !== undefined) tex.colorSpace = linearSpace;
     if (THREE.LinearEncoding !== undefined) tex.encoding = THREE.LinearEncoding;
     if (THREE.RepeatWrapping !== undefined) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   } else if (SPRITE_CLAMP_TEX.has(key)) {
+    if (THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
     if (THREE.ClampToEdgeWrapping !== undefined) tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  } else if (THREE.RepeatWrapping !== undefined) {
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  } else {
+    if (THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
+    if (THREE.RepeatWrapping !== undefined) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   }
   tex.needsUpdate = true;
 }
@@ -209,7 +214,12 @@ function hydrateSinglePbrMaterial(THREE, srcMat, hydratedMats, replacedSourceMat
       ior: phys.ior ?? 1.5,
     });
     if (phys.sheenColor !== undefined && THREE.Color) {
-      physMat.sheen = new THREE.Color(phys.sheenColor);
+      if ("sheenColor" in physMat) {
+        physMat.sheen = typeof phys.sheen === "number" ? phys.sheen : 0.65;
+        physMat.sheenColor = new THREE.Color(phys.sheenColor);
+      } else {
+        physMat.sheen = new THREE.Color(phys.sheenColor);
+      }
     }
     physMat.userData = { ...(srcMat.userData || {}) };
     hydratedMats.set(srcMat, physMat);
@@ -222,7 +232,14 @@ function hydrateSinglePbrMaterial(THREE, srcMat, hydratedMats, replacedSourceMat
   if (typeof phys.clearcoatRoughness === "number") srcMat.clearcoatRoughness = phys.clearcoatRoughness;
   if (typeof phys.transmission === "number") srcMat.transmission = phys.transmission;
   if (typeof phys.ior === "number") srcMat.ior = phys.ior;
-  if (phys.sheenColor !== undefined && THREE.Color) srcMat.sheen = new THREE.Color(phys.sheenColor);
+  if (phys.sheenColor !== undefined && THREE.Color) {
+    if ("sheenColor" in srcMat) {
+      srcMat.sheen = typeof phys.sheen === "number" ? phys.sheen : 0.65;
+      srcMat.sheenColor = new THREE.Color(phys.sheenColor);
+    } else {
+      srcMat.sheen = new THREE.Color(phys.sheenColor);
+    }
+  }
   srcMat.needsUpdate = true;
   hydratedMats.set(srcMat, srcMat);
   return srcMat;

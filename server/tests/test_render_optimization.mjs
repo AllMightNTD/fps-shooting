@@ -23,6 +23,8 @@ import {
   sanitizeWsUrl,
 } from "../../public/js/net_utils.js";
 import { buildStaticSite } from "../../scripts/build_static.mjs";
+import { convertGlbPngsToWebp } from "../../scripts/optimize_glb_webp.mjs";
+import { parseGlbRaw } from "../../public/js/unified_map_loader.js";
 import { RoomManager } from "../RoomManager.js";
 import { createLanServer, isWsOriginAllowed, parseAllowedOrigins } from "../index.js";
 import { GAME_MODE, MSG, ROOM_STATE, unpackSnapshot } from "../protocol.js";
@@ -124,13 +126,14 @@ test("HTTP server compresses .glb/.js/.json/.html via br/gzip with ETag 304 and 
     assert.equal(notMod.status, 304);
     assert.equal(notMod.body.length, 0);
 
-    // FPS.html should not eagerly embed 17 static .bundle.js <script> tags over HTTP
+    // FPS.html must use no-cache so hashed bundle filenames never go stale behind disk cache
     const htmlBr = await httpRequestRaw(
       `http://127.0.0.1:${port}/FPS.html`,
       { "Accept-Encoding": "br" },
     );
     assert.equal(htmlBr.status, 200);
     assert.equal(htmlBr.headers["content-encoding"], "br");
+    assert.equal(htmlBr.headers["cache-control"], "no-cache");
     const htmlStr = zlib.brotliDecompressSync(htmlBr.body).toString("utf8");
     assert.equal(htmlStr.includes(".bundle.js"), false);
     assert.match(htmlStr, /<meta\s+name="fps-ws-url"\s+content=""\s*\/>/);
@@ -403,4 +406,22 @@ test("buildStaticSite outputs complete Cloudflare Pages bundle without .bundle.j
   } finally {
     fs.rmSync(tmpOut, { recursive: true, force: true });
   }
+});
+
+test("convertGlbPngsToWebp converts embedded PNGs to EXT_texture_webp while preserving BVH bufferView indices and extras", async () => {
+  const srcBuf = fs.readFileSync(path.resolve("model/dist/map_military.glb"));
+  const before = parseGlbRaw(srcBuf.buffer.slice(srcBuf.byteOffset, srcBuf.byteOffset + srcBuf.byteLength));
+  const res = await convertGlbPngsToWebp(srcBuf);
+  assert.ok(res.convertedCount > 0);
+  assert.ok(res.outBytes < res.origBytes);
+
+  const ab = res.buffer.buffer.slice(res.buffer.byteOffset, res.buffer.byteOffset + res.buffer.byteLength);
+  const after = parseGlbRaw(ab);
+  assert.ok(after.json.extensionsUsed.includes("EXT_texture_webp"));
+  assert.ok(after.json.images.some((im) => im.mimeType === "image/webp"));
+  assert.deepEqual(
+    after.json.scenes?.[0]?.extras?.fpsMapMeta?.bvhPrototypes,
+    before.json.scenes?.[0]?.extras?.fpsMapMeta?.bvhPrototypes,
+  );
+  assert.equal(after.json.bufferViews.length, before.json.bufferViews.length);
 });

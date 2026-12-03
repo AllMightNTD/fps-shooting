@@ -137,7 +137,6 @@ test("HTTP server serves biolab colliders, GLBs, PBR PNGs and blocks traversal",
       "/js/unified_map_loader.js",
       "/js/map_runtime_hooks.js",
       "/js/map_cache.js",
-      "/js/biolab_details.js",
     ]) {
       const r = await fetch(`http://127.0.0.1:${port}${jsPath}`);
       assert.equal(r.status, 200, `Expected 200 for ${jsPath}`);

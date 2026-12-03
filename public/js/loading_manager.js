@@ -330,14 +330,14 @@ export async function warmupTexturesChunked({
  * Compiles WebGL programs for a (scene, camera) pass using compileAsync when available
  * (Three.js r161+) or falling back cleanly to synchronous compile() on Three.js r128.
  */
-export async function compileScenePass({ renderer, scene, camera }) {
+export async function compileScenePass({ renderer, scene, camera, targetScene = null }) {
   if (!renderer || !scene || !camera) return "noop";
   if (typeof renderer.compileAsync === "function") {
-    await renderer.compileAsync(scene, camera);
+    await renderer.compileAsync(scene, camera, targetScene);
     return "async";
   }
   if (typeof renderer.compile === "function") {
-    renderer.compile(scene, camera);
+    renderer.compile(scene, camera, targetScene);
     return "sync";
   }
   return "noop";

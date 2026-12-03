@@ -20,7 +20,6 @@ import {
   resolveWeaponConfig,
 } from "/js/weapons.js";
 import { createBotMatchController } from "/js/bot_ai.js";
-import { MILITARY_COLLIDERS } from "/js/military_map_data.js";
 import {
   CROUCH_UP_CLEARANCE,
   EYE_HEIGHT_CROUCH,
@@ -29,11 +28,8 @@ import {
   PLAYER_RADIUS,
   SPAWN_RULES,
   STAND_UP_CLEARANCE,
-  generateSpawnPoints,
   getSpawnRuleForMode,
 } from "/js/spawn_rules.js";
-import { BIOLAB_COLLIDERS } from "/js/biolab_map_data.js";
-import { DESERT_COLLIDERS } from "/js/desert_map_data.js";
 import { createMapAssetCache } from "/js/map_cache.js";
 import { MAPS_MANIFEST } from "/js/maps_manifest.js";
 import { createUnifiedMapLoader } from "/js/unified_map_loader.js";
@@ -321,48 +317,22 @@ export function createGameEngine({
   function buildBotArenaForMap(mapId) {
     const safeId = normalizeMapId(mapId);
     if (botArenaCache[safeId]) return botArenaCache[safeId];
-    if (safeId === "biolab" && BIOLAB_COLLIDERS) {
-      botArenaCache[safeId] = BIOLAB_COLLIDERS;
+    const cached = sceneMgr.getCachedMapData(safeId);
+    if (cached && cached.colliders) {
+      botArenaCache[safeId] = cached.collision?.bounds
+        ? { ...cached.colliders, bounds: cached.collision.bounds }
+        : cached.colliders;
       return botArenaCache[safeId];
     }
-    if (safeId === "desert" && DESERT_COLLIDERS) {
-      botArenaCache[safeId] = DESERT_COLLIDERS;
-      return botArenaCache[safeId];
-    }
-    if (safeId === "military" && MILITARY_COLLIDERS) {
-      botArenaCache[safeId] = MILITARY_COLLIDERS;
-      return botArenaCache[safeId];
-    }
-    let s = 11042026;
-    const msr = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    const boxes = [];
-    for (let gx = -3; gx <= 3; gx++) {
-      for (let gz = -3; gz <= 3; gz++) {
-        if ((gx === 0 && gz === 0) || msr() < 0.42) continue;
-        const x = gx * 13 + (msr() - 0.5) * 3;
-        const z = gz * 13 + (msr() - 0.5) * 3;
-        const rot = msr() < 0.5;
-        msr();
-        const stacked = msr() < 0.3;
-        const hx = rot ? 1.22 : 3.05;
-        const hz = rot ? 3.05 : 1.22;
-        boxes.push({ x0: x - hx, x1: x + hx, y0: 0, y1: stacked ? 5.2 : 2.6, z0: z - hz, z1: z + hz });
-      }
-    }
-    for (const [x, z, w, d] of [[0, -52, 100, 1], [0, 52, 100, 1], [-52, 0, 1, 100], [52, 0, 1, 100]]) {
-      boxes.push({ x0: x - w * 0.5, x1: x + w * 0.5, y0: 0, y1: 10, z0: z - d * 0.5, z1: z + d * 0.5 });
-    }
-    const arena = {
-      mapId: "harbor",
+    return {
+      mapId: safeId,
       bounds: { minX: -48, maxX: 48, minZ: -48, maxZ: 48 },
-      boxes,
+      boxes: [],
       obbs: [],
       walkableSlabs: [],
       ladders: [],
-      spawns: generateSpawnPoints(boxes),
+      spawns: { A: [], B: [], FFA: [] },
     };
-    botArenaCache[safeId] = arena;
-    return arena;
   }
 
   let yaw = 0, pitch = 0, vy = 0, velX = 0, velZ = 0, eyeHeight = EYE_STAND;
@@ -420,6 +390,8 @@ export function createGameEngine({
     });
   }
 
+  const mapCache = createMapAssetCache();
+
   const assetLoader = createAssetLoader({
     THREE,
     VIEW_LAYER,
@@ -432,6 +404,7 @@ export function createGameEngine({
     flashL,
     muzzleFlashRig,
     yieldToUI,
+    assetCache: mapCache,
     getActiveEnvMap: () => (sceneMgr ? sceneMgr.getActiveEnvMap() : null),
     getActiveSlot: () => (combat ? combat.getActiveSlot() : 1),
     getInitialIffConfig: () => {
@@ -511,7 +484,6 @@ export function createGameEngine({
     }),
   });
 
-  const mapCache = createMapAssetCache();
   const unifiedMapLoader = createUnifiedMapLoader({
     renderer: R,
     THREE,
@@ -1676,11 +1648,16 @@ export function createGameEngine({
     const targetMap = normalizeMapId(room && room.map ? room.map : "military");
     const epoch = ++lanMapLoadEpoch;
     const mapReadySync = sceneMgr.activateSyncIfCached(targetMap).ok;
-    awaitingMapReady = !mapReadySync;
-    if (!mapReadySync) {
-      Promise.resolve(sceneMgr.ensureMapActive(targetMap))
+    const modelsReadySync = assetLoader.isSharedModelsReady();
+    awaitingMapReady = !mapReadySync || !modelsReadySync;
+    if (awaitingMapReady) {
+      Promise.all([
+        mapReadySync ? Promise.resolve() : sceneMgr.ensureMapActive(targetMap),
+        modelsReadySync ? Promise.resolve() : assetLoader.loadAllSharedModelsAsync(),
+      ])
         .then(() => {
           if (epoch !== lanMapLoadEpoch || engineMode !== "lan" || activeState !== "play") return;
+          setLocalCharacter(localCharacterId);
           awaitingMapReady = false;
           physicsAccum = 0;
           velX = velZ = vy = 0;
@@ -2041,90 +2018,74 @@ export function createGameEngine({
     clock.getDelta();
   }
 
-  async function bootstrapInitialScene(defaultMapId = sceneMgr.getInitialDefaultMap()) {
-    const target = normalizeMapId(defaultMapId);
-    const mapLabel =
-      target === "harbor"
-        ? "Bến Cảng Mưa"
-        : target === "biolab"
-          ? "Phòng Thí Nghiệm"
-          : target === "desert"
-            ? "Khu Sa Mạc"
-            : "Khu Quân Sự Cũ";
-    const tracker = createLoadingTracker((st) => {
+  async function ensureAssetsReady(mapId = sceneMgr.getActiveMapId(), { showOverlay = true } = {}) {
+    const target = normalizeMapId(mapId);
+    const mapReady = sceneMgr.isMapReady(target) && sceneMgr.getCurrentActiveMapId() === target;
+    const modelsReady = assetLoader.isSharedModelsReady();
+    if (mapReady && modelsReady) {
+      return { ok: true, sync: true };
+    }
+    if (!modelsReady && showOverlay) {
       sceneMgr.emitLoading({
         visible: true,
-        mode: "startup",
-        title: "Đang khởi tạo chiến trường 3D",
-        percent: st.percent,
-        label: st.label,
-        detail: st.detail,
+        mode: "map-switch",
+        title: "Đang chuẩn bị vũ khí & bản đồ...",
+        percent: 12,
+        label: "Đang tải mô hình nhân vật & vũ khí...",
+        detail: target,
       });
-    });
+    }
+    await Promise.all([
+      assetLoader.loadAllSharedModelsAsync(),
+      sceneMgr.prepareMap(target, { showOverlay }),
+    ]);
+    setLocalCharacter(localCharacterId);
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.add("fps-3d-ready");
+    }
+    return { ok: true, sync: false };
+  }
 
-    tracker.reset("Đang chuẩn bị hệ thống đồ họa WebGL...", `Bản đồ mặc định: ${mapLabel}`);
+  async function bootstrapInitialScene(defaultMapId = sceneMgr.getInitialDefaultMap()) {
+    const target = normalizeMapId(defaultMapId);
+    // Unlock Main Lobby immediately over 2D tactical backdrop; load 3D & audio non-blocking in background
+    isBootstrapped = true;
+    sceneMgr.setSuspended(false);
+    clock.getDelta();
+    startRenderLoop();
+    sceneMgr.emitLoading({ visible: false, done: true, mode: "startup", percent: 100 });
+    window.__fpsReady = true;
     await yieldToUI();
 
     try {
-      let mapFrac = 0;
-      let modelFrac = 0;
-      let audioDone = false;
-      const reportParallelLoad = (detail) => {
-        const pct = Math.min(72, Math.round(4 + mapFrac * 40 + modelFrac * 24 + (audioDone ? 4 : 0)));
-        tracker.report(pct, `Đang tải song song ${mapLabel}, vũ khí & âm thanh...`, detail);
-      };
       await Promise.all([
-        sceneMgr.buildMapAssetsAsync(target, (frac, detail) => {
-          mapFrac = Math.max(mapFrac, Math.min(1, Number(frac) || 0));
-          reportParallelLoad(detail || `Dựng bản đồ ${mapLabel}`);
-        }),
-        assetLoader.loadAllSharedModelsAsync((frac, detail) => {
-          modelFrac = Math.max(modelFrac, Math.min(1, Number(frac) || 0));
-          reportParallelLoad(detail || "Nạp mô hình vũ khí & nhân vật");
-        }),
-        precomputeAudioBuffersAsync().then(() => {
-          audioDone = true;
-          reportParallelLoad("Bộ đệm âm thanh sẵn sàng");
-        }),
+        sceneMgr.buildMapAssetsAsync(target),
+        assetLoader.loadAllSharedModelsAsync(),
       ]);
       setLocalCharacter(localCharacterId);
-      tracker.report(72, "Đã nạp xong dữ liệu chiến trường...", "Chuẩn bị nạp VRAM & biên dịch Shader");
-      await yieldToUI();
-
-      sceneMgr.activateCachedMap(target);
-      const gpuStage = tracker.subProgress(74, 98, "Đang nạp VRAM & biên dịch Shader...");
-      await sceneMgr.warmupGpuForMap(target, { includeShared: true, onProgress: gpuStage });
-
-      tracker.report(99, "Hoàn tất khung hình sảnh chính...", `Chuẩn bị góc nhìn toàn cảnh ${mapLabel}`);
-      sceneMgr.applyLobbyCameraImmediate(target);
-      sceneMgr.setSuspended(false);
-      clock.getDelta();
-      startRenderLoop();
-      await waitForLobbyFrames(3, { maxWaitMs: 12000 });
-
-      tracker.report(100, "Sẵn sàng chiến đấu!", `Đã tối ưu ${mapLabel} & 3 vũ khí`);
-      await yieldToUI();
+      if (engineMode === "idle") {
+        sceneMgr.activateCachedMap(target);
+        await sceneMgr.warmupGpuForMap(target, { includeShared: true, background: true });
+        if (engineMode === "idle" && !sceneMgr.getRoomPreviewState().active) {
+          sceneMgr.applyLobbyCameraImmediate(target);
+        }
+      }
+      if (typeof document !== "undefined" && document.body) {
+        document.body.classList.add("fps-3d-ready");
+      }
+      if (typeof onBackgroundMapCached === "function") onBackgroundMapCached(target);
     } catch (err) {
-      console.error("Startup bootstrap encountered an error, applying fallback:", err);
+      console.error("Background initial 3D load encountered an error, applying fallback:", err);
       if (target !== "harbor" && !sceneMgr.getCachedMapData(target)) {
         try {
           await sceneMgr.buildMapAssetsAsync("harbor");
-          sceneMgr.activateCachedMap("harbor");
+          if (engineMode === "idle") sceneMgr.activateCachedMap("harbor");
         } catch (fbErr) {
           console.error("Fallback harbor build also failed:", fbErr);
         }
       }
     } finally {
-      const activeAtBoot = sceneMgr.getCurrentActiveMapId() || target;
-      if (!loopStarted || activeAtBoot !== target) {
-        sceneMgr.applyLobbyCameraImmediate(activeAtBoot);
-      }
-      isBootstrapped = true;
-      sceneMgr.setSuspended(false);
-      clock.getDelta();
-      startRenderLoop();
-      sceneMgr.emitLoading({ visible: false, done: true, mode: "startup", percent: 100 });
-      window.__fpsReady = true;
+      void precomputeAudioBuffersAsync();
       void sceneMgr.startBackgroundMapPreload();
     }
   }
@@ -2134,6 +2095,8 @@ export function createGameEngine({
   return {
     readyPromise,
     prepareMap: (id, opts) => sceneMgr.prepareMap(id, opts),
+    ensureAssetsReady,
+    areSharedModelsReady: () => assetLoader.isSharedModelsReady(),
     isMapCached: (id) => sceneMgr.isMapCached(id),
     isMapReady: (id) => sceneMgr.isMapReady(id),
     isMapActiveAndReady: (id) => sceneMgr.isMapActiveAndReady(id),
@@ -2216,7 +2179,7 @@ export function createGameEngine({
         let skinningEnabled = false;
         if (curArmsRoot) {
           curArmsRoot.traverse((o) => {
-            if (o.isSkinnedMesh && o.material && o.material.skinning) skinningEnabled = true;
+            if (o.isSkinnedMesh && (Boolean(o.skeleton) || Boolean(o.material && o.material.skinning))) skinningEnabled = true;
           });
         }
         return {
