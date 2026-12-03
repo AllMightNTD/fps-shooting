@@ -49,7 +49,9 @@ import {
   createLoadingTracker,
   createMapSwitchGuard,
   normalizeMapId,
+  waitForLobbyFrames,
   warmupTexturesChunked,
+  yieldAfterPaint,
   yieldToUI,
 } from "/js/loading_manager.js";
 import {
@@ -537,7 +539,9 @@ export function createGameEngine({
     compileScenePass,
     createLoadingTracker,
     createMapSwitchGuard,
+    waitForLobbyFrames,
     warmupTexturesChunked,
+    yieldAfterPaint,
     yieldToUI,
     TEAM_META,
     EYE_STAND,
@@ -2020,7 +2024,9 @@ export function createGameEngine({
     vmAnim.resetAnimState();
     sceneMgr.setRoomPreviewState({ active: false });
     sceneMgr.setLobbyOrbitLocked(false);
+    sceneMgr.setSuspended(false);
     sceneMgr.applyLobbyCameraImmediate(sceneMgr.getActiveMapId());
+    clock.getDelta();
   }
 
   async function bootstrapInitialScene(defaultMapId = sceneMgr.getInitialDefaultMap()) {
@@ -2077,6 +2083,13 @@ export function createGameEngine({
       const gpuStage = tracker.subProgress(74, 98, "Đang nạp VRAM & biên dịch Shader...");
       await sceneMgr.warmupGpuForMap(target, { includeShared: true, onProgress: gpuStage });
 
+      tracker.report(99, "Hoàn tất khung hình sảnh chính...", `Chuẩn bị góc nhìn toàn cảnh ${mapLabel}`);
+      sceneMgr.applyLobbyCameraImmediate(target);
+      sceneMgr.setSuspended(false);
+      clock.getDelta();
+      startRenderLoop();
+      await waitForLobbyFrames(3, { maxWaitMs: 12000 });
+
       tracker.report(100, "Sẵn sàng chiến đấu!", `Đã tối ưu ${mapLabel} & 3 vũ khí`);
       await yieldToUI();
     } catch (err) {
@@ -2090,8 +2103,13 @@ export function createGameEngine({
         }
       }
     } finally {
+      const activeAtBoot = sceneMgr.getCurrentActiveMapId() || target;
+      if (!loopStarted || activeAtBoot !== target) {
+        sceneMgr.applyLobbyCameraImmediate(activeAtBoot);
+      }
       isBootstrapped = true;
       sceneMgr.setSuspended(false);
+      clock.getDelta();
       startRenderLoop();
       sceneMgr.emitLoading({ visible: false, done: true, mode: "startup", percent: 100 });
       window.__fpsReady = true;

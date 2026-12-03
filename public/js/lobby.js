@@ -125,10 +125,17 @@ export function createLobbyController({
 
   const normalizeSelectableMap = (m) =>
     m === "harbor" ? "harbor" : m === "biolab" ? "biolab" : m === "desert" ? "desert" : "military";
-  const syncSecondaryChip = (chipEl, isSelected, cached) => {
+  const hasMapReady = (mapId) =>
+    typeof isMapReadyFn === "function"
+      ? isMapReadyFn(mapId)
+      : typeof isMapCachedFn === "function"
+        ? isMapCachedFn(mapId)
+        : false;
+
+  const syncSecondaryChip = (chipEl, isSelected, cached, ready = cached) => {
     if (!chipEl) return;
     chipEl.textContent = isSelected
-      ? (cached ? "ĐANG CHỌN • SẴN SÀNG" : "ĐANG NẠP...")
+      ? (ready ? "ĐANG CHỌN • SẴN SÀNG" : "ĐANG NẠP...")
       : (cached ? "ĐÃ SẴN SÀNG" : "CHỌN ĐỂ NẠP");
   };
 
@@ -155,9 +162,9 @@ export function createLobbyController({
     if (milReadyChip) {
       milReadyChip.textContent = selectedPracticeMap === "military" ? "ĐANG CHỌN • SẴN SÀNG" : "SẴN SÀNG";
     }
-    syncSecondaryChip(harborReadyChip, selectedPracticeMap === "harbor", harborCached);
-    syncSecondaryChip(biolabReadyChip, selectedPracticeMap === "biolab", biolabCached);
-    syncSecondaryChip(desertReadyChip, selectedPracticeMap === "desert", desertCached);
+    syncSecondaryChip(harborReadyChip, selectedPracticeMap === "harbor", harborCached, hasMapReady("harbor"));
+    syncSecondaryChip(biolabReadyChip, selectedPracticeMap === "biolab", biolabCached, hasMapReady("biolab"));
+    syncSecondaryChip(desertReadyChip, selectedPracticeMap === "desert", desertCached, hasMapReady("desert"));
     if (soloMapEl && soloMapEl.value !== selectedPracticeMap) {
       soloMapEl.value = selectedPracticeMap;
     }
@@ -185,9 +192,9 @@ export function createLobbyController({
     if (botMilReadyChip) {
       botMilReadyChip.textContent = botConfig.mapId === "military" ? "ĐANG CHỌN • SẴN SÀNG" : "SẴN SÀNG";
     }
-    syncSecondaryChip(botHarborReadyChip, botConfig.mapId === "harbor", harborCached);
-    syncSecondaryChip(botBiolabReadyChip, botConfig.mapId === "biolab", biolabCached);
-    syncSecondaryChip(botDesertReadyChip, botConfig.mapId === "desert", desertCached);
+    syncSecondaryChip(botHarborReadyChip, botConfig.mapId === "harbor", harborCached, hasMapReady("harbor"));
+    syncSecondaryChip(botBiolabReadyChip, botConfig.mapId === "biolab", biolabCached, hasMapReady("biolab"));
+    syncSecondaryChip(botDesertReadyChip, botConfig.mapId === "desert", desertCached, hasMapReady("desert"));
     if (botCountEl) botCountEl.value = String(botConfig.botCount);
     if (botKillsEl) botKillsEl.value = String(botConfig.killLimit);
     if (botTeamSummaryEl) {
@@ -388,13 +395,6 @@ export function createLobbyController({
   const defaultSoloBtnText = btnSoloMode ? btnSoloMode.textContent : "BẮT ĐẦU SINH TỒN";
   let soloMapSwitchToken = 0;
   let isSwitchingSoloMap = false;
-
-  const hasMapReady = (mapId) =>
-    typeof isMapReadyFn === "function"
-      ? isMapReadyFn(mapId)
-      : typeof isMapCachedFn === "function"
-        ? isMapCachedFn(mapId)
-        : false;
 
   function selectPracticeMap(targetMap, triggerLaunch = false) {
     const safeMap = normalizeSelectableMap(targetMap);

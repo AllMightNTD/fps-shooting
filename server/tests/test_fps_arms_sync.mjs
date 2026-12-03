@@ -234,6 +234,11 @@ function makeMockThree(textureLoaderFactory) {
       this.children.push(...items);
       return this;
     }
+    clone() {
+      const cloned = new this.constructor();
+      cloned.name = this.name;
+      return cloned;
+    }
     traverse(fn) {
       fn(this);
       for (const ch of this.children) ch.traverse(fn);
@@ -429,6 +434,57 @@ test("applyFpsArmsCharacter swaps to cached Female bare-arm maps with flipY=fals
     for (const resolve of pendingResolvers) resolve();
     await staleFemalePromise;
     assert.equal(mock2.armMesh.material.map, mock2.swatMaps.swatAlbedo, "Stale slow female load must NOT clobber newer swat selection");
+  } finally {
+    globalThis.window = prevWin;
+  }
+});
+
+test("loadAllSharedModelsAsync yields between model mounts and defers female arms maps when swat is active", async () => {
+  const prevWin = globalThis.window;
+  const texLoads = [];
+  class TrackingTexLoader {
+    load(url, onLoad) {
+      texLoads.push(url);
+      const tex = makeMockTexture(url);
+      if (onLoad) onLoad(tex);
+      return tex;
+    }
+  }
+  const THREE = makeMockThree(TrackingTexLoader);
+  THREE.GLTFLoader = class {
+    load(url, onLoad) {
+      if (url.includes("fps_arms")) {
+        onLoad(makeMockArmsGltf(THREE).gltf);
+      } else {
+        onLoad({ scene: new THREE.Group(), animations: [] });
+      }
+    }
+  };
+  globalThis.window = {};
+  let yieldCalls = 0;
+  try {
+    const loader = createAssetLoader({
+      THREE,
+      VIEW_LAYER: 1,
+      TEAM_META,
+      SLOT_TO_WEAPON_ID: { 1: "m416", 2: "pistol", 3: "awm" },
+      vmCam: new THREE.Group(),
+      gun: new THREE.Group(),
+      muz: new THREE.Object3D(),
+      laserOrigin: new THREE.Object3D(),
+      flashL: new THREE.Object3D(),
+      muzzleFlashRig: { mesh: new THREE.Object3D(), position: new THREE.Vector3(), rotation: { set() {} } },
+      yieldToUI: async () => {
+        yieldCalls++;
+      },
+      getActiveEnvMap: () => null,
+      getActiveSlot: () => 1,
+      getInitialIffConfig: () => ({ enemyColor: "red", rimStrength: "strong", mapId: "military" }),
+      getInitialAnisotropy: () => 8,
+    });
+    await loader.loadAllSharedModelsAsync();
+    assert.ok(yieldCalls >= 5, `Expected yieldToUI between model mounts, got ${yieldCalls}`);
+    assert.equal(texLoads.length, 0, "Should not eagerly load 4 female PNGs when swat is active");
   } finally {
     globalThis.window = prevWin;
   }

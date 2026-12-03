@@ -975,13 +975,19 @@ test("createUnifiedMapLoader & hydrateMapRuntimeHooks hydrate all 4 maps with sh
     const loader = createUnifiedMapLoader({ renderer, THREE, mapCache, manifest, fetchFn });
     const scene = new THREE.Scene();
     const progressEvents = [];
+    let yieldCount = 0;
     const mapData = await loader.loadMapScene({
       mapId,
       scene,
       initialPreset: QUALITY_PRESETS.high,
       onProgress: (p) => progressEvents.push(p),
-      yieldFn: async () => {},
+      yieldFn: async () => {
+        yieldCount++;
+      },
     });
+    if (mapId === "desert") {
+      assert.ok(yieldCount >= 5, `desert: expected chunked yielding (>= 5), got ${yieldCount}`);
+    }
 
     assert.equal(mapData.mapId, mapId);
     assert.ok(mapData.group);

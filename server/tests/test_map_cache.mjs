@@ -437,3 +437,29 @@ test("openDb handles sync SecurityError, creates missing store on onupgradeneede
   assert.equal(await lifecycleCache.hasCachedMapHash("biolab", "b1"), true);
   assert.equal(lifecycleStub.getOpenCalls(), 3);
 });
+
+test("createMapAssetCache times out hung indexedDB.open and falls back to network fetch", async () => {
+  const hungIdb = {
+    open() {
+      // Never fires onsuccess/onerror/onblocked
+      return {};
+    },
+  };
+  const fakeGlb = makeDummyGlbBuffer(24);
+  let fetches = 0;
+  const cache = createMapAssetCache({
+    indexedDB: hungIdb,
+    openTimeoutMs: 25,
+    opTimeoutMs: 25,
+    fetchFn: async () => {
+      fetches++;
+      return { ok: true, async arrayBuffer() { return fakeGlb; } };
+    },
+  });
+
+  const t0 = Date.now();
+  const res = await cache.loadMapGlbCached("military", { glb: "/model/dist/map_military.glb", hash: "h1" });
+  assert.equal(res.source, "network");
+  assert.equal(fetches, 1);
+  assert.ok(Date.now() - t0 < 500, "Hung IDB open must resolve rapidly via timeout fallback");
+});

@@ -847,11 +847,15 @@ export function createAssetLoader({
     );
     for (let i = 0; i < loadedPayloads.length; i++) {
       const { sp, gltf } = loadedPayloads[i];
-      if (gltf) sp.mount(gltf);
+      if (gltf) {
+        sp.mount(gltf);
+        if (typeof yieldToUI === "function") await yieldToUI();
+      }
     }
-    await yieldToUI();
     sharedModelsLoaded = true;
-    void loadFemaleArmsMaps();
+    if (activeArmsCharacterId === "female") {
+      void loadFemaleArmsMaps();
+    }
     if (typeof onProgress === "function") onProgress(1, "Đã nạp toàn bộ mô hình 3D");
   }
 

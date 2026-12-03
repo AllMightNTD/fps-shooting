@@ -300,8 +300,9 @@ function createSceneMgrHarness({ detectedQualityTier = "medium", engineMode = "i
   };
 
   const unifiedMapLoader = {
-    async loadMapScene({ mapId, scene, deferActivate }) {
+    async loadMapScene({ mapId, scene, deferActivate, yieldFn }) {
       loadCalls.push(mapId);
+      if (typeof yieldFn === "function") await yieldFn();
       const group = new Group();
       group.name = `${mapId}_map_root`;
       group.visible = !deferActivate;
@@ -390,6 +391,8 @@ function createSceneMgrHarness({ detectedQualityTier = "medium", engineMode = "i
     createMapSwitchGuard,
     warmupTexturesChunked,
     yieldToUI: customYieldToUI || (() => Promise.resolve()),
+    yieldAfterPaint: customYieldToUI || (() => Promise.resolve()),
+    waitForLobbyFrames: () => Promise.resolve(),
     TEAM_META: {},
     EYE_STAND: 1.65,
     VIEW_LAYER: 1,
@@ -409,20 +412,40 @@ function createSceneMgrHarness({ detectedQualityTier = "medium", engineMode = "i
 }
 
 test("startBackgroundMapPreload queues remaining maps, obeys low-tier VRAM budget, yields when non-idle, and preserves active scene", async () => {
-  // 1. Medium/High tier: preloads & GPU-warms remaining maps without disturbing active military scene, then Desert switch is 0ms sync!
+  // 1. Medium/High tier: preloads RAM/IDB/BVH without blocking R.compile() or lobby shadow/cam, then Desert/Harbor reuse RAM and warm GPU once on demand
   const med = createSceneMgrHarness({ detectedQualityTier: "medium" });
   await med.sceneMgr.buildMapAssetsAsync("military");
   med.sceneMgr.activateCachedMap("military");
   await med.sceneMgr.warmupGpuForMap("military", { includeShared: true });
+  med.sceneMgr.setSuspended(false);
 
+  // Startup warmup must restore Lobby orbit camera even when prevMapId === target ("military")
+  assert.ok(
+    Math.abs(med.cam.position.z - (-40)) > 1.0,
+    `Expected lobby camera position restored after military warmup, got z=${med.cam.position.z}`,
+  );
+
+  // Idle lobby weather tick must NOT force shadowDirty on every frame
+  med.sceneMgr.consumeShadowUpdate(false);
+  med.sceneMgr.getMilitaryData().updateAtmosphere = () => true;
+  med.sceneMgr.updateWeatherAndRain(0.016);
+  assert.equal(
+    med.sceneMgr.consumeShadowUpdate(false),
+    false,
+    "Idle lobby updateAtmosphere must not trigger 60Hz shadow map re-renders",
+  );
+
+  const compileCountBeforeBg = med.compileCalls.length;
   const prevFogHex = med.S.fog.color.hex;
   await med.sceneMgr.startBackgroundMapPreload();
   const medStats = med.sceneMgr.getLoadingStats(true);
 
   assert.deepEqual(medStats.cachedMaps, ["military", "biolab", "desert", "harbor"]);
-  assert.deepEqual(medStats.warmedMaps.sort(), ["biolab", "desert", "harbor", "military"]);
+  assert.deepEqual(medStats.warmedMaps, ["military"], "Background preload must skip blocking R.compile()");
+  assert.equal(med.compileCalls.length, compileCountBeforeBg, "Background preload must trigger 0 R.compile() calls");
+  assert.equal(med.sceneMgr.isSuspended(), false, "Background preload must never suspend render loop");
   assert.equal(medStats.backgroundPreload.status, "done");
-  assert.equal(medStats.backgroundPreload.skippedGpuWarmup, false);
+  assert.equal(medStats.backgroundPreload.skippedGpuWarmup, true);
   assert.deepEqual(medStats.cacheSource, {
     military: "network",
     biolab: "idb",
@@ -434,17 +457,19 @@ test("startBackgroundMapPreload queues remaining maps, obeys low-tier VRAM budge
   assert.equal(med.sceneMgr.getDesertData().group.visible, false);
   assert.equal(med.S.fog.color.hex, prevFogHex, "Active military fog must not be overwritten");
 
-  // Switching to preloaded Desert now hits 0ms sync cache
+  // Switching to RAM-cached Desert now skips GLB re-fetch/parse and warms GPU once on demand
+  const desertLoadsBefore = med.loadCalls.length;
   const switchRes = await med.sceneMgr.prepareMap("desert", { showOverlay: false });
   assert.equal(switchRes.ok, true);
-  assert.equal(switchRes.sync, true);
-  assert.equal(switchRes.elapsedMs, 0);
+  assert.equal(med.loadCalls.length, desertLoadsBefore, "Must reuse RAM-cached desertData");
   assert.equal(med.sceneMgr.getCurrentActiveMapId(), "desert");
+  assert.equal(med.sceneMgr.getLoadingStats(true).warmedMaps.includes("desert"), true);
 
-  // Switching to preloaded Harbor uses harborData.lights for lightning without duplicate global lights
+  // Switching to RAM-cached Harbor uses harborData.lights for lightning without duplicate global lights
+  const harborLoadsBefore = med.loadCalls.length;
   const harborSwitch = await med.sceneMgr.prepareMap("harbor", { showOverlay: false });
   assert.equal(harborSwitch.ok, true);
-  assert.equal(harborSwitch.sync, true);
+  assert.equal(med.loadCalls.length, harborLoadsBefore, "Must reuse RAM-cached harborData");
   med.sceneMgr.updateWeatherAndRain(0.016);
   const harborLights = med.sceneMgr.getHarborData().lights;
   assert.ok(harborLights && typeof harborLights.hemi.intensity === "number");
@@ -581,16 +606,22 @@ test("aborted background warmup preserves switched active map, match camera/susp
   );
 
   // (c) startBackgroundMapPreload() preempted on desert -> { status: "stale" } must NOT push desert into completed
-  let pausePreloadYield = false;
+  let pausedOnceOnDesert = false;
   let resumePreloadYield = null;
-  const h2 = createSceneMgrHarness({
+  let h2 = null;
+  h2 = createSceneMgrHarness({
     detectedQualityTier: "medium",
     yieldToUI: () => {
-      if (!pausePreloadYield) return Promise.resolve();
-      pausePreloadYield = false;
-      return new Promise((r) => {
-        resumePreloadYield = r;
-      });
+      if (
+        !pausedOnceOnDesert &&
+        h2?.sceneMgr?.getLoadingStats(true).backgroundPreload.currentMapId === "desert"
+      ) {
+        pausedOnceOnDesert = true;
+        return new Promise((r) => {
+          resumePreloadYield = r;
+        });
+      }
+      return Promise.resolve();
     },
   });
 
@@ -599,15 +630,6 @@ test("aborted background warmup preserves switched active map, match camera/susp
   await h2.sceneMgr.warmupGpuForMap("military", { includeShared: true });
   await h2.sceneMgr.buildMapAssetsAsync("biolab");
   await h2.sceneMgr.warmupGpuForMap("biolab");
-
-  const origCompile2 = h2.R.compile.bind(h2.R);
-  h2.R.compile = (scene, camera) => {
-    origCompile2(scene, camera);
-    // Pause during desert's compileScenePass -> yieldToUI
-    if (h2.sceneMgr.getLoadingStats(true).backgroundPreload.currentMapId === "desert") {
-      pausePreloadYield = true;
-    }
-  };
 
   const bgPreloadProm = h2.sceneMgr.startBackgroundMapPreload();
   while (!resumePreloadYield) await new Promise((r) => setTimeout(r, 2));

@@ -17,7 +17,9 @@ import {
   createLoadingTracker,
   createMapSwitchGuard,
   normalizeMapId,
+  waitForLobbyFrames,
   warmupTexturesChunked,
+  yieldAfterPaint,
   yieldToUI,
 } from "../../public/js/loading_manager.js";
 
@@ -55,6 +57,36 @@ test("yieldToUI uses requestAnimationFrame when available and falls back safely 
 
   // Arrange: Node/headless environment without rAF
   await yieldToUI({ raf: null });
+});
+
+test("yieldAfterPaint waits for rAF paint plus idle/macrotask turn and waitForLobbyFrames awaits N frames", async () => {
+  const events = [];
+  let rafTicks = 0;
+  const fakeRaf = (cb) => {
+    rafTicks++;
+    return setTimeout(() => {
+      events.push(`raf${rafTicks}`);
+      cb(16 * rafTicks);
+    }, 5);
+  };
+  const fakeCaf = (id) => clearTimeout(id);
+
+  await waitForLobbyFrames(3, { raf: fakeRaf, caf: fakeCaf, maxWaitMs: 300 });
+  assert.equal(rafTicks, 3);
+  assert.deepEqual(events, ["raf1", "raf2", "raf3"]);
+
+  await yieldAfterPaint({
+    raf: fakeRaf,
+    caf: fakeCaf,
+    ric: (cb) => setTimeout(() => { events.push("idle"); cb({ didTimeout: false, timeRemaining: () => 10 }); }, 2),
+    cic: (id) => clearTimeout(id),
+    maxWaitMs: 300,
+  });
+  assert.equal(events.includes("idle"), true);
+
+  // Stalled/hidden tab fallback resolves cleanly without hanging
+  await waitForLobbyFrames(4, { raf: () => 1, caf: () => {}, doc: { hidden: true }, maxWaitMs: 20 });
+  await yieldAfterPaint({ raf: () => 1, caf: () => {}, doc: { hidden: true }, maxWaitMs: 20 });
 });
 
 test("createLoadingTracker enforces monotonic progress 0..100 and maps stage sub-ranges accurately", () => {

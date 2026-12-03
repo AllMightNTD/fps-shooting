@@ -43,7 +43,9 @@ export function createSceneManager({
   compileScenePass,
   createLoadingTracker,
   createMapSwitchGuard,
+  waitForLobbyFrames = null,
   warmupTexturesChunked,
+  yieldAfterPaint = null,
   yieldToUI,
   TEAM_META,
   EYE_STAND,
@@ -746,7 +748,7 @@ export function createSceneManager({
     return true;
   }
 
-  async function buildMapAssetsAsync(mapId, onProgress = null, { deferEnvMap = false } = {}) {
+  async function buildMapAssetsAsync(mapId, onProgress = null, { deferEnvMap = false, yieldFn: buildYield = yieldToUI } = {}) {
     const target = normalizeMapId(mapId);
     if (mapDataCache[target]) return mapDataCache[target];
     if (!mapBuildPromises[target]) {
@@ -762,7 +764,7 @@ export function createSceneManager({
                 else onProgress(ev?.pct ?? 0, ev?.msg ?? "");
               }
             : null,
-          yieldFn: yieldToUI,
+          yieldFn: buildYield,
           deferActivate: true,
           deferEnvMap,
         })
@@ -846,10 +848,11 @@ export function createSceneManager({
     const tStart = performance.now();
     const prevSuspend = suspendRenderLoop;
     const restoreSuspendIfIdle = (engineModeNow) => {
+      if (background) return;
       if (engineModeNow === "idle") suspendRenderLoop = prevSuspend;
       else if (!prevSuspend) suspendRenderLoop = false;
     };
-    suspendRenderLoop = true;
+    if (!background) suspendRenderLoop = true;
 
     mapData.ensureEnvMap?.();
     emit(0.04, "Tải texture lên bộ nhớ GPU (VRAM)...");
@@ -872,7 +875,7 @@ export function createSceneManager({
     const texResult = await warmupTexturesChunked({
       renderer: R,
       textures,
-      batchSize: 8,
+      batchSize: 2,
       yieldFn: yieldToUI,
       uploadedSet: uploadedTextures,
       onProgress: (f, info) => {
@@ -1052,6 +1055,8 @@ export function createSceneManager({
           }
           mapDataCache[prevMapId]?.setWarmupPassActive?.(false, activeQuality.preset, cam.position);
         }
+      } else if (engineModeNow === "idle" && activeIdNow && !roomShowcaseState.active) {
+        applyLobbyCameraImmediate(activeIdNow);
       }
 
       shadowDirty = false;
@@ -1079,12 +1084,16 @@ export function createSceneManager({
     buildAndWarmup: async (id, opts) => {
       const report = typeof opts.onProgress === "function" ? opts.onProgress : null;
       const shouldWarmGpu = opts.warmupGpu !== false;
+      const bgYieldFn = yieldAfterPaint || yieldToUI;
       await buildMapAssetsAsync(
         id,
         (f, detail) => {
           if (report) report(shouldWarmGpu ? f * 0.65 : f, detail);
         },
-        { deferEnvMap: !shouldWarmGpu },
+        {
+          deferEnvMap: !shouldWarmGpu,
+          yieldFn: opts.background ? bgYieldFn : yieldToUI,
+        },
       );
       if (shouldWarmGpu && !opts.isStale?.()) {
         await warmupGpuForMap(id, {
@@ -1099,31 +1108,55 @@ export function createSceneManager({
     },
   });
 
-  function startBackgroundMapPreload() {
+  function startBackgroundMapPreload(opts = {}) {
     if (backgroundPreloadPromise) return backgroundPreloadPromise;
-    const allowGpuWarmup = detectedQualityTier !== "low";
+    const hasDom = typeof globalThis.document !== "undefined";
+    const settleFrames = Number.isFinite(opts.settleFrames) ? opts.settleFrames : (hasDom ? 4 : 0);
+    const initialSettleMs = Number.isFinite(opts.initialSettleMs) ? opts.initialSettleMs : (hasDom ? 800 : 0);
+    const interMapGapMs = Number.isFinite(opts.interMapGapMs) ? opts.interMapGapMs : (hasDom ? 350 : 0);
+    const bgYield = typeof opts.yieldFn === "function" ? opts.yieldFn : (yieldAfterPaint || yieldToUI);
+    const waitFrames = typeof opts.waitFramesFn === "function" ? opts.waitFramesFn : waitForLobbyFrames;
+
+    // Skip synchronous R.compile()/R.render() in background on all tiers (Three.js r128 compile() is synchronous)
+    // to keep the Main Lobby & 3D map backdrop free of multi-second stalls.
     bgPreloadState.status = "running";
-    bgPreloadState.skippedGpuWarmup = !allowGpuWarmup;
+    bgPreloadState.skippedGpuWarmup = true;
     bgPreloadState.currentMapId = null;
 
     const waitWhileBusyOrNonIdle = async () => {
-      while (mapGuard.isBusy() || pendingQualityApply || getGameState().engineMode !== "idle") {
-        await yieldToUI();
-        if (mapGuard.isBusy() || pendingQualityApply || getGameState().engineMode !== "idle") {
-          await new Promise((r) => setTimeout(r, 25));
+      while (
+        mapGuard.isBusy() ||
+        pendingQualityApply ||
+        getGameState().engineMode !== "idle" ||
+        (typeof globalThis.document !== "undefined" && globalThis.document.hidden)
+      ) {
+        await bgYield();
+        if (
+          mapGuard.isBusy() ||
+          pendingQualityApply ||
+          getGameState().engineMode !== "idle" ||
+          (typeof globalThis.document !== "undefined" && globalThis.document.hidden)
+        ) {
+          await new Promise((r) => setTimeout(r, 80));
         }
       }
     };
 
     backgroundPreloadPromise = (async () => {
+      if (settleFrames > 0 && typeof waitFrames === "function") {
+        await waitFrames(settleFrames);
+      }
+      if (initialSettleMs > 0) {
+        await new Promise((r) => setTimeout(r, initialSettleMs));
+      }
       for (const id of ALL_MAP_IDS) {
         if (id === currentActiveMapId) continue;
-        if (allowGpuWarmup ? mapGuard.isCached(id) : isMapCached(id)) {
+        if (isMapCached(id)) {
           if (!bgPreloadState.completed.includes(id)) bgPreloadState.completed.push(id);
           continue;
         }
         await waitWhileBusyOrNonIdle();
-        if (allowGpuWarmup ? mapGuard.isCached(id) : isMapCached(id)) {
+        if (isMapCached(id)) {
           if (!bgPreloadState.completed.includes(id)) bgPreloadState.completed.push(id);
           continue;
         }
@@ -1131,9 +1164,9 @@ export function createSceneManager({
         try {
           const bgRes = await mapGuard.ensureMapReady(id, {
             background: true,
-            warmupGpu: allowGpuWarmup,
+            warmupGpu: false,
           });
-          if (bgRes?.ok && (allowGpuWarmup ? mapGuard.isCached(id) : isMapCached(id))) {
+          if (bgRes?.ok && isMapCached(id)) {
             if (!bgPreloadState.completed.includes(id)) bgPreloadState.completed.push(id);
             onBackgroundMapCached?.(id);
           }
@@ -1141,7 +1174,10 @@ export function createSceneManager({
           bgPreloadState.errors[id] = String(err?.message || err);
           console.warn(`Background preload failed for ${id}:`, err);
         }
-        await yieldToUI();
+        if (interMapGapMs > 0) {
+          await new Promise((r) => setTimeout(r, interMapGapMs));
+        }
+        await bgYield();
       }
       bgPreloadState.currentMapId = null;
       bgPreloadState.status = Object.keys(bgPreloadState.errors).length > 0 ? "error" : "done";
@@ -1211,7 +1247,8 @@ export function createSceneManager({
     const { snd, hasAudioContext, updateAmbientWind } = audioEngine;
     const activeData = mapDataCache[activeMapId];
     if (activeMapId !== "harbor") {
-      if (activeData?.updateAtmosphere?.(gt, cam.position, activeQuality.preset)) {
+      const movedShadow = activeData?.updateAtmosphere?.(gt, cam.position, activeQuality.preset);
+      if (movedShadow && engineMode !== "idle") {
         shadowDirty = true;
       }
       if (activeMapId === "military" || activeMapId === "desert") {

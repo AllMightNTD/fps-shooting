@@ -318,6 +318,7 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
     if (yieldFn) await yieldFn();
 
     const { json, binBytes } = parseGlbRaw(glbRes.buffer);
+    if (yieldFn) await yieldFn();
     const meta = json.scenes?.[0]?.extras?.fpsMapMeta || {};
     const gltfExtrasByName = new Map();
     for (const nodeDef of json.nodes || []) {
@@ -330,6 +331,7 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
     const gltf = await new Promise((resolve, reject) => {
       gltfLoader.parse(glbRes.buffer, "", resolve, reject);
     });
+    if (yieldFn) await yieldFn();
 
     const gltfRoot = gltf.scene;
     const staticRoot = gltfRoot.getObjectByName("StaticRoot");
@@ -375,6 +377,7 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
     const instGroups = Array.isArray(meta.instancedGroups)
       ? meta.instancedGroups
       : Object.entries(meta.instancedGroups || {}).map(([name, grp]) => ({ name, ...grp }));
+    let instBuilt = 0;
     for (const grp of instGroups) {
       const protoMesh = protoByName.get(grp.protoNodeName || grp.nodeName || grp.name);
       if (!protoMesh || !grp.count) continue;
@@ -411,6 +414,8 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
       inst.updateMatrix();
       group.add(inst);
       instancedMap[inst.name] = inst;
+      instBuilt++;
+      if (yieldFn && instBuilt % 4 === 0) await yieldFn();
     }
 
     // Apply extras, batchStyles, customDepthMaterial & freeze static matrices
@@ -451,6 +456,7 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
         nodeMeta,
       );
       if (bvh) bakedBvhMap.set(protoKey, bvh);
+      if (yieldFn) await yieldFn();
     }
 
     const bvhEntries = [];
@@ -526,6 +532,7 @@ export function createUnifiedMapLoader({ renderer, THREE, mapCache = null, manif
       if (tex) managedTextures.add(tex);
     }
 
+    if (yieldFn) await yieldFn();
     emit(0.86, `Đang kích hoạt hiệu ứng & ánh sáng ${mapId}...`);
     const hooks = await hydrateMapRuntimeHooks({
       mapId,

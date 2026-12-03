@@ -89,6 +89,89 @@ export function yieldToUI(options = {}) {
 }
 
 /**
+ * Yields until a browser rAF frame has executed and then waits for an idle/macrotask
+ * slice so background preload work never starves lobby rendering or input handling.
+ */
+export async function yieldAfterPaint(options = {}) {
+  const doc = options.doc !== undefined ? options.doc : globalThis.document;
+  if (doc && doc.hidden) {
+    await new Promise((r) => setTimeout(r, 16));
+    return;
+  }
+  const raf =
+    options.raf !== undefined
+      ? options.raf
+      : typeof globalThis.requestAnimationFrame === "function"
+        ? globalThis.requestAnimationFrame.bind(globalThis)
+        : null;
+  const maxWaitMs = Number.isFinite(options.maxWaitMs) ? Math.max(16, options.maxWaitMs) : 160;
+  if (typeof raf === "function") {
+    await yieldToUI({ raf, caf: options.caf, maxWaitMs });
+  }
+  const ric =
+    options.ric !== undefined
+      ? options.ric
+      : typeof globalThis.requestIdleCallback === "function"
+        ? globalThis.requestIdleCallback.bind(globalThis)
+        : null;
+  const idleTimeoutMs = Number.isFinite(options.idleTimeoutMs) ? Math.max(10, options.idleTimeoutMs) : 120;
+  if (typeof ric === "function") {
+    await new Promise((resolve) => {
+      let done = false;
+      let fallbackTimer = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        if (fallbackTimer !== null) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+        resolve();
+      };
+      const id = ric(finish, { timeout: idleTimeoutMs });
+      fallbackTimer = setTimeout(() => {
+        if (!done && typeof options.cic === "function") {
+          try {
+            options.cic(id);
+          } catch (err) {
+            console.warn("cancelIdleCallback failed:", err);
+          }
+        }
+        finish();
+      }, idleTimeoutMs + 16);
+    });
+    return;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 4));
+}
+
+/**
+ * Waits for `frameCount` animation frames (with a bounded timeout for hidden tabs)
+ * so the 3D Lobby backdrop paints and begins orbiting smoothly before idle preload begins.
+ */
+export async function waitForLobbyFrames(frameCount = 4, options = {}) {
+  const count = Math.max(0, Math.floor(frameCount) || 0);
+  if (count === 0) return;
+  const doc = options.doc !== undefined ? options.doc : globalThis.document;
+  if (doc && doc.hidden) return;
+  const raf =
+    options.raf !== undefined
+      ? options.raf
+      : typeof globalThis.requestAnimationFrame === "function"
+        ? globalThis.requestAnimationFrame.bind(globalThis)
+        : null;
+  if (typeof raf !== "function") return;
+  const maxWaitMs = Number.isFinite(options.maxWaitMs) ? Math.max(20, options.maxWaitMs) : 8000;
+  const deadline = Date.now() + maxWaitMs;
+  for (let i = 0; i < count; i++) {
+    if (doc && doc.hidden) break;
+    const remaining = Math.max(8, deadline - Date.now());
+    await yieldToUI({ raf, caf: options.caf, maxWaitMs: remaining });
+    if (Date.now() >= deadline) break;
+  }
+}
+
+/**
  * Tracks monotonic 0..100% progress within a loading session and creates
  * stage-scoped sub-progress reporters.
  */

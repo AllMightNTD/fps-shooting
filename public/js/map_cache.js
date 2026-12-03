@@ -46,6 +46,8 @@ export function createMapAssetCache({
   fetchFn = globalThis.fetch,
   dbName = "fps-map-cache-v1",
   storeName = "maps",
+  openTimeoutMs = 1500,
+  opTimeoutMs = 2000,
 } = {}) {
   let dbPromise = null;
 
@@ -60,12 +62,24 @@ export function createMapAssetCache({
     };
     currentPromise = new Promise((resolve) => {
       let settled = false;
+      let timerId = null;
       const finish = (db) => {
         if (settled) return false;
         settled = true;
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
         resolve(db);
         return true;
       };
+      if (Number.isFinite(openTimeoutMs) && openTimeoutMs > 0) {
+        timerId = setTimeout(() => {
+          console.warn("[MapCache] IndexedDB open timed out; falling back to network");
+          clearCache();
+          finish(null);
+        }, openTimeoutMs);
+      }
       try {
         const req = indexedDB.open(dbName, 1);
         req.onupgradeneeded = () => {
@@ -124,12 +138,22 @@ export function createMapAssetCache({
     return new Promise((resolve) => {
       let settled = false;
       let result = null;
+      let timerId = null;
       const finish = (val) => {
-        if (!settled) {
-          settled = true;
-          resolve(val);
+        if (settled) return;
+        settled = true;
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
         }
+        resolve(val);
       };
+      if (Number.isFinite(opTimeoutMs) && opTimeoutMs > 0) {
+        timerId = setTimeout(() => {
+          console.warn(`[MapCache] IndexedDB ${mode} transaction timed out`);
+          finish(null);
+        }, opTimeoutMs);
+      }
       try {
         const tx = db.transaction(storeName, mode);
         tx.oncomplete = () => finish(result);
