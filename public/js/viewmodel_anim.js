@@ -42,6 +42,8 @@ export function createViewmodelAnimator({
   const _sockRBoltP = new Vec(), _sockRBoltQ = new THREE.Quaternion();
   const _leftTargetP = new Vec(), _leftTargetQ = new THREE.Quaternion();
   const _rightTargetP = new Vec(), _rightTargetQ = new THREE.Quaternion();
+  const _knifeLeftP = new Vec(), _knifeLeftQ = new THREE.Quaternion();
+  const _knifeRightP = new Vec(), _knifeRightQ = new THREE.Quaternion();
 
   let lyaw = 0, lpit = 0, swx = 0, swy = 0, spr = 0;
   let bolt = 0, rlp = 0, ads = 0, trigPull = 0;
@@ -216,7 +218,8 @@ export function createViewmodelAnimator({
     const rl = isReloading ? Math.max(0, Math.min(1, (nowMs - st.reloadStartAt) / (st.reloadDuration || cfg.reloadTime))) : 0;
 
     const isSniperWeapon = cfg.id === "sniper";
-    const wantsAds = (testAimHeld || input.isAdsActive()) && !isReloading && !isSprinting;
+    const isKnifeWeapon = cfg.id === "knife";
+    const wantsAds = !isKnifeWeapon && (testAimHeld || input.isAdsActive()) && !isReloading && !isSprinting;
     const baseFov = settings ? settings.get().fov : 75;
     if (isSniperWeapon) {
       ads = scopeOut.adsT;
@@ -421,10 +424,28 @@ export function createViewmodelAnimator({
       _rightTargetQ.copy(_sockGripQ);
     }
 
+    const { knifeCtrl, knifeViewGroup } = typeof assetLoader.getKnife === "function" ? assetLoader.getKnife() : {};
+    const hideSniperVm = aliveSelf && cfg.scopeOverlay && scopeOut.hideWeaponModel;
+    if (isKnifeWeapon && knifeCtrl && knifeCtrl.ready) {
+      knifeCtrl.update(dt, {
+        active: aliveSelf && engineMode !== "idle" && !hideSniperVm,
+        mvRatio: mv,
+        isSprinting,
+      });
+      if (knifeCtrl.getSocketWorldTransforms(_knifeLeftP, _knifeLeftQ, _knifeRightP, _knifeRightQ)) {
+        vmCam.worldToLocal(_knifeLeftP);
+        vmCam.worldToLocal(_knifeRightP);
+        _leftTargetP.copy(_knifeLeftP);
+        _leftTargetQ.copy(_knifeLeftQ).premultiply(_vmInvQ).normalize();
+        _rightTargetP.copy(_knifeRightP);
+        _rightTargetQ.copy(_knifeRightQ).premultiply(_vmInvQ).normalize();
+      }
+    }
+
     const { armsCtrl, armsRoot } = assetLoader.getArms();
     if (armsCtrl) {
-      const hideSniperVm = aliveSelf && cfg.scopeOverlay && scopeOut.hideWeaponModel;
-      const canShowArms = gun.visible && (engineMode === "solo" || meAlive) && engineMode !== "idle" && !hideSniperVm;
+      const canShowVm = gun.visible || (isKnifeWeapon && knifeViewGroup && knifeViewGroup.visible);
+      const canShowArms = canShowVm && (engineMode === "solo" || meAlive) && engineMode !== "idle" && !hideSniperVm;
       armsCtrl.update({
         weaponId: cfg.id,
         leftSocketPos: _leftTargetP,
@@ -432,9 +453,9 @@ export function createViewmodelAnimator({
         rightSocketPos: _rightTargetP,
         rightSocketQuat: _rightTargetQ,
         triggerPull: isPistol ? Math.min(1, pistolTrigPull / 0.42) : trigPull,
-        ads,
-        leftAction,
-        rightAction,
+        ads: isKnifeWeapon ? 0 : ads,
+        leftAction: isKnifeWeapon ? "support" : leftAction,
+        rightAction: isKnifeWeapon ? "grip" : rightAction,
         hideArms: !canShowArms,
       });
       if (armsRoot) armsRoot.updateMatrixWorld(true);
@@ -458,6 +479,21 @@ export function createViewmodelAnimator({
     rlp = 0;
     awmBoltCycleStartAt = 0;
     assetLoader.applyViewmodelWeapon(weaponId);
+    const k = typeof assetLoader.getKnife === "function" ? assetLoader.getKnife() : null;
+    if (k && k.knifeCtrl && k.knifeCtrl.ready) {
+      if (weaponId === "knife") k.knifeCtrl.playDraw();
+      else k.knifeCtrl.cancelInspect();
+    }
+  }
+
+  function onKnifeAttack(mode = "light", comboIdx = 0) {
+    const k = typeof assetLoader.getKnife === "function" ? assetLoader.getKnife() : null;
+    if (k && k.knifeCtrl && k.knifeCtrl.ready) k.knifeCtrl.playAttack(mode, comboIdx);
+  }
+
+  function onKnifeInspect() {
+    const k = typeof assetLoader.getKnife === "function" ? assetLoader.getKnife() : null;
+    if (k && k.knifeCtrl && k.knifeCtrl.ready) k.knifeCtrl.playInspect();
   }
 
   function onReloadStarted() {
@@ -480,6 +516,8 @@ export function createViewmodelAnimator({
     gunAnim,
     onShotFired,
     onWeaponSwitched,
+    onKnifeAttack,
+    onKnifeInspect,
     onReloadStarted,
     resetAnimState,
     getAds: () => ads,

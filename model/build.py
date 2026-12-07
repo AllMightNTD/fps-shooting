@@ -22,7 +22,13 @@ from model.maps import (
     export_military_shared_json,
     write_maps_manifest,
 )
-from model.weapons import build_awm_glb, build_m416_nodes, build_pistol_glb
+from model.weapons import (
+    build_awm_glb,
+    build_knife_viewmodel_glb,
+    build_knife_world_glb,
+    build_m416_nodes,
+    build_pistol_glb,
+)
 
 ALL_MAP_IDS: tuple[str, ...] = ("military", "biolab", "desert", "harbor")
 
@@ -87,6 +93,8 @@ def build_all(output_dir: Path, texture_size: int = 512, seed: int = 42) -> list
         ("m416", lambda: export_glb(build_m416_nodes(texture_size=texture_size, seed=seed), scene_name="M416_PBR_Scene")),
         ("pistol", lambda: build_pistol_glb(texture_size=texture_size)),
         ("awm", lambda: build_awm_glb(texture_size=texture_size)),
+        ("knife", lambda: build_knife_world_glb(texture_size=texture_size)),
+        ("knife_vm", lambda: build_knife_viewmodel_glb(texture_size=texture_size)),
         ("fps_arms", lambda: build_fps_arms_glb(texture_size=texture_size)),
         ("soldier", lambda: export_glb(build_soldier_nodes(tex_size=glove_size, seed=seed), scene_name="Soldier_PBR_Scene")),
     ]
@@ -250,6 +258,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--arms-only", action="store_true", help="Build only fps_arms.glb/.bundle.js and female arm variant PNGs without overwriting Blender-baked soldiers")
     parser.add_argument("--weapons-only", action="store_true", help="Build only m416, pistol, and awm .glb/.bundle.js without overwriting Blender-baked soldiers")
     parser.add_argument("--awm-only", action="store_true", help="Build only awm.glb/.bundle.js without overwriting Blender-baked soldiers")
+    parser.add_argument("--knife-only", action="store_true", help="Build only knife.glb/.bundle.js and knife_vm.glb/.bundle.js")
     parser.add_argument("--all", action="store_true", help="Build both weapon/character models and unified map models")
     args = parser.parse_args(argv)
 
@@ -280,7 +289,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         selected_maps = ()
 
-    non_map_only = args.awm_only or args.arms_only or args.weapons_only
+    non_map_only = args.awm_only or args.arms_only or args.weapons_only or args.knife_only
     if args.awm_only:
         args.out.mkdir(parents=True, exist_ok=True)
         glb_bytes = build_awm_glb(texture_size=tex_size)
@@ -324,12 +333,40 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
         variant_paths = build_fps_arms_variant_assets(assets_dir, texture_size=tex_size)
+    elif args.knife_only:
+        args.out.mkdir(parents=True, exist_ok=True)
+        knife_specs = [
+            ("knife", lambda: build_knife_world_glb(texture_size=tex_size)),
+            ("knife_vm", lambda: build_knife_viewmodel_glb(texture_size=tex_size)),
+        ]
+        for k_name, build_fn in knife_specs:
+            glb_bytes = build_fn()
+            stats = inspect_glb_stats(glb_bytes)
+            glb_path = args.out / f"{k_name}.glb"
+            bundle_path = args.out / f"{k_name}.bundle.js"
+            glb_path.write_bytes(glb_bytes)
+            export_js_bundle(glb_bytes, bundle_path, model_key=k_name)
+            results.append(
+                BuildArtifact(
+                    name=k_name,
+                    glb_path=glb_path,
+                    bundle_path=bundle_path,
+                    glb_bytes_len=len(glb_bytes),
+                    bundle_bytes_len=bundle_path.stat().st_size,
+                    node_count=stats["nodes"],
+                    mesh_count=stats["meshes"],
+                    total_vertices=stats["vertices"],
+                    total_triangles=stats["triangles"],
+                )
+            )
     elif args.weapons_only:
         args.out.mkdir(parents=True, exist_ok=True)
         weapon_specs = [
             ("m416", lambda: export_glb(build_m416_nodes(texture_size=tex_size, seed=args.seed), scene_name="M416_PBR_Scene")),
             ("pistol", lambda: build_pistol_glb(texture_size=tex_size)),
             ("awm", lambda: build_awm_glb(texture_size=tex_size)),
+            ("knife", lambda: build_knife_world_glb(texture_size=tex_size)),
+            ("knife_vm", lambda: build_knife_viewmodel_glb(texture_size=tex_size)),
         ]
         for w_name, build_fn in weapon_specs:
             glb_bytes = build_fn()

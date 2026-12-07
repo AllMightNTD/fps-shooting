@@ -236,6 +236,7 @@ function stepAngleToward(cur, target, maxStep) {
 
 export function normalizeBotConfig(raw = {}) {
   const mode = raw.mode === "FFA" ? "FFA" : "TDM";
+  const weaponRule = raw.weaponRule === "SNIPER" ? "SNIPER" : raw.weaponRule === "KNIFE" ? "KNIFE" : "ALL";
   const mapId =
     raw.mapId === "harbor"
       ? "harbor"
@@ -257,7 +258,7 @@ export function normalizeBotConfig(raw = {}) {
   const rawTime = Number(raw.timeLimitSec);
   const timeLimitSec = Number.isFinite(rawTime) ? clamp(Math.round(rawTime), 60, 1200) : 600;
   const characterId = normalizeCharacterId(raw.characterId || raw.humanCharacterId);
-  return { mode, mapId, difficulty, botCount, killLimit, timeLimitSec, characterId };
+  return { mode, weaponRule, mapId, difficulty, botCount, killLimit, timeLimitSec, characterId };
 }
 
 export function buildArenaWaypoints(arena) {
@@ -292,10 +293,24 @@ export function buildArenaWaypoints(arena) {
   return pts;
 }
 
-function assignBotPrimaryRole(idx) {
+function assignBotPrimaryRole(idx, weaponRule = "ALL") {
+  if (weaponRule === "SNIPER") return "sniper";
+  if (weaponRule === "KNIFE") return "knife";
   const mod = idx % 6;
   if (mod === 2) return "sniper";
   if (mod === 5) return "pistol";
+  return "m416";
+}
+
+function isWeaponAllowedForBotRule(weaponId, weaponRule) {
+  if (weaponRule === "KNIFE") return weaponId === "knife";
+  if (weaponRule === "SNIPER") return weaponId === "sniper" || weaponId === "knife";
+  return true;
+}
+
+function defaultWeaponForBotRule(weaponRule) {
+  if (weaponRule === "KNIFE") return "knife";
+  if (weaponRule === "SNIPER") return "sniper";
   return "m416";
 }
 
@@ -351,7 +366,7 @@ export function createBotMatchController({
     flags: 0,
     ads: false,
     laser: true,
-    activeWeaponId: "m416",
+    activeWeaponId: defaultWeaponForBotRule(cfg.weaponRule),
     weapons: createDefaultWeaponsState(),
     kills: 0,
     deaths: 0,
@@ -393,7 +408,11 @@ export function createBotMatchController({
     actor.respawnAt = 0;
     actor.lastSpawnReason = sp.reason || "normal";
     actor.weapons = createDefaultWeaponsState();
-    actor.activeWeaponId = actor.isBot ? actor.preferredWeaponId : actor.activeWeaponId || "m416";
+    actor.activeWeaponId = actor.isBot
+      ? actor.preferredWeaponId
+      : actor.activeWeaponId && isWeaponAllowedForBotRule(actor.activeWeaponId, cfg.weaponRule)
+        ? actor.activeWeaponId
+        : defaultWeaponForBotRule(cfg.weaponRule);
     activateSpawnProtection(actor, cfg.mode, sp, tNow);
 
     if (actor.isBot) {
@@ -443,7 +462,7 @@ export function createBotMatchController({
 
   for (let i = 0; i < botTeamList.length; i++) {
     const team = botTeamList[i];
-    const roleW = assignBotPrimaryRole(i);
+    const roleW = assignBotPrimaryRole(i, cfg.weaponRule);
     const bot = {
       id: `bot-${i + 1}`,
       name: BOT_CALLSIGNS[i % BOT_CALLSIGNS.length],
@@ -509,6 +528,7 @@ export function createBotMatchController({
       callbacks.onMatchEnd({
         winner,
         mode: cfg.mode,
+        weaponRule: cfg.weaponRule,
         teamScores: { ...teamScores },
         killLimit: cfg.killLimit,
         scoreboard: getScoreboard(),
@@ -587,9 +607,10 @@ export function createBotMatchController({
     }
   }
 
-  function resolveShotCommon(shooter, weaponCfg, origin, dir, tNow) {
+  function resolveShotCommon(shooter, weaponCfg, origin, dir, tNow, attackMeta = null) {
     if (ended || !shooter || !shooter.alive) return { hit: false };
     cancelProtectionOnFire(shooter);
+    const attackMode = attackMeta && attackMeta.attackMode === "heavy" ? "heavy" : "light";
 
     const targets = [];
     for (const v of players.values()) {
@@ -612,6 +633,7 @@ export function createBotMatchController({
       dir,
       arena: safeArena,
       targets,
+      attackMode,
     });
 
     if (!res.hit || !res.targetId) {
@@ -649,7 +671,7 @@ export function createBotMatchController({
       };
     }
 
-    const damage = computeWeaponDamage(weaponCfg, res.part, res.dist);
+    const damage = computeWeaponDamage(weaponCfg, res.part, res.dist, attackMode, Boolean(res.backstab));
     if (damage > 0) {
       victim.hp = Math.max(0, victim.hp - damage);
       if (typeof callbacks.onEventHit === "function") {
@@ -662,6 +684,7 @@ export function createBotMatchController({
           weaponId: weaponCfg.id,
           dist: Number(res.dist.toFixed(1)),
           hitPoint: res.hitPoint,
+          ...(res.backstab ? { backstab: true } : {}),
         });
       }
 
@@ -718,10 +741,11 @@ export function createBotMatchController({
     return evaluateProtectionTick(human, cfg.mode, now);
   }
 
-  function handleHumanFire(weaponId, origin, dir, tNow = nowFn()) {
+  function handleHumanFire(weaponId, origin, dir, tNow = nowFn(), attackMeta = null) {
     now = tNow;
+    if (!isWeaponAllowedForBotRule(weaponId, cfg.weaponRule)) return { hit: false };
     const weaponCfg = resolveWeaponConfig(weaponId);
-    return resolveShotCommon(human, weaponCfg, origin, dir, now);
+    return resolveShotCommon(human, weaponCfg, origin, dir, now, attackMeta);
   }
 
   function tickBotWeapon(bot, tNow) {
@@ -749,6 +773,7 @@ export function createBotMatchController({
 
   function switchBotWeapon(bot, targetWeaponId, tNow) {
     if (!WEAPONS[targetWeaponId] || bot.activeWeaponId === targetWeaponId) return;
+    if (!isWeaponAllowedForBotRule(targetWeaponId, cfg.weaponRule)) return;
     const curW = bot.weapons[bot.activeWeaponId];
     if (curW) curW.reloadEndsAt = 0;
     bot.flags &= ~(FLAG.RELOADING | FLAG.ADS);
@@ -869,20 +894,36 @@ export function createBotMatchController({
     // Smart weapon switching: Sniper switches to Glock at close range; empty M416 in CQB switches to Glock
     const activeW = bot.weapons[bot.activeWeaponId];
     if (visibleTarget) {
-      if (bot.preferredWeaponId === "sniper") {
-        if (visibleTarget.dist < 13 && bot.activeWeaponId === "sniper") {
-          switchBotWeapon(bot, "pistol", tNow);
-        } else if (visibleTarget.dist > 18 && bot.activeWeaponId === "pistol") {
+      if (cfg.weaponRule === "KNIFE") {
+        if (bot.activeWeaponId !== "knife") switchBotWeapon(bot, "knife", tNow);
+      } else if (cfg.weaponRule === "SNIPER") {
+        const noSniperAmmo = (bot.weapons.sniper?.mag || 0) <= 0;
+        if (visibleTarget.dist < 2.2 || (noSniperAmmo && visibleTarget.dist < 2.8)) {
+          if (bot.activeWeaponId !== "knife") switchBotWeapon(bot, "knife", tNow);
+        } else if (bot.activeWeaponId === "knife" && visibleTarget.dist > 4.2 && !noSniperAmmo) {
           switchBotWeapon(bot, "sniper", tNow);
         }
-      } else if (
-        bot.activeWeaponId === "m416" &&
-        activeW &&
-        activeW.mag <= 1 &&
-        visibleTarget.dist < 15 &&
-        bot.weapons.pistol.mag > 3
-      ) {
-        switchBotWeapon(bot, "pistol", tNow);
+      } else {
+        const noAmmoPrimary = (bot.weapons[bot.preferredWeaponId]?.mag || 0) <= 0 && (bot.weapons.pistol?.mag || 0) <= 0;
+        if (visibleTarget.dist < 2.0 || (noAmmoPrimary && visibleTarget.dist < 2.8)) {
+          if (bot.activeWeaponId !== "knife") switchBotWeapon(bot, "knife", tNow);
+        } else if (bot.activeWeaponId === "knife" && visibleTarget.dist > 4.2 && !noAmmoPrimary) {
+          switchBotWeapon(bot, bot.preferredWeaponId, tNow);
+        } else if (bot.preferredWeaponId === "sniper") {
+          if (visibleTarget.dist < 13 && bot.activeWeaponId === "sniper") {
+            switchBotWeapon(bot, "pistol", tNow);
+          } else if (visibleTarget.dist > 18 && bot.activeWeaponId === "pistol") {
+            switchBotWeapon(bot, "sniper", tNow);
+          }
+        } else if (
+          bot.activeWeaponId === "m416" &&
+          activeW &&
+          activeW.mag <= 1 &&
+          visibleTarget.dist < 15 &&
+          bot.weapons.pistol.mag > 3
+        ) {
+          switchBotWeapon(bot, "pistol", tNow);
+        }
       }
     } else if (bot.activeWeaponId !== bot.preferredWeaponId && bot.weapons[bot.preferredWeaponId].mag > 0) {
       switchBotWeapon(bot, bot.preferredWeaponId, tNow);
@@ -944,7 +985,9 @@ export function createBotMatchController({
       targetYaw = Math.atan2(-dx, -dz);
       targetPitch = clamp(Math.atan2(tgtAimY - botEyeY, horiz), -1.1, 1.1);
 
-      const moveFwd = visibleTarget.dist > 19 ? 0.75 : visibleTarget.dist < 6.5 ? -0.8 : 0.0;
+      const moveFwd = bot.activeWeaponId === "knife"
+        ? (visibleTarget.dist > 1.45 ? 1.0 : 0.15)
+        : (visibleTarget.dist > 19 ? 0.75 : visibleTarget.dist < 6.5 ? -0.8 : 0.0);
       const strafeWeight = wantsProne ? 0.3 : 0.85;
       const fx = -Math.sin(targetYaw);
       const fz = -Math.cos(targetYaw);
@@ -1007,7 +1050,7 @@ export function createBotMatchController({
       else if (locRight < -0.22) moveFlags |= FLAG.MOVE_LEFT;
     }
 
-    const adsNow = Boolean(visibleTarget && (bot.activeWeaponId === "sniper" || visibleTarget.dist > 14) && !isReloading && !wantsSprint);
+    const adsNow = Boolean(bot.activeWeaponId !== "knife" && visibleTarget && (bot.activeWeaponId === "sniper" || visibleTarget.dist > 14) && !isReloading && !wantsSprint);
     bot.ads = adsNow;
     bot.flags =
       (wantsCrouch ? FLAG.CROUCH : 0) |
@@ -1082,7 +1125,8 @@ export function createBotMatchController({
 
     // Weapon firing decision
     if (visibleTarget && !isReloading && wState && tNow >= (wState.equipEndsAt || 0)) {
-      if (wState.mag <= 0) {
+      if (bot.activeWeaponId === "knife" && visibleTarget.dist > 2.25) return;
+      if (!wCfg.isMelee && wState.mag <= 0) {
         startBotReload(bot, tNow);
         return;
       }
@@ -1116,8 +1160,10 @@ export function createBotMatchController({
       const sLen = Math.hypot(sx, sy, sz) || 1;
       const shotDir = { x: sx / sLen, y: sy / sLen, z: sz / sLen };
 
-      wState.mag--;
-      wState.nextFireAt = tNow + wCfg.fireInterval * (bot.activeWeaponId === "pistol" ? 1.55 : 1.1);
+      const botMeleeMode = wCfg.isMelee ? (rngFn() < 0.28 ? "heavy" : "light") : "light";
+      const cdMs = wCfg.isMelee && botMeleeMode === "heavy" ? (wCfg.heavyFireInterval || 880) : wCfg.fireInterval;
+      if (!wCfg.isMelee) wState.mag--;
+      wState.nextFireAt = tNow + cdMs * (bot.activeWeaponId === "pistol" ? 1.55 : wCfg.isMelee ? 1.15 : 1.1);
       bot.burstRemaining--;
       bot.flags |= FLAG.FIRING;
 
@@ -1128,11 +1174,12 @@ export function createBotMatchController({
           origin: eyeOrigin,
           dir: shotDir,
           seed: (tNow ^ (bot.id.charCodeAt(bot.id.length - 1) * 193)) & 0xfffff,
+          ...(wCfg.isMelee ? { meleeMode: botMeleeMode } : {}),
         });
       }
 
-      resolveShotCommon(bot, wCfg, eyeOrigin, shotDir, tNow);
-      if (wState.mag === 0) startBotReload(bot, tNow);
+      resolveShotCommon(bot, wCfg, eyeOrigin, shotDir, tNow, wCfg.isMelee ? { attackMode: botMeleeMode } : null);
+      if (!wCfg.isMelee && wState.mag === 0) startBotReload(bot, tNow);
     }
   }
 

@@ -252,19 +252,27 @@ export function createHudUi({
       }
     }
 
-    const isLow = st.mag <= Math.ceil(cfg.magSize * 0.3);
-    const amText = isReloading ? "Nạp đạn…" : `${st.mag} / ∞`;
+    const isMelee = Boolean(cfg.isMelee);
+    const isLow = !isMelee && st.mag <= Math.ceil(cfg.magSize * 0.3);
+    const amText = isMelee ? "Cận chiến" : (isReloading ? "Nạp đạn…" : `${st.mag} / ∞`);
     const amLow = isLow && !isReloading;
     const relHint = amLow && activeState === "play" && meAlive ? "block" : "none";
     if (_hudCache.amText !== amText) { _hudCache.amText = amText; $("am").textContent = amText; }
     if (_hudCache.amLow !== amLow) { _hudCache.amLow = amLow; $("am").classList.toggle("amLow", amLow); }
     if (_hudCache.relHint !== relHint) { _hudCache.relHint = relHint; $("reloadHint").style.display = relHint; }
 
-    if (_hudCache.activeSlot !== activeSlot) {
+    const hudAllowed = getHudState().allowedSlots;
+    const allowedSlots = Array.isArray(hudAllowed) ? hudAllowed : WEAPON_SLOTS;
+    const allowedKey = allowedSlots.join(",");
+    if (_hudCache.activeSlot !== activeSlot || _hudCache.allowedKey !== allowedKey) {
       _hudCache.activeSlot = activeSlot;
+      _hudCache.allowedKey = allowedKey;
       for (const s of WEAPON_SLOTS) {
         const pNode = $(`slotPill${s}`);
-        if (pNode) pNode.classList.toggle("active", s === activeSlot);
+        if (!pNode) continue;
+        const isAllowed = allowedSlots.includes(s);
+        pNode.style.display = isAllowed ? "" : "none";
+        pNode.classList.toggle("active", isAllowed && s === activeSlot);
       }
     }
 

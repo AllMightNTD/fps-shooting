@@ -5,6 +5,7 @@
 import { buildSocketPose, createSkinnedArmsController } from "/js/arm_rig.js";
 import { CHARACTER_IDS, CHARACTER_META, normalizeCharacterId } from "/js/character_catalog.js";
 import { updateTexturesAnisotropyInPlace } from "/js/graphics_quality.js";
+import { createKnifeViewmodelController } from "/js/knife_viewmodel.js";
 import {
   ALLY_IFF_META,
   DEFAULT_ENEMY_HIGHLIGHT_COLOR,
@@ -58,6 +59,8 @@ export function createAssetLoader({
   let m416WorldProto = null;
   let pistolWorldProto = null;
   let awmWorldProto = null;
+  let knifeWorldProto = null;
+  let knifeCtrl = null;
   let soldierProto = null;
   let soldierAnimations = [];
   let armsCtrl = null;
@@ -78,6 +81,10 @@ export function createAssetLoader({
   pistolViewGroup.visible = false;
 
   const sniperViewGroup = new THREE.Group();
+  const knifeViewGroup = new THREE.Group();
+  knifeViewGroup.traverse((o) => o.layers.set(VIEW_LAYER));
+  knifeViewGroup.visible = false;
+  if (vmCam && typeof vmCam.add === "function") vmCam.add(knifeViewGroup);
   function makeSocketNode(name, pos, distal, palmNormal, isRightHand) {
     const pose = buildSocketPose(pos, distal, palmNormal, isRightHand, THREE);
     const node = new THREE.Object3D();
@@ -421,6 +428,8 @@ export function createAssetLoader({
     m416ViewGroup.visible = weaponId === "m416";
     pistolViewGroup.visible = weaponId === "pistol";
     sniperViewGroup.visible = weaponId === "sniper";
+    knifeViewGroup.visible = weaponId === "knife";
+    if (weaponId === "knife") return;
     if (weaponId === "pistol") {
       muz.position.copy(pistolMuzAnchorPos);
       muzzleFlashRig.mesh.position.copy(pistolMuzAnchorPos);
@@ -516,6 +525,46 @@ export function createAssetLoader({
     if (onWeaponsUpgraded) onWeaponsUpgraded();
     if (onGunAnimZero) onGunAnimZero();
     window.__pistolLoaded = true;
+  }
+
+  function mountKnifeWorldGltf(gltf) {
+    const root = gltf.scene;
+    const matCache = new Map();
+    root.traverse((obj) => {
+      obj.layers.set(VIEW_LAYER);
+      if (!obj.isMesh) return;
+      obj.castShadow = obj.receiveShadow = true;
+      const ck = `${obj.material.uuid}:${obj.name}`;
+      if (!matCache.has(ck)) matCache.set(ck, hydratePbrMaterial(obj.material, obj.name, 1.0));
+      obj.material = matCache.get(ck);
+    });
+    knifeWorldProto = root.clone();
+    if (onWeaponsUpgraded) onWeaponsUpgraded();
+    window.__knifeWorldLoaded = true;
+  }
+
+  function mountKnifeViewmodelGltf(gltf) {
+    const root = gltf.scene;
+    const matCache = new Map();
+    root.traverse((obj) => {
+      obj.layers.set(VIEW_LAYER);
+      if (!obj.isMesh) return;
+      obj.castShadow = obj.receiveShadow = true;
+      const ck = `${obj.material.uuid}:${obj.name}`;
+      if (!matCache.has(ck)) matCache.set(ck, hydratePbrMaterial(obj.material, obj.name, 1.0));
+      obj.material = matCache.get(ck);
+    });
+    if (typeof knifeViewGroup.clear === "function") {
+      knifeViewGroup.clear();
+    } else if (Array.isArray(knifeViewGroup.children) && typeof knifeViewGroup.remove === "function") {
+      while (knifeViewGroup.children.length) knifeViewGroup.remove(knifeViewGroup.children[0]);
+    }
+    knifeViewGroup.add(root);
+    knifeCtrl = createKnifeViewmodelController(root, gltf.animations || [], THREE, { viewLayer: VIEW_LAYER });
+    knifeCtrl.playDraw();
+    applyViewmodelWeapon(SLOT_TO_WEAPON_ID[getActiveSlot()] || "m416");
+    if (onGunAnimZero) onGunAnimZero();
+    window.__knifeVmLoaded = true;
   }
 
   function mountAwmGltf(gltf) {
@@ -818,6 +867,8 @@ export function createAssetLoader({
       { key: "m416", path: "/model/dist/m416.glb", label: "M416 Tactical", mount: mountM416Gltf },
       { key: "pistol", path: "/model/dist/pistol.glb", label: "Glock-17", mount: mountPistolGltf },
       { key: "awm", path: "/model/dist/awm.glb", label: "AWM Sniper", mount: mountAwmGltf },
+      { key: "knife", path: "/model/dist/knife.glb", label: "Dao găm M9 (3P)", mount: mountKnifeWorldGltf },
+      { key: "knife_vm", path: "/model/dist/knife_vm.glb", label: "Dao găm M9 (FPP)", mount: mountKnifeViewmodelGltf },
       { key: "fps_arms", path: "/model/dist/fps_arms.glb?v=20261202", label: "Tay nhân vật FPP", mount: mountFpsArmsGltf },
       { key: "soldier", path: CHARACTER_META.swat.glbPath, label: "Chiến binh Vanguard", mount: (g) => mountCharacterGltf("swat", g) },
     ];
@@ -868,11 +919,14 @@ export function createAssetLoader({
     applySoldierTextureAnisotropy,
     applySoldierEnvMap,
     weaponSockets,
-    viewGroups: { m416ViewGroup, pistolViewGroup, pistolPivot, sniperViewGroup },
+    viewGroups: { m416ViewGroup, pistolViewGroup, pistolPivot, sniperViewGroup, knifeViewGroup },
     applyViewmodelWeapon,
     applyFpsArmsCharacter,
     loadAllSharedModelsAsync,
     mountFpsArmsGltf,
+    mountKnifeWorldGltf,
+    mountKnifeViewmodelGltf,
+    getKnife: () => ({ knifeViewGroup, knifeCtrl }),
     getSoldierBodyMats: (characterId = "swat") => {
       const { bank } = resolveCharacterBank(characterId);
       return bank ? bank.bodyMats : soldierBodyMats;
@@ -885,6 +939,7 @@ export function createAssetLoader({
         m416WorldProto,
         pistolWorldProto,
         awmWorldProto,
+        knifeWorldProto,
         soldierProto: proto,
         soldierAnimations: anims,
         resolvedCharacterId: cid,

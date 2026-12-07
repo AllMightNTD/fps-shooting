@@ -34,6 +34,7 @@ export const WEAPON_STATS = Object.freeze({
   m416: WEAPONS.m416,
   pistol: WEAPONS.pistol,
   sniper: WEAPONS.sniper,
+  knife: WEAPONS.knife,
 });
 
 export const MSG = Object.freeze({
@@ -148,8 +149,8 @@ export function getCharacterMeta(raw) {
   return CHARACTER_META[normalizeCharacterId(raw)];
 }
 
-export const SNAPSHOT_WEAPONS = Object.freeze(["m416", "pistol", "sniper"]);
-export const SNAPSHOT_WEAPON_CODE = Object.freeze({ m416: 0, pistol: 1, sniper: 2 });
+export const SNAPSHOT_WEAPONS = Object.freeze(["m416", "pistol", "sniper", "knife"]);
+export const SNAPSHOT_WEAPON_CODE = Object.freeze({ m416: 0, pistol: 1, sniper: 2, knife: 3 });
 
 /**
  * Unpack compact 20Hz tuple snapshots into normalized player objects while remaining

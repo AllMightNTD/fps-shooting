@@ -965,11 +965,12 @@ export function createSceneManager({
         vmAnim.gunAnim(0, 0);
         vmCam.layers.set(VIEW_LAYER);
 
-        const { m416ViewGroup, pistolViewGroup, sniperViewGroup } = assetLoader.viewGroups;
-        emit(0.70, "Biên dịch đồng loạt Shader M416, Glock-17, AWM & chớp lửa...");
+        const { m416ViewGroup, pistolViewGroup, sniperViewGroup, knifeViewGroup } = assetLoader.viewGroups;
+        emit(0.70, "Biên dịch đồng loạt Shader M416, Glock-17, AWM, M9 Knife & chớp lửa...");
         m416ViewGroup.visible = true;
         pistolViewGroup.visible = true;
         sniperViewGroup.visible = true;
+        if (knifeViewGroup) knifeViewGroup.visible = true;
         vmCompileMode = await compileScenePass({ renderer: R, scene: S, camera: vmCam });
         await yieldToUI();
         assetLoader.applyViewmodelWeapon(SLOT_TO_WEAPON_ID[getGameState().activeSlot] || "m416");

@@ -25,6 +25,7 @@ export const DEFAULT_BIND = Object.freeze({
   prone: ["KeyZ"],
   sprint: ["ShiftLeft"],
   reload: ["KeyR"],
+  inspect: ["KeyF"],
   slot1: ["Digit1"],
   slot2: ["Digit2"],
   slot3: ["Digit3"],
@@ -33,6 +34,9 @@ export const DEFAULT_BIND = Object.freeze({
   laser: ["KeyL"],
   zeroDown: ["BracketLeft"],
   zeroUp: ["BracketRight"],
+  toggleView: ["KeyV"],
+  toggleShoulder: ["KeyB"],
+  freeLook: ["AltLeft"],
   score: ["Tab"],
   chat: ["Enter"],
 });

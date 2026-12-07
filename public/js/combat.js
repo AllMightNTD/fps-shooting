@@ -139,6 +139,13 @@ export function createCombatSystem({
   let weapons = {};
   let activeSlot = 1;
   let prevSlot = 2;
+  let activeWeaponRule = "ALL";
+
+  const normalizeRule = (r) => (r === "SNIPER" ? "SNIPER" : r === "KNIFE" ? "KNIFE" : "ALL");
+  const getAllowedSlotsForActiveRule = () =>
+    activeWeaponRule === "KNIFE" ? [4] : activeWeaponRule === "SNIPER" ? [3, 4] : WEAPON_SLOTS;
+  const getDefaultWeaponForActiveRule = () =>
+    activeWeaponRule === "KNIFE" ? "knife" : activeWeaponRule === "SNIPER" ? "sniper" : "m416";
 
   let recoil = 0;
   let kick = 0;
@@ -150,6 +157,10 @@ export function createCombatSystem({
   let testAimHeld = false;
   let testHoldBreath = false;
   let requireFreshFireAfterRespawn = false;
+  let knifeLightIdx = 0;
+  let knifeHeavyIdx = 0;
+  let pendingKnifeAttack = null;
+  const _meleeRight = new Vec(), _meleeUp = new Vec(), _meleeProbeDir = new Vec(), _meleeBaseDir = new Vec();
 
   // Shared drone geometries/material (avoid Wave-1 allocation & GPU leaks)
   const drones = [];
@@ -196,6 +207,7 @@ export function createCombatSystem({
     scopeOut = awmScope.tick({ dt: 0, nowSec: 0 });
     prevScopeSwayX = prevScopeSwayY = 0;
     awmProjectiles.length = 0;
+    pendingKnifeAttack = null;
   }
   resetAllWeapons();
 
@@ -375,9 +387,26 @@ export function createCombatSystem({
     }
   }
 
+  function setWeaponRule(rule = "ALL") {
+    activeWeaponRule = normalizeRule(rule);
+    const allowed = getAllowedSlotsForActiveRule();
+    const defWid = getDefaultWeaponForActiveRule();
+    const defSlot = WEAPONS[defWid] ? WEAPONS[defWid].slot : allowed[0] || 1;
+    activeSlot = defSlot;
+    prevSlot = allowed.find((s) => s !== defSlot) || defSlot;
+    pendingKnifeAttack = null;
+    m416WasFiring = false;
+    m416Recoil.resetAll();
+    awmScope.cancelAutoRescope();
+    assetLoader.applyViewmodelWeapon(defWid);
+    hudUi.hud();
+    return activeWeaponRule;
+  }
+
   function switchWeapon(targetSlot) {
     const ps = getPlayState();
     if (ps.activeState !== "play" || ((ps.engineMode === "lan" || ps.engineMode === "bots") && !ps.meAlive)) return false;
+    if (!getAllowedSlotsForActiveRule().includes(targetSlot)) return false;
     const wid = SLOT_TO_WEAPON_ID[targetSlot];
     if (!wid || !WEAPONS[wid] || targetSlot === activeSlot) return false;
 
@@ -395,6 +424,7 @@ export function createCombatSystem({
     prevSlot = activeSlot;
     activeSlot = targetSlot;
     const nextCfg = WEAPONS[wid];
+    pendingKnifeAttack = null;
     if (weapons[wid]) {
       weapons[wid].equipEndsAt = performance.now() + (nextCfg.equipTimeMs || 0);
     }
@@ -402,7 +432,8 @@ export function createCombatSystem({
     m416Recoil.resetAll();
     vmAnim.onWeaponSwitched(wid);
     vmAnim.gunAnim(0, 0);
-    audioEngine.snd.click(740);
+    if (nextCfg.isMelee) audioEngine.snd.knifeDraw();
+    else audioEngine.snd.click(740);
     if (ps.engineMode === "lan") {
       net.send(MSG.SWITCH_WEAPON, { slot: targetSlot });
     }
@@ -415,7 +446,7 @@ export function createCombatSystem({
     if (ps.activeState !== "play" || ((ps.engineMode === "lan" || ps.engineMode === "bots") && !ps.meAlive)) return false;
     const nowMs = performance.now();
     const { cfg, st } = activeWeapon();
-    if (st.reloadEndsAt > nowMs || st.mag >= cfg.magSize) return false;
+    if (cfg.isMelee || st.reloadEndsAt > nowMs || st.mag >= cfg.magSize) return false;
 
     const dur = getReloadDurationMs(cfg, st.mag);
     st.isTactical = st.mag > 0;
@@ -537,24 +568,7 @@ export function createCombatSystem({
     }
 
     if (hitEntity) {
-      const d = hitEntity.object.userData.drone;
-      if (d) {
-        d.hp -= weaponId === "sniper" ? 3 : 1;
-        d.hitT = 0.08;
-        hudUi.setHitmarker(weaponId === "sniper");
-        audioEngine.snd.hit();
-        burst(hitEntity.point, 12, 3.6);
-        audioEngine.snd.surfaceImpact("metal", hitEntity.point, false);
-        if (d.st === "patrol") d.st = "chase";
-        if (d.hp <= 0) {
-          burst(d.g.position, 45, 6);
-          audioEngine.snd.boom();
-          disposeDroneEntity(d);
-          drones.splice(drones.indexOf(d), 1);
-          soloScore += 100;
-          hudUi.hud();
-        }
-      }
+      applySoloDroneHit(hitEntity, weaponId, false);
     } else if (hitWorld) {
       const imp = ballisticsVfx.spawnSurfaceImpact({
         point: hitWorld.point,
@@ -566,6 +580,118 @@ export function createCombatSystem({
       });
       audioEngine.snd.surfaceImpact(imp.surface, hitWorld.point, imp.ricochet);
     }
+  }
+
+  function applySoloDroneHit(hitEntity, weaponId, meleeHeavy = false) {
+    const d = hitEntity.object.userData.drone;
+    if (!d) return;
+    d.hp -= weaponId === "sniper" ? 3 : weaponId === "knife" ? (meleeHeavy ? 3 : 2) : 1;
+    d.hitT = 0.08;
+    hudUi.setHitmarker(weaponId === "sniper" || meleeHeavy);
+    audioEngine.snd.hit();
+    burst(hitEntity.point, 12, 3.6);
+    audioEngine.snd.surfaceImpact("metal", hitEntity.point, false);
+    if (d.st === "patrol") d.st = "chase";
+    if (d.hp <= 0) {
+      burst(d.g.position, 45, 6);
+      audioEngine.snd.boom();
+      disposeDroneEntity(d);
+      drones.splice(drones.indexOf(d), 1);
+      soloScore += 100;
+      hudUi.hud();
+    }
+  }
+
+  function raycastMeleeConeTargets(origin, dir, reach, coneRad, candidates) {
+    const tanA = Math.tan(coneRad || 0.08);
+    _meleeRight.set(1, 0, 0).applyQuaternion(cam.quaternion).normalize();
+    _meleeUp.set(0, 1, 0).applyQuaternion(cam.quaternion).normalize();
+    const offsets = [[0, 0], [tanA, 0], [-tanA, 0], [0, tanA], [0, -tanA]];
+    let best = null;
+    for (let i = 0; i < offsets.length; i++) {
+      const [ox, oy] = offsets[i];
+      _meleeProbeDir.copy(dir).addScaledVector(_meleeRight, ox).addScaledVector(_meleeUp, oy).normalize();
+      ray.set(origin, _meleeProbeDir);
+      const wHit = raycastWorldWithSurface(origin, _meleeProbeDir, reach);
+      ray.far = wHit ? wHit.dist : reach;
+      const eHit = candidates.length ? ray.intersectObjects(candidates, false)[0] : null;
+      if (eHit && (!best || eHit.distance < best.distance)) best = eHit;
+    }
+    return best;
+  }
+
+  function attackKnife(mode = "light") {
+    const ps = getPlayState();
+    if (ps.activeState !== "play" || ((ps.engineMode === "lan" || ps.engineMode === "bots") && !ps.meAlive)) return false;
+    const nowMs = performance.now();
+    const { cfg, st } = activeWeapon();
+    if (!cfg || !cfg.isMelee || ps.isSprinting || nowMs < (st.equipEndsAt || 0) || nowMs < st.nextFireAt) return false;
+
+    const meleeMode = mode === "heavy" ? "heavy" : "light";
+    const interval = meleeMode === "heavy" ? (cfg.heavyFireInterval || 880) : (cfg.fireInterval || 460);
+    const combo = meleeMode === "heavy" ? knifeHeavyIdx++ : knifeLightIdx++;
+    st.nextFireAt = nowMs + interval;
+
+    vmAnim.onKnifeAttack(meleeMode, combo);
+    if (meleeMode === "heavy") audioEngine.snd.knifeStab();
+    else audioEngine.snd.knifeSlash();
+    shake = Math.min(0.18, shake + (meleeMode === "heavy" ? 0.045 : 0.025));
+
+    pendingKnifeAttack = { executeAt: nowMs + (cfg.hitDelayMs || 140), meleeMode };
+    return true;
+  }
+
+  function executeKnifeApexStrike(nowMs) {
+    if (!pendingKnifeAttack || nowMs < pendingKnifeAttack.executeAt) return;
+    const { meleeMode } = pendingKnifeAttack;
+    pendingKnifeAttack = null;
+
+    const ps = getPlayState();
+    const { cfg } = activeWeapon();
+    if (!cfg || !cfg.isMelee || ps.activeState !== "play") return;
+    if ((ps.engineMode === "lan" || ps.engineMode === "bots") && !ps.meAlive) return;
+
+    cam.rotation.set(ps.pitch, ps.yaw, 0);
+    cam.updateMatrixWorld(true);
+    ray.setFromCamera({ x: 0, y: 0 }, cam);
+    _meleeBaseDir.copy(ray.ray.direction);
+    const reach = meleeMode === "heavy" ? (cfg.heavyMaxRange || 2.55) : (cfg.maxRange || 2.35);
+    const seed = (Math.random() * 999999) | 0;
+    const candidates = gatherEnemyTargets();
+    const entityHit = raycastMeleeConeTargets(ray.ray.origin, _meleeBaseDir, reach, cfg.coneHalfAngleRad, candidates);
+    const worldHit = raycastWorldWithSurface(ray.ray.origin, _meleeBaseDir, reach);
+    const hitEntity = entityHit && (!worldHit || entityHit.distance <= worldHit.distance) ? entityHit : null;
+    const hitWorld = !hitEntity && worldHit ? worldHit : null;
+
+    if (ps.engineMode === "lan") {
+      if (typeof flushStateBeforeFire === "function") flushStateBeforeFire();
+      net.send(MSG.FIRE, { ...buildLanFirePayload(cfg.id, ray.ray.origin, _meleeBaseDir, seed, ps.pitch), meleeMode });
+      if (hitEntity) audioEngine.snd.knifeHitFlesh(meleeMode === "heavy", false);
+      else applyShotImpact({ hitEntity: null, hitWorld, dir: _meleeBaseDir, shotSeed: seed, weaponId: cfg.id });
+    } else if (ps.engineMode === "bots" && typeof onBotFire === "function") {
+      const botRes = onBotFire(cfg.id, ray.ray.origin, _meleeBaseDir, seed, { attackMode: meleeMode });
+      if (botRes && botRes.hit) {
+        audioEngine.snd.knifeHitFlesh(meleeMode === "heavy", Boolean(botRes.damage >= 150));
+      } else if (hitWorld) {
+        applyShotImpact({ hitEntity: null, hitWorld, dir: _meleeBaseDir, shotSeed: seed, weaponId: cfg.id });
+      }
+    } else {
+      if (hitEntity) {
+        applySoloDroneHit(hitEntity, cfg.id, meleeMode === "heavy");
+      } else if (hitWorld) {
+        applyShotImpact({ hitEntity: null, hitWorld, dir: _meleeBaseDir, shotSeed: seed, weaponId: cfg.id });
+      }
+    }
+  }
+
+  function inspectKnife() {
+    const ps = getPlayState();
+    if (ps.activeState !== "play" || ((ps.engineMode === "lan" || ps.engineMode === "bots") && !ps.meAlive)) return false;
+    const { cfg } = activeWeapon();
+    if (!cfg || !cfg.isMelee || ps.isSprinting) return false;
+    vmAnim.onKnifeInspect();
+    audioEngine.snd.knifeInspect();
+    return true;
   }
 
   function stepAwmProjectiles(dt) {
@@ -739,6 +865,7 @@ export function createCombatSystem({
     requireFreshFireAfterRespawn = false;
     const nowMs = performance.now();
     const { cfg, st } = activeWeapon();
+    if (cfg.isMelee) return attackKnife("light");
 
     if (st.reloadEndsAt > nowMs || nowMs < (st.equipEndsAt || 0) || ps.isSprinting) return false;
     if (st.mag <= 0) {
@@ -829,6 +956,25 @@ export function createCombatSystem({
       shotIdx = av.shotSeq;
     }
 
+    if (weaponId === "knife") {
+      _remFrom.set(ev.origin.x, ev.origin.y, ev.origin.z);
+      _remDir.set(ev.dir.x, ev.dir.y, ev.dir.z).normalize();
+      if (av) {
+        av.meleeSwingUntil = performance.now() + 260;
+        av.meleeMode = ev.meleeMode === "heavy" ? "heavy" : "light";
+        av.flashTimer = 0;
+        if (av.muzFlash) av.muzFlash.visible = false;
+      }
+      const wHit = raycastWorldWithSurface(_remFrom, _remDir, ev.meleeMode === "heavy" ? 2.55 : 2.35);
+      if (wHit) {
+        const imp = ballisticsVfx.spawnSurfaceImpact({ point: wHit.point, normal: wHit.normal, incomingDir: _remDir, surface: wHit.surface, seed, weaponId });
+        audioEngine.snd.surfaceImpact(imp.surface, wHit.point, imp.ricochet);
+      }
+      const spatial = audioEngine.computeSpatialAudio(_remFrom);
+      audioEngine.snd.remoteKnifeSwing(spatial.dist, spatial.pan, ev.meleeMode || "light");
+      return { worldHit: wHit, impactRes: null, whiz: null };
+    }
+
     _remFrom.set(ev.origin.x, ev.origin.y, ev.origin.z);
     _remDir.set(ev.dir.x, ev.dir.y, ev.dir.z);
     if (_remDir.lengthSq() < 1e-6) _remDir.set(0, 0, -1);
@@ -911,6 +1057,7 @@ export function createCombatSystem({
     }
 
     input.endFrame();
+    executeKnifeApexStrike(nowMs);
 
     if (isM416Active) {
       const recoilDeltaDeg = m416Recoil.tick(nowMs / 1000, dt);
@@ -978,8 +1125,13 @@ export function createCombatSystem({
     resetAllWeapons,
     activeWeapon,
     switchWeapon,
+    setWeaponRule,
+    getWeaponRule: () => activeWeaponRule,
+    getAllowedSlots: getAllowedSlotsForActiveRule,
     reload,
     shoot,
+    attackKnife,
+    inspectKnife,
     spawnHitSparks: (pt, colorHex = 0xffb85c) => {
       if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) && Number.isFinite(pt.z)) {
         burst(new Vec(pt.x, pt.y, pt.z), 10, 3.2, colorHex);
@@ -1017,6 +1169,7 @@ export function createCombatSystem({
       scopeOut = awmScope.tick({ dt: 0, nowSec: 0 });
       prevScopeSwayX = prevScopeSwayY = 0;
       awmProjectiles.length = 0;
+      pendingKnifeAttack = null;
     },
     getTestAimHeld: () => testAimHeld,
     setTestAimHeld: (v) => { testAimHeld = Boolean(v); },
@@ -1030,6 +1183,7 @@ export function createCombatSystem({
       lastHorizSpeed = 0;
       localShotSeq = 0;
       testAimHeld = false;
+      pendingKnifeAttack = null;
     },
     resetOnStop: () => {
       flash = 0;
@@ -1045,6 +1199,7 @@ export function createCombatSystem({
       awmProjectiles.length = 0;
       testHoldBreath = false;
       testAimHeld = false;
+      pendingKnifeAttack = null;
     },
     syncMagazineResetOnReloadComplete(nowMs) {
       const { cfg, st } = activeWeapon();

@@ -492,15 +492,18 @@ export function createRemotePlayersManager({
 
   function syncRemoteWeaponVisibility(av) {
     const wid = av.weaponId || "m416";
-    if (av.m416Mesh) av.m416Mesh.visible = wid !== "pistol" && wid !== "sniper";
+    if (av.m416Mesh) av.m416Mesh.visible = wid !== "pistol" && wid !== "sniper" && wid !== "knife";
     if (av.pistolMesh) av.pistolMesh.visible = wid === "pistol";
     if (av.awmMesh) av.awmMesh.visible = wid === "sniper";
+    if (av.knifeMesh) av.knifeMesh.visible = wid === "knife";
     av.muzNode =
-      wid === "pistol"
-        ? av.pistolMuzNode || av.m416MuzNode
-        : wid === "sniper"
-          ? av.awmMuzNode || av.m416MuzNode
-          : av.m416MuzNode;
+      wid === "knife"
+        ? null
+        : wid === "pistol"
+          ? av.pistolMuzNode || av.m416MuzNode
+          : wid === "sniper"
+            ? av.awmMuzNode || av.m416MuzNode
+            : av.m416MuzNode;
   }
 
   function attachWeaponToRig(av) {
@@ -524,7 +527,7 @@ export function createRemotePlayersManager({
       attachParent = av.weaponPivot;
     }
 
-    const { m416WorldProto, pistolWorldProto, awmWorldProto } = getPrototypes();
+    const { m416WorldProto, pistolWorldProto, awmWorldProto, knifeWorldProto } = getPrototypes();
     if (!av.m416Mesh && m416WorldProto) {
       const w = m416WorldProto.clone();
       w.traverse((o) => {
@@ -555,7 +558,15 @@ export function createRemotePlayersManager({
       av.awmMesh = aw;
       av.awmMuzNode = aw.getObjectByName("muzzle_anchor") || null;
     }
-    av.weaponAttached = Boolean(av.m416Mesh || av.pistolMesh || av.awmMesh);
+    if (!av.knifeMesh && knifeWorldProto) {
+      const kw = knifeWorldProto.clone();
+      kw.traverse((o) => o.layers.set(0));
+      kw.scale.setScalar(1.0);
+      kw.position.set(0.0, 0.014, -0.045);
+      attachParent.add(kw);
+      av.knifeMesh = kw;
+    }
+    av.weaponAttached = Boolean(av.m416Mesh || av.pistolMesh || av.awmMesh || av.knifeMesh);
     syncRemoteWeaponVisibility(av);
   }
 
@@ -805,6 +816,45 @@ export function createRemotePlayersManager({
     }
   }
 
+  function applyKnifeStancePose(av, rig, contQuat, aimPitch = 0, nowMs = performance.now()) {
+    if (!rig || !rig.rightArmBone || !rig.weaponMount || !_charFwd) return;
+    if (typeof rig.root.updateMatrixWorld === "function") rig.root.updateMatrixWorld(true);
+    _charFwd.set(0, Math.sin(aimPitch) * 0.65, -1).normalize().applyQuaternion(contQuat);
+    _charUp.set(0, 1, 0).applyQuaternion(contQuat).normalize();
+    _charRight.set(1, 0, 0).applyQuaternion(contQuat).normalize();
+
+    const swingRem = av && av.meleeSwingUntil > nowMs ? (av.meleeSwingUntil - nowMs) / 260 : 0;
+    const p = swingRem > 0 ? Math.sin((1 - swingRem) * Math.PI) : 0;
+    const isHeavy = av && av.meleeMode === "heavy";
+    const fwdOff = isHeavy ? 0.34 + 0.28 * p : 0.34 + 0.14 * p;
+    const rightOff = isHeavy ? 0.16 - 0.10 * p : 0.20 - 0.36 * p;
+    const upOff = isHeavy ? -0.10 + 0.06 * p : -0.11 + 0.08 * Math.sin(p * Math.PI);
+
+    if (rig.spineBone && typeof rig.spineBone.getWorldPosition === "function") {
+      rig.spineBone.getWorldPosition(_targetRightP);
+    } else {
+      rig.weaponMount.getWorldPosition(_targetRightP);
+    }
+    _targetRightP
+      .addScaledVector(_charFwd, fwdOff)
+      .addScaledVector(_charRight, rightOff)
+      .addScaledVector(_charUp, upOff);
+
+    if (rig.rightForeArmBone && rig.rightHandBone) {
+      _poleWorld.copy(_charUp).multiplyScalar(-0.82).addScaledVector(_charRight, 0.48);
+      solveRigTwoBoneArm(rig.rightArmBone, rig.rightForeArmBone, rig.rightHandBone, _targetRightP, _poleWorld);
+    } else {
+      swingBoneTowardWorldPoint(rig.rightArmBone, rig.weaponMount, _targetRightP);
+    }
+
+    if (rig.leftArmBone && rig.leftForeArmBone && rig.leftHandBone && rig.spineBone) {
+      rig.spineBone.getWorldPosition(_targetP);
+      _targetP.addScaledVector(_charFwd, 0.28).addScaledVector(_charRight, -0.18).addScaledVector(_charUp, -0.12);
+      _poleWorld.copy(_charUp).multiplyScalar(-0.86).addScaledVector(_charRight, -0.42);
+      solveRigTwoBoneArm(rig.leftArmBone, rig.leftForeArmBone, rig.leftHandBone, _targetP, _poleWorld);
+    }
+  }
+
   function createRemoteAvatar(p) {
     const container = new THREE.Group();
     const relation = resolveRelationForTeam(p.team);
@@ -840,6 +890,7 @@ export function createRemotePlayersManager({
       m416Mesh: null,
       pistolMesh: null,
       awmMesh: null,
+      knifeMesh: null,
       m416MuzNode: null,
       pistolMuzNode: null,
       awmMuzNode: null,
@@ -907,7 +958,7 @@ export function createRemotePlayersManager({
       av.container.remove(av.weaponPivot);
       av.weaponPivot = null;
     }
-    av.muzNode = av.m416Mesh = av.pistolMesh = av.awmMesh = av.m416MuzNode = av.pistolMuzNode = av.awmMuzNode = null;
+    av.muzNode = av.m416Mesh = av.pistolMesh = av.awmMesh = av.knifeMesh = av.m416MuzNode = av.pistolMuzNode = av.awmMuzNode = null;
     av.container.add(av.rig.root);
     attachWeaponToRig(av);
     applyAvatarRelation(av, relation);
@@ -992,6 +1043,7 @@ export function createRemotePlayersManager({
     let hasHandAim = false;
     if (
       av.weaponId !== "pistol" &&
+      av.weaponId !== "knife" &&
       rig.leftHandBone &&
       typeof rig.leftHandBone.getWorldPosition === "function"
     ) {
@@ -1075,6 +1127,7 @@ export function createRemotePlayersManager({
       m416Mesh: null,
       pistolMesh: null,
       awmMesh: null,
+      knifeMesh: null,
       m416MuzNode: null,
       pistolMuzNode: null,
       awmMuzNode: null,
@@ -1568,7 +1621,9 @@ export function createRemotePlayersManager({
         // or seat M416/AWM stock into right shoulder with athletic combat stance & bent support arm
         if (_contQuat && !isProne) {
           _contQuat.copy(av.container.quaternion);
-          if (av.weaponId === "pistol") {
+          if (av.weaponId === "knife") {
+            applyKnifeStancePose(av, rig, _contQuat, pose.pitch, nowMs);
+          } else if (av.weaponId === "pistol") {
             applyTwoHandedPistolPose(rig, _contQuat, isProne, pose.pitch);
           } else if (desiredState === "idle" || desiredState === "run") {
             applyTacticalRifleStance(rig, _contQuat, desiredState, pose.pitch);
@@ -1615,7 +1670,10 @@ export function createRemotePlayersManager({
 
       stepAvatarFootsteps(av, pose, { dt, horizStep, isTeleportStep, isMovingPose, estVy, isProne, targetCrouch });
 
-      if (av.flashTimer > 0) {
+      if (av.weaponId === "knife") {
+        av.flashTimer = 0;
+        av.muzFlash.visible = false;
+      } else if (av.flashTimer > 0) {
         av.flashTimer -= dt;
         if (av.muzNode) {
           av.muzNode.getWorldPosition(_muzWorldPos);

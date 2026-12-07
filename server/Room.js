@@ -7,7 +7,7 @@ import { Match } from "./Match.js";
 import { FFAMode } from "./modes/FFA.js";
 import { TDMMode } from "./modes/TDM.js";
 import { ERR, GAME_MODE, MAP_LIST, MSG, ROOM_STATE, normalizeCharacterId, sanitizeText } from "./protocol.js";
-import { createDefaultWeaponsState } from "./weapons.js";
+import { createDefaultWeaponsState, getDefaultWeaponForRule, normalizeWeaponRule } from "./weapons.js";
 
 export const STARTING_COUNTDOWN_SEC = 5;
 export const ENDING_DURATION_MS = 10000;
@@ -55,6 +55,7 @@ export class Room {
         ? options.password.trim().slice(0, 24)
         : null;
     this.mode = MODE_IMPLS[options.mode] ? options.mode : GAME_MODE.TDM;
+    this.weaponRule = normalizeWeaponRule(options.weaponRule);
     this.map = VALID_MAPS.has(options.map) ? options.map : "military";
     this.killLimit = clampInt(options.killLimit, 1, 100, this.mode === GAME_MODE.TDM ? 30 : 20);
     this.timeLimit = clampInt(options.timeLimit, 60, 1200, 600);
@@ -89,6 +90,7 @@ export class Room {
       id: this.id,
       name: this.name,
       mode: this.mode,
+      weaponRule: this.weaponRule,
       map: this.map,
       killLimit: this.killLimit,
       timeLimit: this.timeLimit,
@@ -172,6 +174,7 @@ export class Room {
     }
 
     const team = this.modeImpl.assignTeamOnJoin(this, preferredTeam);
+    const defWid = getDefaultWeaponForRule(this.weaponRule);
     const player = {
       id: session.id,
       name: session.name,
@@ -184,8 +187,8 @@ export class Room {
       headshots: 0,
       alive: false,
       hp: 100,
-      activeWeaponId: "m416",
-      prevWeaponId: "m416",
+      activeWeaponId: defWid,
+      prevWeaponId: defWid,
       weapons: createDefaultWeaponsState(),
       x: 0,
       y: 0,
@@ -338,6 +341,9 @@ export class Room {
     }
     const prevMode = this.mode;
     if (MODE_IMPLS[settings.mode]) this.mode = settings.mode;
+    if (settings.weaponRule !== undefined) {
+      this.weaponRule = normalizeWeaponRule(settings.weaponRule);
+    }
     if (VALID_MAPS.has(settings.map)) this.map = settings.map;
     if (settings.killLimit !== undefined) {
       this.killLimit = clampInt(settings.killLimit, 1, 100, this.killLimit);

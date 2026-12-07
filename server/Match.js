@@ -24,8 +24,10 @@ import {
   WEAPONS,
   computeWeaponDamage,
   createDefaultWeaponsState,
+  getDefaultWeaponForRule,
   getMoveSpeedMultiplier,
   getReloadDurationMs,
+  isWeaponAllowedForRule,
   resolveWeaponConfig,
 } from "./weapons.js";
 
@@ -107,14 +109,15 @@ export class Match {
     this.matchEndsAt = now + this.room.timeLimit * 1000;
     this.room.teamScores = { A: 0, B: 0 };
     this.resetAntiCheatAndHistory();
+    const defWid = getDefaultWeaponForRule(this.room.weaponRule);
     for (const p of this.room.players.values()) {
       p.kills = 0;
       p.deaths = 0;
       p.headshots = 0;
       p.spawnEpoch = 0;
       p.lastDeathPos = null;
-      p.activeWeaponId = "m416";
-      p.prevWeaponId = "m416";
+      p.activeWeaponId = defWid;
+      p.prevWeaponId = defWid;
       p.moveAllowance = MOVE_ALLOWANCE_MAX;
       this.spawnPlayer(p, now);
     }
@@ -134,7 +137,11 @@ export class Match {
     player.prevFlags = 0;
     player.hp = 100;
     player.alive = true;
-    player.activeWeaponId = player.activeWeaponId && WEAPONS[player.activeWeaponId] ? player.activeWeaponId : "m416";
+    const defWid = getDefaultWeaponForRule(this.room.weaponRule);
+    player.activeWeaponId =
+      player.activeWeaponId && WEAPONS[player.activeWeaponId] && isWeaponAllowedForRule(player.activeWeaponId, this.room.weaponRule)
+        ? player.activeWeaponId
+        : defWid;
     player.prevWeaponId = player.activeWeaponId;
     player.lastFiredWeaponId = player.activeWeaponId;
     player.weapons = createDefaultWeaponsState();
@@ -337,6 +344,7 @@ export class Match {
 
     const targetCfg = resolveWeaponConfig(msg.slot ?? msg.id);
     if (!targetCfg || !player.weapons[targetCfg.id]) return false;
+    if (!isWeaponAllowedForRule(targetCfg, this.room.weaponRule)) return false;
     if (player.activeWeaponId === targetCfg.id) {
       this.syncPlayerWeapons(player, now);
       return true;
@@ -380,7 +388,10 @@ export class Match {
     this.tickWeapon(player, now);
     const w = player.weapons[player.activeWeaponId];
     const cfg = resolveWeaponConfig(player.activeWeaponId);
-    if (!w || w.reloadEndsAt > 0 || w.mag >= cfg.magSize) return false;
+    if (!isWeaponAllowedForRule(cfg, this.room.weaponRule)) {
+      return { ok: false, code: ERR.INVALID_STATE, message: "Vũ khí này bị khóa trong chế độ hiện tại" };
+    }
+    if (!w || cfg.isMelee || w.reloadEndsAt > 0 || w.mag >= cfg.magSize) return false;
 
     const dur = getReloadDurationMs(cfg, w.mag);
     w.reloadEndsAt = now + dur;
@@ -424,6 +435,9 @@ export class Match {
     this.tickWeapon(player, now);
     const w = player.weapons[player.activeWeaponId];
     const cfg = resolveWeaponConfig(player.activeWeaponId);
+    if (!isWeaponAllowedForRule(cfg, this.room.weaponRule)) {
+      return { ok: false, code: ERR.INVALID_STATE, message: "Vũ khí này bị khóa trong chế độ hiện tại" };
+    }
 
     const sentFlags = Number.isInteger(msg.flags) ? (msg.flags & 0x7ff) : player.flags || 0;
     if (sentFlags & FLAG.SPRINT) {
@@ -436,7 +450,7 @@ export class Match {
       return { ok: false, code: ERR.INVALID_STATE, message: "Không thể bắn khi đang chạy nước rút" };
     }
 
-    if (!w || w.reloadEndsAt > 0 || w.mag <= 0) {
+    if (!w || w.reloadEndsAt > 0 || (!cfg.isMelee && w.mag <= 0)) {
       const remMs = w && w.reloadEndsAt > now ? w.reloadEndsAt - now : 0;
       this.room.sendTo(player.id, {
         type: MSG.AMMO,
@@ -472,8 +486,13 @@ export class Match {
 
     // Firing cancels both i-frames & spawn protection immediately (zero-abuse rule)
     cancelProtectionOnFire(player);
-    w.mag--;
-    w.nextFireAt = Math.max(now, w.nextFireAt || 0) + cfg.fireInterval;
+    const meleeMode = cfg.isMelee && msg.meleeMode === "heavy" ? "heavy" : "light";
+    const fireIntervalMs =
+      cfg.isMelee && meleeMode === "heavy"
+        ? (cfg.heavyFireInterval || 880)
+        : cfg.fireInterval;
+    if (!cfg.isMelee) w.mag--;
+    w.nextFireAt = Math.max(now, w.nextFireAt || 0) + fireIntervalMs;
     player.lastShotAt = now;
     player.lastFiredWeaponId = w.id;
 
@@ -528,6 +547,7 @@ export class Match {
       origin: originCheck.origin,
       dir: dirCheck.dir,
       seed,
+      ...(cfg.isMelee ? { meleeMode } : {}),
     });
 
     let hitOutcome = { hit: false };
@@ -552,6 +572,7 @@ export class Match {
         dir: dirCheck.dir,
         arena,
         targets,
+        attackMode: meleeMode,
       });
 
       if (shotRes.hit && shotRes.targetId) {
@@ -583,7 +604,7 @@ export class Match {
               hitPoint: shotRes.hitPoint,
             };
           } else {
-            const damage = computeWeaponDamage(cfg, shotRes.part, shotRes.dist);
+            const damage = computeWeaponDamage(cfg, shotRes.part, shotRes.dist, meleeMode, Boolean(shotRes.backstab));
             if (damage > 0) {
               victim.hp = Math.max(0, victim.hp - damage);
               this.room.broadcast({
@@ -596,6 +617,7 @@ export class Match {
                 weaponId: cfg.id,
                 dist: Number(shotRes.dist.toFixed(1)),
                 hitPoint: shotRes.hitPoint,
+                ...(shotRes.backstab ? { backstab: true } : {}),
               });
               hitOutcome = {
                 hit: true,

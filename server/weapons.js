@@ -50,7 +50,7 @@ export const TEAM_META = Object.freeze({
 
 export const BASE_MOVE_SPEED = 5.8;
 
-export const WEAPON_SLOTS = Object.freeze([1, 2, 3]);
+export const WEAPON_SLOTS = Object.freeze([1, 2, 3, 4]);
 
 export const WEAPONS = Object.freeze({
   m416: Object.freeze({
@@ -127,13 +127,95 @@ export const WEAPONS = Object.freeze({
       dragK: 0.00015,
     }),
   }),
+  knife: Object.freeze({
+    id: "knife",
+    slot: 4,
+    name: "M9 Bayonet",
+    slotLabel: "DAO GĂM",
+    isMelee: true,
+    magSize: 1,
+    fireInterval: 460,
+    heavyFireInterval: 880,
+    tacticalReloadTime: 0,
+    reloadTime: 0,
+    equipTimeMs: 360,
+    hitDelayMs: 140,
+    coneHalfAngleRad: 0.08,
+    moveSpeedMult: 1.12,
+    auto: false,
+    maxRange: 2.35,
+    heavyMaxRange: 2.55,
+    baseSpread: 0,
+    adsSpread: 0,
+    adsFov: 75,
+    scopeOverlay: false,
+    recoil: 0,
+    kickHip: 0,
+    kickAds: 0,
+    damage: Object.freeze({ head: 75, body: 50, limb: 40 }),
+    heavyDamage: Object.freeze({ head: 150, body: 75, limb: 60 }),
+    backstabDamage: 150,
+  }),
 });
 
 export const SLOT_TO_WEAPON_ID = Object.freeze({
   1: "m416",
   2: "pistol",
   3: "sniper",
+  4: "knife",
 });
+
+export const WEAPON_RULE = Object.freeze({
+  ALL: "ALL",
+  SNIPER: "SNIPER",
+  KNIFE: "KNIFE",
+});
+
+export const WEAPON_RULE_META = Object.freeze({
+  ALL: Object.freeze({
+    id: "ALL",
+    label: "Đủ vũ khí",
+    shortLabel: "Tất cả",
+    allowedSlots: Object.freeze([1, 2, 3, 4]),
+    defaultWeaponId: "m416",
+  }),
+  SNIPER: Object.freeze({
+    id: "SNIPER",
+    label: "Súng ngắm (AWM)",
+    shortLabel: "Súng ngắm",
+    allowedSlots: Object.freeze([3, 4]),
+    defaultWeaponId: "sniper",
+  }),
+  KNIFE: Object.freeze({
+    id: "KNIFE",
+    label: "Đấu dao (Chỉ Dao)",
+    shortLabel: "Đấu dao",
+    allowedSlots: Object.freeze([4]),
+    defaultWeaponId: "knife",
+  }),
+});
+
+export function normalizeWeaponRule(raw) {
+  if (typeof raw !== "string") return WEAPON_RULE.ALL;
+  const upper = raw.trim().toUpperCase();
+  return WEAPON_RULE_META[upper] ? upper : WEAPON_RULE.ALL;
+}
+
+export function getAllowedSlotsForRule(rule) {
+  return (WEAPON_RULE_META[normalizeWeaponRule(rule)] || WEAPON_RULE_META.ALL).allowedSlots;
+}
+
+export function getDefaultWeaponForRule(rule) {
+  return (WEAPON_RULE_META[normalizeWeaponRule(rule)] || WEAPON_RULE_META.ALL).defaultWeaponId;
+}
+
+export function isWeaponAllowedForRule(weaponOrId, rule) {
+  const cfg = typeof weaponOrId === "string" || typeof weaponOrId === "number"
+    ? resolveWeaponConfig(weaponOrId)
+    : weaponOrId;
+  if (!cfg) return false;
+  return getAllowedSlotsForRule(rule).includes(cfg.slot);
+}
 
 export function resolveWeaponConfig(idOrSlot) {
   if (typeof idOrSlot === "number" && SLOT_TO_WEAPON_ID[idOrSlot]) {
@@ -225,17 +307,23 @@ export function computeFalloffMultiplier(weaponOrId, distanceMeters = 0) {
 /**
  * Authoritative weapon damage for a hit zone and distance (0 if out of range or invalid part).
  */
-export function computeWeaponDamage(weaponOrId, part, distanceMeters = 0) {
+export function computeWeaponDamage(weaponOrId, part, distanceMeters = 0, attackMode = "light", isBackstab = false) {
   const cfg = typeof weaponOrId === "string" || typeof weaponOrId === "number"
     ? resolveWeaponConfig(weaponOrId)
     : weaponOrId;
-  if (!cfg || !cfg.damage || !Object.prototype.hasOwnProperty.call(cfg.damage, part)) {
+  const isHeavy = Boolean(cfg && cfg.isMelee && attackMode === "heavy");
+  const dmgTable = isHeavy && cfg.heavyDamage ? cfg.heavyDamage : cfg && cfg.damage;
+  if (!cfg || !dmgTable || !Object.prototype.hasOwnProperty.call(dmgTable, part)) {
     return 0;
   }
-  const base = cfg.damage[part];
+  const base = dmgTable[part];
   if (!Number.isFinite(base) || base <= 0) return 0;
   const d = Number.isFinite(distanceMeters) && distanceMeters > 0 ? distanceMeters : 0;
-  if (Number.isFinite(cfg.maxRange) && d > cfg.maxRange) return 0;
+  const effectiveMaxRange = isHeavy && Number.isFinite(cfg.heavyMaxRange) ? cfg.heavyMaxRange : cfg.maxRange;
+  if (Number.isFinite(effectiveMaxRange) && d > effectiveMaxRange) return 0;
+  if (isHeavy && isBackstab && Number.isFinite(cfg.backstabDamage)) {
+    return Math.max(base, cfg.backstabDamage);
+  }
   const mult = computeFalloffMultiplier(cfg, d);
   return Math.max(1, Math.round(base * mult));
 }

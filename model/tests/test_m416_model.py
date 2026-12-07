@@ -169,7 +169,7 @@ class TestM416BuildPipeline(unittest.TestCase):
 
             # Act
             artifacts = build_all(output_dir=out_dir, texture_size=128, seed=42)
-            self.assertEqual({a.name for a in artifacts}, {"m416", "pistol", "awm", "fps_arms", "soldier"})
+            self.assertEqual({a.name for a in artifacts}, {"m416", "pistol", "awm", "knife", "knife_vm", "fps_arms", "soldier"})
             m416_art = next(a for a in artifacts if a.name == "m416")
             glb_bytes = m416_art.glb_path.read_bytes()
             bundle_text = m416_art.bundle_path.read_text(encoding="utf-8")

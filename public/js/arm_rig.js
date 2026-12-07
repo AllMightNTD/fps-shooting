@@ -102,6 +102,25 @@ const WEAPON_FINGER_PROFILES = Object.freeze({
       pink: [[-0.40, 0.0, 0.0], [-0.38, 0.0, 0.0], [-0.28, 0.0, 0.0]],
     }),
   }),
+  knife: Object.freeze({
+    // Relaxed CQB guard hand (thumb tucked, fingers curved loosely)
+    leftSupport: Object.freeze({
+      thumb: [[-0.22, 0.16, -0.06], [-0.18, 0.0, 0.0], [-0.12, 0.0, 0.0]],
+      point: [[-0.36, 0.0, 0.0], [-0.42, 0.0, 0.0], [-0.28, 0.0, 0.0]],
+      middle: [[-0.42, 0.0, 0.0], [-0.48, 0.0, 0.0], [-0.32, 0.0, 0.0]],
+      ring: [[-0.46, 0.0, 0.0], [-0.52, 0.0, 0.0], [-0.36, 0.0, 0.0]],
+      pink: [[-0.44, 0.0, 0.0], [-0.46, 0.0, 0.0], [-0.32, 0.0, 0.0]],
+    }),
+    // Firm fist clenched snugly around M9 handle (zero floating trigger finger)
+    rightGrip: Object.freeze({
+      thumb: [[-0.32, 0.36, 0.08], [-0.36, 0.0, 0.0], [-0.24, 0.0, 0.0]],
+      indexIdle: [[-0.54, 0.06, 0.0], [-0.66, 0.0, 0.0], [-0.44, 0.0, 0.0]],
+      indexFire: [[-0.58, 0.08, 0.0], [-0.72, 0.0, 0.0], [-0.48, 0.0, 0.0]],
+      middle: [[-0.58, 0.0, 0.0], [-0.68, 0.0, 0.0], [-0.46, 0.0, 0.0]],
+      ring: [[-0.54, 0.0, 0.0], [-0.64, 0.0, 0.0], [-0.42, 0.0, 0.0]],
+      pink: [[-0.48, 0.0, 0.0], [-0.56, 0.0, 0.0], [-0.38, 0.0, 0.0]],
+    }),
+  }),
 });
 
 export function buildSocketPose(pos, distal, palmNormal, isRightHand, MathApi) {

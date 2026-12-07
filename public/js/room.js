@@ -41,6 +41,7 @@ export function createRoomController({
 
   const setMapEl = document.getElementById("roomSetMap");
   const setModeEl = document.getElementById("roomSetMode");
+  const setRuleEl = document.getElementById("roomSetWeaponRule");
   const setKillEl = document.getElementById("roomSetKills");
   const setTimeEl = document.getElementById("roomSetTime");
   const setMaxEl = document.getElementById("roomSetMax");
@@ -175,6 +176,7 @@ export function createRoomController({
     }
     const nextMap = patch.map !== undefined ? patch.map : (setMapEl ? setMapEl.value : currentRoom.map);
     const nextMode = patch.mode !== undefined ? patch.mode : (setModeEl ? setModeEl.value : currentRoom.mode);
+    const nextRule = patch.weaponRule !== undefined ? patch.weaponRule : (setRuleEl ? setRuleEl.value : currentRoom.weaponRule || "ALL");
     const nextKills = patch.killLimit !== undefined ? Number(patch.killLimit) : Number(setKillEl?.value ?? currentRoom.killLimit);
     const nextTime = patch.timeLimit !== undefined ? Number(patch.timeLimit) : Number(setTimeEl?.value ?? currentRoom.timeLimit);
     const nextMax = patch.maxPlayers !== undefined ? Number(patch.maxPlayers) : Number(setMaxEl?.value ?? currentRoom.maxPlayers);
@@ -183,6 +185,7 @@ export function createRoomController({
     net.send(MSG.ROOM_SETTINGS, {
       map: nextMap,
       mode: nextMode,
+      weaponRule: nextRule,
       killLimit: nextKills,
       timeLimit: nextTime,
       maxPlayers: nextMax,
@@ -244,9 +247,10 @@ export function createRoomController({
           : safeMap === "desert"
             ? "Khu Sa Mạc"
             : "Khu Quân Sự Cũ";
+    const ruleLabel = room.weaponRule === "SNIPER" ? " • Súng ngắm" : room.weaponRule === "KNIFE" ? " • Đấu dao" : "";
     titleEl.textContent = (room.hasPassword ? "🔐 " : "") + room.name;
     metaEl.textContent =
-      `${isTdm ? "Đấu Đội (TDM)" : "Đấu Đơn (FFA)"} • ${mapLabel} • ` +
+      `${isTdm ? "Đấu Đội (TDM)" : "Đấu Đơn (FFA)"}${ruleLabel} • ${mapLabel} • ` +
       `Mục tiêu ${room.killLimit} mạng • ${(room.timeLimit / 60) | 0} phút • ` +
       `${room.players.length}/${room.maxPlayers} người`;
 
@@ -255,17 +259,18 @@ export function createRoomController({
     }
     if (mapNameLabelEl) mapNameLabelEl.textContent = `BẢN ĐỒ: ${mapAsset.name}`;
     if (mapModeNoteEl) {
-      mapModeNoteEl.textContent = `${isTdm ? "ĐẤU ĐỘI" : "ĐẤU ĐƠN"} • ${room.killLimit} MẠNG • ${(room.timeLimit / 60) | 0} PHÚT`;
+      mapModeNoteEl.textContent = `${isTdm ? "ĐẤU ĐỘI" : "ĐẤU ĐƠN"}${ruleLabel.toUpperCase()} • ${room.killLimit} MẠNG • ${(room.timeLimit / 60) | 0} PHÚT`;
     }
 
     // Sync settings form controls (enabled strictly for Host during WAITING)
     if (setMapEl) setMapEl.value = safeMap;
     setModeEl.value = room.mode;
+    if (setRuleEl) setRuleEl.value = room.weaponRule || "ALL";
     setKillEl.value = String(room.killLimit);
     setTimeEl.value = String(room.timeLimit);
     setMaxEl.value = String(room.maxPlayers);
     setSoloEl.checked = Boolean(room.allowSoloTest);
-    for (const inp of [setMapEl, setModeEl, setKillEl, setTimeEl, setMaxEl, setPwEl, setSoloEl, btnSaveSettings]) {
+    for (const inp of [setMapEl, setModeEl, setRuleEl, setKillEl, setTimeEl, setMaxEl, setPwEl, setSoloEl, btnSaveSettings]) {
       if (inp) inp.disabled = !canEdit;
     }
 

@@ -183,6 +183,17 @@ function findClosestTargetHit(ox, oy, oz, dx, dy, dz, maxDist, shooterId, target
   return best;
 }
 
+export function isMeleeBackstab(attackDir, victimYaw = 0) {
+  if (!attackDir || !Number.isFinite(victimYaw)) return false;
+  const ax = Number(attackDir.x) || 0;
+  const az = Number(attackDir.z) || 0;
+  const aLen = Math.hypot(ax, az);
+  if (aLen < 1e-5) return false;
+  const vfx = -Math.sin(victimYaw);
+  const vfz = -Math.cos(victimYaw);
+  return (ax / aLen) * vfx + (az / aLen) * vfz > 0.35;
+}
+
 export function resolveAuthoritativeShot({
   shooterId,
   weaponCfg,
@@ -190,11 +201,73 @@ export function resolveAuthoritativeShot({
   dir,
   arena,
   targets = [],
+  attackMode = "light",
 }) {
   const norm = normalizeOriginAndDir(origin, dir);
   if (!norm || !weaponCfg) return { hit: false, wallDist: 0 };
 
   const { ox, oy, oz, dx, dy, dz } = norm;
+  if (weaponCfg.isMelee) {
+    const reach =
+      attackMode === "heavy"
+        ? (Number.isFinite(weaponCfg.heavyMaxRange) ? weaponCfg.heavyMaxRange : 2.55)
+        : (Number.isFinite(weaponCfg.maxRange) ? weaponCfg.maxRange : 2.35);
+    const coneTan = Math.tan(Number.isFinite(weaponCfg.coneHalfAngleRad) ? weaponCfg.coneHalfAngleRad : 0.08);
+    const upRef = Math.abs(dy) < 0.92 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+    let rx = dy * upRef.z - dz * upRef.y;
+    let ry = dz * upRef.x - dx * upRef.z;
+    let rz = dx * upRef.y - dy * upRef.x;
+    const rLen = Math.hypot(rx, ry, rz) || 1;
+    rx /= rLen;
+    ry /= rLen;
+    rz /= rLen;
+    const ux = ry * dz - rz * dy;
+    const uy = rz * dx - rx * dz;
+    const uz = rx * dy - ry * dx;
+
+    const offsets = [[0, 0], [coneTan, 0], [-coneTan, 0], [0, coneTan], [0, -coneTan]];
+    const partPri = { head: 3, body: 2, limb: 1 };
+    let bestMelee = null;
+    let centerWallDist = reach;
+
+    for (let i = 0; i < offsets.length; i++) {
+      const [oxOff, oyOff] = offsets[i];
+      const vx = dx + rx * oxOff + ux * oyOff;
+      const vy = dy + ry * oxOff + uy * oyOff;
+      const vz = dz + rz * oxOff + uz * oyOff;
+      const vLen = Math.hypot(vx, vy, vz) || 1;
+      const ndx = vx / vLen;
+      const ndy = vy / vLen;
+      const ndz = vz / vLen;
+      const wHit = raycastArenaDistance(ox, oy, oz, ndx, ndy, ndz, reach, arena);
+      const limit = wHit ? wHit.dist : reach;
+      if (i === 0) centerWallDist = limit;
+      const tHit = findClosestTargetHit(ox, oy, oz, ndx, ndy, ndz, limit, shooterId, targets);
+      if (!tHit) continue;
+      const pri = partPri[tHit.part] || 0;
+      const prevPri = bestMelee ? (partPri[bestMelee.part] || 0) : -1;
+      if (!bestMelee || pri > prevPri || (pri === prevPri && tHit.dist < bestMelee.dist)) {
+        bestMelee = { ...tHit, ndx, ndy, ndz, limit };
+      }
+    }
+    if (!bestMelee) return { hit: false, wallDist: centerWallDist, backstab: false };
+    const targetPose = targets.find((t) => t.id === bestMelee.targetId);
+    const backstab = Boolean(targetPose && isMeleeBackstab({ x: bestMelee.ndx, z: bestMelee.ndz }, targetPose.yaw));
+    return {
+      hit: true,
+      targetId: bestMelee.targetId,
+      part: bestMelee.part,
+      dist: bestMelee.dist,
+      hitPoint: {
+        x: ox + bestMelee.ndx * bestMelee.dist,
+        y: oy + bestMelee.ndy * bestMelee.dist,
+        z: oz + bestMelee.ndz * bestMelee.dist,
+      },
+      wallDist: bestMelee.limit,
+      backstab,
+    };
+  }
+
   const maxRange = Number.isFinite(weaponCfg.maxRange) ? weaponCfg.maxRange : 120;
   const ballistics = weaponCfg.ballistics;
 

@@ -319,6 +319,34 @@ export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
       nzPos(0.16, 4800, 260, 0.45 * a, 0.2 * a, pan);
       tonePos(135, 38, 0.14, 0.4 * a, "sine", pan);
     },
+    knifeDraw() {
+      tone(880, 2150, 0.085, 0.11, "triangle");
+      nz(0.065, 6200, 2400, 0.14, 0.08);
+    },
+    knifeSlash() {
+      nz(0.11, 5200, 920, 0.28, 0.14);
+      tone(540, 195, 0.09, 0.12, "triangle");
+    },
+    knifeStab() {
+      nz(0.16, 4600, 620, 0.34, 0.18);
+      tone(340, 120, 0.14, 0.16, "sawtooth");
+    },
+    knifeInspect() {
+      tone(1420, 2680, 0.07, 0.08, "sine");
+      nz(0.06, 7000, 3200, 0.10, 0.05);
+    },
+    knifeHitFlesh(heavy = false, backstab = false) {
+      tone(heavy ? 115 : 155, heavy ? 42 : 68, heavy ? 0.14 : 0.09, heavy ? 0.36 : 0.24, "triangle");
+      nz(0.085, 2200, 420, heavy ? 0.30 : 0.20, 0.10);
+      if (backstab) setTimeout(() => tone(1950, 1180, 0.09, 0.22, "triangle"), 25);
+    },
+    remoteKnifeSwing(dist, pan = 0, mode = "light") {
+      if (dist > 14) return;
+      const att = Math.max(0.05, Math.min(0.6, 4.5 / (dist + 2.5)));
+      const heavy = mode === "heavy";
+      nzPos(heavy ? 0.14 : 0.10, 4400, heavy ? 620 : 950, 0.28 * att, 0.12 * att, pan, "bandpass", 1.2);
+      tonePos(heavy ? 320 : 480, heavy ? 120 : 185, 0.11, 0.11 * att, "triangle", pan);
+    },
     surfaceImpact(surface, worldPos, ricochet = false) {
       const { att, pan } = computeSpatialAudio(worldPos);
       if (att < 0.04) return;

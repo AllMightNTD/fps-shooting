@@ -5,6 +5,7 @@
  */
 
 import { MSG, sanitizeText, unpackSnapshot } from "/js/protocol.js";
+import { createTppCameraController } from "/js/tpp_camera.js";
 import {
   BASE_MOVE_SPEED,
   FLAG,
@@ -597,6 +598,7 @@ export function createGameEngine({
       return {
         activeWeapon: () => combat.activeWeapon(),
         activeSlot: combat.getActiveSlot(),
+        allowedSlots: combat.getAllowedSlots(),
         localPlayerId: engineMode === "bots" ? "human-local" : net.playerId,
         hp,
         meInvuln,
@@ -688,13 +690,14 @@ export function createGameEngine({
         prevProtActive = false;
       }
     },
-    onBotFire: (weaponId, originVec, dirVec) => {
+    onBotFire: (weaponId, originVec, dirVec, _seed, attackMeta) => {
       if (!activeBotMatch) return null;
       return activeBotMatch.handleHumanFire(
         weaponId,
         { x: originVec.x, y: originVec.y, z: originVec.z },
         { x: dirVec.x, y: dirVec.y, z: dirVec.z },
         performance.now(),
+        attackMeta,
       );
     },
     onSoloDefeated,
@@ -1111,10 +1114,57 @@ export function createGameEngine({
     return canRiseTo(STAND_UP_CLEARANCE);
   }
 
+  const tppCam = createTppCameraController({ THREE });
+  let localTppAvatar = null;
+  let lastCamStepDt = 0.016;
+
+  function syncLocalTppAvatar(tppVisible, curWeaponId) {
+    if (!tppVisible) {
+      if (localTppAvatar && localTppAvatar.container) localTppAvatar.container.visible = false;
+      return;
+    }
+    if (!localTppAvatar && remoteMgr && typeof remoteMgr.createRemoteAvatar === "function") {
+      localTppAvatar = remoteMgr.createRemoteAvatar({
+        id: "__local_tpp__",
+        name: "",
+        team: meTeam || "A",
+        characterId: localCharacterId,
+        alive: true,
+        weaponId: curWeaponId || "m416",
+      });
+      if (remoteMgr.remotePlayers) remoteMgr.remotePlayers.delete("__local_tpp__");
+      if (localTppAvatar.nameplate) localTppAvatar.nameplate.visible = false;
+    }
+    if (!localTppAvatar) return;
+    localTppAvatar.container.visible = true;
+    localTppAvatar.container.position.set(P.x, P.y, P.z);
+    localTppAvatar.container.rotation.set(0, yaw, 0);
+    if (localTppAvatar.weaponId !== curWeaponId) {
+      localTppAvatar.weaponId = curWeaponId;
+      remoteMgr.syncRemoteWeaponVisibility(localTppAvatar);
+    }
+  }
+
   function syncCameraToPlayerPose(mvRatio = 0, { withShake = true } = {}) {
     if (testSpecCam) {
       cam.position.set(testSpecCam.x, testSpecCam.y, testSpecCam.z);
       cam.rotation.set(testSpecCam.pitch, testSpecCam.yaw, 0);
+      cam.updateMatrixWorld(true);
+      return;
+    }
+    const isScopedSniper = Boolean(SLOT_TO_WEAPON_ID[combat.getActiveSlot()] === "sniper" && combat.getScopeOut().overlayAlpha > 0.2);
+    const tppRes = tppCam.update(lastCamStepDt, {
+      P,
+      yaw,
+      pitch,
+      eyeHeight: eyeHeight - landDip,
+      isAds: vmAnim.getAds() > 0.25,
+      isScoped: isScopedSniper,
+      activeCollision: sceneMgr.getActiveCollision(),
+      cam,
+      groundY: P.y,
+    });
+    if (tppRes.isTppVisible) {
       cam.updateMatrixWorld(true);
       return;
     }
@@ -1205,12 +1255,17 @@ export function createGameEngine({
       }
     }
 
-    const isSniperWeapon = SLOT_TO_WEAPON_ID[combat.getActiveSlot()] === "sniper";
+    const curWeaponIdFixed = SLOT_TO_WEAPON_ID[combat.getActiveSlot()];
+    const isSniperWeapon = curWeaponIdFixed === "sniper";
+    const isKnifeWeaponFixed = curWeaponIdFixed === "knife";
     const isSniperScopedOrAiming =
       isSniperWeapon && (combat.awmScope.getState().scoped || input.isAdsActive() || combat.getScopeOut().adsT > 0.12);
-    const wantsAds = (combat.getTestAimHeld() || (activeInput && !chatOpen && input.isAdsActive())) && st.reloadEndsAt <= nowMs;
+    const wantsAds =
+      !isKnifeWeaponFixed &&
+      (combat.getTestAimHeld() || (activeInput && !chatOpen && input.isAdsActive())) &&
+      st.reloadEndsAt <= nowMs;
     if (wantsAds && rawShift && !isSniperScopedOrAiming) sprintBrokenUntilShiftUp = true;
-    if ((input.fireJustPressed || input.fireHeld) && rawShift && isSprinting) {
+    if ((input.fireJustPressed || input.fireHeld || (isKnifeWeaponFixed && input.adsJustPressed)) && rawShift && isSprinting) {
       sprintBrokenUntilShiftUp = true;
     }
 
@@ -1369,13 +1424,19 @@ export function createGameEngine({
       const { dx, dy } = input.consumeMouseDelta();
       const zoomSensMult = isSniperActive && scopeOut.zoom > 1.02 ? scopeOut.sensMultiplier : lerp(1.0, sCfg.adsSens, vmAnim.getAds());
       const sens = 0.0022 * sCfg.sens * zoomSensMult;
-      yaw -= dx * sens;
       const ySign = sCfg.invertY ? -1 : 1;
-      const pitchBeforeMouse = pitch;
-      pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * sens * ySign));
-      const mousePitchDelta = pitch - pitchBeforeMouse;
-      if (isM416Active && mousePitchDelta < 0) {
-        combat.m416Recoil.absorbPlayerPull(-mousePitchDelta * RAD2DEG);
+      const freeLookHeld = input.isDown("freeLook");
+      tppCam.setFreeLook(freeLookHeld, yaw, pitch);
+      if (tppCam.getState().freeLookActive) {
+        tppCam.addFreeLookDelta(-dx * sens, -dy * sens * ySign);
+      } else {
+        yaw -= dx * sens;
+        const pitchBeforeMouse = pitch;
+        pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * sens * ySign));
+        const mousePitchDelta = pitch - pitchBeforeMouse;
+        if (isM416Active && mousePitchDelta < 0) {
+          combat.m416Recoil.absorbPlayerPull(-mousePitchDelta * RAD2DEG);
+        }
       }
     }
 
@@ -1383,20 +1444,36 @@ export function createGameEngine({
       if (input.wasHit("slot1")) combat.switchWeapon(1);
       else if (input.wasHit("slot2")) combat.switchWeapon(2);
       else if (input.wasHit("slot3")) combat.switchWeapon(3);
+      else if (input.wasHit("slot4")) combat.switchWeapon(4);
       else if (input.wasHit("switchPrev")) combat.switchWeapon(combat.getPrevSlot());
 
       const wDir = input.consumeWheel();
       if (wDir !== 0) {
-        const nextIdx = (WEAPON_SLOTS.indexOf(combat.getActiveSlot()) + (wDir > 0 ? 1 : -1) + WEAPON_SLOTS.length) % WEAPON_SLOTS.length;
-        combat.switchWeapon(WEAPON_SLOTS[nextIdx]);
+        const slots = combat.getAllowedSlots();
+        if (slots.length > 1) {
+          const curIdx = Math.max(0, slots.indexOf(combat.getActiveSlot()));
+          const nextIdx = (curIdx + (wDir > 0 ? 1 : -1) + slots.length) % slots.length;
+          combat.switchWeapon(slots[nextIdx]);
+        }
       }
 
       if (input.wasHit("reload")) combat.reload();
       if (input.wasHit("laser")) { laserOn = !laserOn; snd.click(1800); }
+      if (input.wasHit("toggleView")) { tppCam.toggleViewMode(); snd.click(1120); }
+      if (input.wasHit("toggleShoulder")) { tppCam.toggleShoulder(); snd.click(1280); }
 
       const activeCfgAfterSwitch = combat.activeWeapon().cfg;
       const activeStAfterSwitch = combat.activeWeapon().st;
-      if (activeCfgAfterSwitch.id === "sniper") {
+      if (activeCfgAfterSwitch.id === "knife") {
+        if (input.consumeAdsJustPressed()) {
+          if (isSprinting) {
+            isSprinting = false;
+            sprintBrokenUntilShiftUp = true;
+          }
+          combat.attackKnife("heavy");
+        }
+        if (input.wasHit("inspect")) combat.inspectKnife();
+      } else if (activeCfgAfterSwitch.id === "sniper") {
         const canScope = !isSprinting && activeStAfterSwitch.reloadEndsAt <= nowMs && activeStAfterSwitch.mag > 0;
         const rmbClicked = input.consumeAdsJustPressed();
         if (sCfg.adsMode === "hold") {
@@ -1421,6 +1498,11 @@ export function createGameEngine({
         }
       } else {
         input.consumeAdsJustPressed();
+      }
+
+      if (isSprinting && (input.fireJustPressed || input.fireHeld)) {
+        isSprinting = false;
+        sprintBrokenUntilShiftUp = true;
       }
 
       if (engineMode === "lan" && input.wasHit("chat")) hudUi.openChat();
@@ -1474,6 +1556,7 @@ export function createGameEngine({
       }
     }
 
+    lastCamStepDt = dt;
     const speedHoriz = Math.hypot(velX, velZ);
     const mvRatio = speedHoriz > 0.25 ? +Math.min(1.45, speedHoriz / BASE_MOVE_SPEED).toFixed(2) : 0;
     if (canAct) {
@@ -1483,10 +1566,15 @@ export function createGameEngine({
     combat.stepWeaponUpdate(dt, nowMs, canAct, activeControl, chatOpen, isSprinting, crouched, grounded, velX, velZ, lookProxy, prone);
 
     const curW = combat.activeWeapon();
+    const isKnifeActive = curW.cfg.id === "knife";
     const hideSniperModel = curW.cfg.scopeOverlay && combat.getScopeOut().hideWeaponModel;
-    gun.visible = !testSpecCam && canAct && !hideSniperModel;
+    const hideFppForTpp = tppCam.isTppActive() && !(curW.cfg.scopeOverlay && combat.getScopeOut().overlayAlpha > 0.2);
+    syncLocalTppAvatar(hideFppForTpp && canAct && !testSpecCam, curW.cfg.id);
+    gun.visible = !testSpecCam && canAct && !hideSniperModel && !isKnifeActive && !hideFppForTpp;
+    const { knifeViewGroup: activeKnifeView } = typeof assetLoader.getKnife === "function" ? assetLoader.getKnife() : {};
+    if (activeKnifeView) activeKnifeView.visible = !testSpecCam && canAct && isKnifeActive && !hideFppForTpp;
     const { armsRoot: activeArmsRoot } = assetLoader.getArms();
-    if (activeArmsRoot) activeArmsRoot.visible = !testSpecCam && canAct && !hideSniperModel;
+    if (activeArmsRoot) activeArmsRoot.visible = !testSpecCam && canAct && !hideSniperModel && !hideFppForTpp;
 
     syncCameraToPlayerPose(mvRatio, { withShake: true });
     vmAnim.gunAnim(dt, canAct ? mvRatio : 0);
@@ -1707,6 +1795,7 @@ export function createGameEngine({
     activeState = "play";
     activeBotMatch = null;
     currentMode = room.mode;
+    combat.setWeaponRule(room && room.weaponRule ? room.weaponRule : "ALL");
     killLimit = room.killLimit;
     deathInfo = null;
     deathTimeSec = 0;
@@ -1874,9 +1963,7 @@ export function createGameEngine({
       cam.fov = baseFov;
       cam.updateProjectionMatrix();
     }
-    combat.setActiveSlot(1);
-    combat.setPrevSlot(2);
-    assetLoader.applyViewmodelWeapon("m416");
+    combat.setWeaponRule(activeBotMatch.config.weaponRule || "ALL");
     hudUi.setChatOpen(false);
     input.reset();
     $("hudChatInput").style.display = "none";
@@ -2279,11 +2366,25 @@ export function createGameEngine({
       },
       damageSolo: (amount) => combat.hurtSolo(amount),
       getRemotePlayers: () => remoteMgr.remotePlayers,
+      getViewMode: () => tppCam.getState(),
       getWeapons: () => ({
         activeSlot: combat.getActiveSlot(),
         activeWeaponId: SLOT_TO_WEAPON_ID[combat.getActiveSlot()],
+        weaponRule: combat.getWeaponRule(),
+        allowedSlots: combat.getAllowedSlots(),
         weapons: combat.getWeapons(),
       }),
+      getKnifeState: () => {
+        const { knifeViewGroup: kv, knifeCtrl: kc } = typeof assetLoader.getKnife === "function" ? assetLoader.getKnife() : {};
+        const { armsRoot: ar } = assetLoader.getArms();
+        return {
+          ready: Boolean(kc && kc.ready),
+          visible: Boolean(kv && kv.visible),
+          activeClip: kc ? kc.getActiveClipName() : "",
+          clips: kc ? kc.getClipNames() : [],
+          armsVisible: Boolean(ar && ar.visible),
+        };
+      },
       getTeamMaterials: () => assetLoader.teamAccentMats,
       getSoldierBodyMaterials: () => assetLoader.soldierBodyMats,
       getIffState: () => ({

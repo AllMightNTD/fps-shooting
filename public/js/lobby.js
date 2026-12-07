@@ -77,6 +77,7 @@ export function createLobbyController({
   const botDesertReadyChip = document.getElementById("botDesertReadyChip");
 
   const botModeBtns = Array.from(document.querySelectorAll("[data-bot-mode]"));
+  const botRuleBtns = Array.from(document.querySelectorAll("[data-bot-weapon-rule]"));
   const botDiffBtns = Array.from(document.querySelectorAll("[data-bot-diff]"));
   const botCountEl = document.getElementById("botCountSelect");
   const botKillsEl = document.getElementById("botKillsSelect");
@@ -115,6 +116,7 @@ export function createLobbyController({
   let selectedPracticeMap = "military";
   let botConfig = {
     mode: "TDM",
+    weaponRule: "ALL",
     mapId: "military",
     difficulty: "medium",
     botCount: 15,
@@ -177,6 +179,11 @@ export function createLobbyController({
     for (const btn of botModeBtns) {
       const isSel = btn.dataset.botMode === botConfig.mode;
       btn.classList.toggle("selected", isSel);
+      btn.setAttribute("aria-pressed", isSel ? "true" : "false");
+    }
+    for (const btn of botRuleBtns) {
+      const isSel = btn.dataset.botWeaponRule === botConfig.weaponRule;
+      btn.classList.toggle("active", isSel);
       btn.setAttribute("aria-pressed", isSel ? "true" : "false");
     }
     for (const btn of botDiffBtns) {
@@ -308,7 +315,8 @@ export function createLobbyController({
     for (const r of visible) {
       const tr = document.createElement("tr");
       const nameTd = makeEl("td", "", (r.hasPassword ? "[Khóa] " : "") + r.name);
-      const modeTd = makeEl("td", "", r.mode === "FFA" ? "Đấu Đơn (FFA)" : "Đấu Đội (TDM)");
+      const ruleSuffix = r.weaponRule === "SNIPER" ? " • Súng ngắm" : r.weaponRule === "KNIFE" ? " • Đấu dao" : "";
+      const modeTd = makeEl("td", "", `${r.mode === "FFA" ? "Đấu Đơn (FFA)" : "Đấu Đội (TDM)"}${ruleSuffix}`);
       const mapTd = makeEl(
         "td",
         "",
@@ -509,6 +517,13 @@ export function createLobbyController({
       syncBotSetupUI();
     };
   }
+  for (const btn of botRuleBtns) {
+    btn.onclick = () => {
+      const r = btn.dataset.botWeaponRule;
+      botConfig.weaponRule = r === "SNIPER" || r === "KNIFE" ? r : "ALL";
+      syncBotSetupUI();
+    };
+  }
   for (const btn of botDiffBtns) {
     btn.onclick = () => {
       botConfig.difficulty = btn.dataset.botDiff || "medium";
@@ -558,6 +573,8 @@ export function createLobbyController({
       return;
     }
     const mode = createModeEl ? createModeEl.value : "TDM";
+    const createRuleEl = document.getElementById("createWeaponRule");
+    const weaponRule = createRuleEl ? createRuleEl.value : "ALL";
     const roomName = (createNameEl ? createNameEl.value.trim() : "") || `Phòng Khu Quân Sự ${mode}`;
     const mapId = createMapEl ? createMapEl.value : "military";
     const killLimit = Number(document.getElementById("createKills").value) || 30;
@@ -571,6 +588,7 @@ export function createLobbyController({
       characterId: getSafeCharacterId(),
       name: roomName,
       mode,
+      weaponRule,
       map: mapId,
       killLimit,
       timeLimit,

@@ -6,11 +6,11 @@
 
 _(ghi đè mỗi lần cập nhật)_
 
-- **Cập nhật lần cuối:** 2026-12-03 — Hoàn tất **Tích hợp âm thanh chạy & bước chân 3D không gian** ([2026-12-03-character-footstep-audio.md](file:///home/dev_ntd/Documents/FPS/docs/superpowers/plans/2026-12-03-character-footstep-audio.md)):
-  1. **Tài nguyên & Pipeline giải mã/cắt nhịp (`sound/footsteps/`, `public/js/footstep_audio.js`):** Giải nén `SOUND RUN/files.zip`, chuyển `run_concrete.wav`, `run_dirt.wav`, `run_metal.wav` (`44.1 kHz` stereo PCM, `4.000s` / `14` bước) vào `sound/footsteps/` (chỉ giữ `gen_footsteps.py` trong `SOUND RUN/`); cắt tuần hoàn `14` nhịp bước quanh transient onset (bao gồm bước `0` wrap qua biên `3.99s → 0.00s` của `run_concrete.wav`) thành pool stereo (FPP) & mono (3D remote).
-  2. **Tích hợp & mở rộng (`audio_engine.js`, `game.js`, `remote_players.js`):** Nối `resolveFootstepSurface` cho cả 4 map (bao gồm `sampleDirt` ở Military & trộn lớp nước cho `puddle`), đồng bộ theo stride & tốc độ, thêm stealth giảm âm/filter cho `crouch`/`prone`, tiếng tiếp đất (`snd.land`), và phát bước chân/tiếp đất không gian 3D cho cả Bot AI & người chơi LAN trong `26m` (`snd.remoteFootstep`, `snd.remoteLand`).
-  3. **Kiểm chứng:** `7/7` `test_footstep_audio.mjs` + `161/161` Node `.mjs` + `6/6` `test_lan_v2.js` + `63/63` Python (`model/tests`) + `dist-static/` (`100` files, `48.60 MB` có `sound/footsteps/run_*.wav`) + Playwright Chrome WebAudio xác nhận decode `3/3` mặt (`14/14/14` slices) + `verify_{lobby_smoothness,military,biolab,desert}_e2e.py` (`0` lỗi).
-- **Dự án / Giai đoạn:** FPS Web Game — Đã tích hợp hoàn chỉnh âm thanh bước chạy/tiếp đất đa bề mặt cho cả FPP, Bot & LAN 3D.
+- **Cập nhật lần cuối:** 2026-12-07 — Hoàn tất **2 chế độ tùy chọn Súng ngắm (`SNIPER`: AWM + Knife) & Đấu dao (`KNIFE`: Chỉ Knife)** ([2026-12-07-weapon-rule-modes.md](file:///home/dev_ntd/Documents/FPS/docs/superpowers/plans/2026-12-07-weapon-rule-modes.md)):
+  1. **Luật vũ khí dùng chung (`server/weapons.js`, `Room.js`, `Match.js`, `bot_ai.js`):** Thêm `WEAPON_RULE` (`ALL` | `SNIPER` | `KNIFE`), tự trang bị mặc định lúc spawn/hồi sinh (`sniper` / `knife`), chặn đổi súng & bắn vũ khí ngoài luật trên Server Match + Bot AI, Bot CQB đổi dao ở `SNIPER` (`< 2.2m`) và cầm dao chủ động áp sát ở `KNIFE`.
+  2. **Giao diện Lobby/Phòng, HUD & Combat (`FPS.html`, `lobby.js`, `room.js`, `combat.js`, `hud_ui.js`, `game.js`):** Bổ sung chọn luật vũ khí cho **Đấu với Máy** và **Phòng LAN** (tạo phòng + danh sách phòng + tùy chỉnh phòng chờ), ẩn ô súng bị khóa trên `#weaponBar` và giới hạn cuộn chuột/phím số theo `allowedSlots`.
+  3. **Kiểm chứng:** `177/177` Node tests (`test_weapon_rule_modes.mjs`, `test_knife_combat.mjs`, `test_lan_v2.js`, ...), `verify_weapon_rules_e2e.py` (Chrome), `verify_knife_e2e.py` (Chrome), `build_static.mjs` (`103` files, `50.75 MB`).
+- **Dự án / Giai đoạn:** FPS Web Game — Đã tích hợp hoàn chỉnh M9 Bayonet Slot `[4]` đồng bộ FPP/3P, Bot AI & Server Authority.
 - **Nhánh Git đang làm:** `main`
 - **Đang làm dở:** Không có.
 - **Blocker:** Không có.
@@ -34,6 +34,8 @@ _(ghi đè mỗi lần cập nhật)_
 
 ## 3. Việc cần làm (TODO)
 
+- [x] Chế độ tùy chọn Súng ngắm (`SNIPER`: AWM + Knife) & Đấu dao (`KNIFE`: Chỉ Knife) cho LAN & Bot AI — Ưu tiên: cao
+- [x] Tích hợp Knife Slot `[4]` (`M9 Bayonet`) chuẩn Valorant, tay nhân vật đồng nhất (`swat`/`female`), VFX/Audio, Backstab & Bot CQB — Ưu tiên: cao
 - [x] Tích hợp âm thanh chạy & tiếp đất 3D từ `run_{concrete,dirt,metal}.wav` cho FPP, Bot & LAN — Ưu tiên: cao
 - [x] Khắc phục treo/đứng tại sảnh chính sau khi load game & nền map sảnh orbit mượt liên tục — Ưu tiên: cao
 - [x] Unified Pre-Baked Map GLBs, IndexedDB Cache & Background Idle Preload (`military`, `biolab`, `desert`, `harbor`) — Ưu tiên: cao
@@ -41,6 +43,14 @@ _(ghi đè mỗi lần cập nhật)_
 - [x] Map 4 Khu Sa Mạc (`desert`) 3 tầng + đại tu độ chân thật hẻm núi/ánh sáng/kiến trúc/props quân sự — Ưu tiên: cao
 
 ## 4. Nhật ký bàn giao (mới nhất ở trên cùng)
+
+### [2026-12-07] Chế độ tùy chọn Súng ngắm (`SNIPER`) & Đấu dao (`KNIFE`)
+- **Đã làm:** Thêm `WEAPON_RULE` (`ALL` | `SNIPER` | `KNIFE`) vào `server/weapons.js`, `Room.js`, `Match.js`, `bot_ai.js`, `combat.js`, `hud_ui.js`, `game.js`, `lobby.js`, `room.js` và `FPS.html`; tự trang bị mặc định lúc spawn, ẩn ô súng bị khóa trên HUD, chặn đổi súng/bắn ngoài luật trên cả Server, Bot & Client.
+- **Kiểm chứng:** `177/177` Node tests (`test_weapon_rule_modes.mjs`, `test_knife_combat.mjs`, ...), `verify_weapon_rules_e2e.py` (Chrome), `verify_knife_e2e.py` (Chrome), `build_static.mjs` (`103` files, `50.75 MB`).
+
+### [2026-12-07] Tích hợp Knife Slot `[4]` (`M9 Bayonet`) chuẩn Valorant
+- **Đã làm:** Viết `model/weapons/knife.py` + cập nhật `model/build.py` (`--knife-only` / `build_all`) xuất `knife.glb` và `knife_vm.glb`; bổ sung slot `4` (`WEAPONS.knife`), `isMeleeBackstab`, 5-ray melee cone hitreg (`hitreg.js`), server cooldown & no-ammo authority (`Match.js`, `protocol.js`); tạo `public/js/knife_viewmodel.js` (`THREE.AnimationMixer` + Blade Slash Arc trail `VIEW_LAYER`), grip `WEAPON_FINGER_PROFILES.knife` (`arm_rig.js`), synth audio (`audio_engine.js`), bind `KeyF` (`settings.js`), HUD `#slotPill4` (`FPS.html`, `hud_ui.js`), `attackKnife`/`inspectKnife`/Sprint-break (`combat.js`, `game.js`), 3P melee stance/swing (`remote_players.js`) và Bot CQB switching (`bot_ai.js`).
+- **Kiểm chứng:** `3/3` `test_knife_model.py`, `4/4` `test_knife_combat.mjs`, `3/3` `test_knife_viewmodel.mjs`, toàn bộ Node tests + `66/66` Python + `verify_knife_e2e.py` (Chrome) + `build_static.mjs` (`103` files, `50.74 MB`).
 
 ### [2026-12-03] Tích hợp âm thanh chạy & bước chân 3D (`run_concrete/dirt/metal.wav`)
 - **Đã làm:** Giải nén `SOUND RUN/files.zip`, chuyển 3 `.wav` vào `sound/footsteps/` và giữ `SOUND RUN/gen_footsteps.py`; viết `public/js/footstep_audio.js` (`sliceFootstepLoopBuffer` cyclic 14 nhịp + `resolveFootstepSurface` 4 map + `computeFootstepMotionParams` & `createFootstepAudioBank`); nối `audio_engine.js` (`snd.footstep`, `snd.land`, `snd.remoteFootstep`, `snd.remoteLand`), `game.js` (FPP + nhảy/tiếp đất + `resolveGroundSurfaceAt`) và `remote_players.js` (Bot AI & LAN 3D spatial); bổ sung `server/tests/test_footstep_audio.mjs`.
