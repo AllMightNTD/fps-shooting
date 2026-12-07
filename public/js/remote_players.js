@@ -949,6 +949,7 @@ export function createRemotePlayersManager({
     const reqChar = normalizeCharacterId(characterId);
     const relation = resolveRelationForTeam(team);
     av.relation = relation;
+    disposeRigResources(av.rig);
     av.container.remove(av.rig.root);
     av.rig = buildSoldierVisual(team, av.id, relation, reqChar);
     av.characterId = av.rig.characterId || reqChar;
@@ -981,15 +982,47 @@ export function createRemotePlayersManager({
     for (const av of remotePlayers.values()) attachWeaponToRig(av);
   }
 
+  function disposeRigResources(rig) {
+    if (!rig) return;
+    if (rig.mixer) {
+      rig.mixer.stopAllAction?.();
+      rig.mixer.uncacheRoot?.(rig.root);
+    }
+    if (rig.isFallback && rig.root && typeof rig.root.traverse === "function") {
+      const patchSet = new Set(rig.teamPatchMeshes || []);
+      rig.root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.geometry?.dispose?.();
+        if (!patchSet.has(o) && o.material && typeof o.material.dispose === "function") {
+          o.material.dispose();
+        }
+      });
+    }
+  }
+
+  function disposeAvatarResources(av) {
+    if (!av) return;
+    disposeRigResources(av.rig);
+    if (av.nameplate) {
+      av.nameplate.userData?.tex?.dispose?.();
+      av.nameplate.material?.dispose?.();
+      if (av.nameplate.userData) av.nameplate.userData.canvas = null;
+    }
+  }
+
   function removeRemotePlayer(id) {
     const av = remotePlayers.get(id);
     if (!av) return;
+    disposeAvatarResources(av);
     scene.remove(av.container);
     remotePlayers.delete(id);
   }
 
   function clearRemotePlayers() {
-    for (const av of remotePlayers.values()) scene.remove(av.container);
+    for (const av of remotePlayers.values()) {
+      disposeAvatarResources(av);
+      scene.remove(av.container);
+    }
     remotePlayers.clear();
   }
 
@@ -1708,6 +1741,7 @@ export function createRemotePlayersManager({
     upgradeRemoteWeapons,
     removeRemotePlayer,
     clearRemotePlayers,
+    disposeAvatarResources,
     applyEnvMap,
     gatherEnemyHitMeshes,
     triggerShieldHitFlash: (id) => {

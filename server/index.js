@@ -22,6 +22,8 @@ export const TICK_MS = 50; // 20 Hz snapshot & room loop
 
 const MODEL_ASSET_RE = /^\/model\/dist\/([a-z0-9_]+)\.(glb|bundle\.js)$/;
 const PUBLIC_JS_RE = /^\/js\/([a-z0-9_]+)\.js$/;
+const PUBLIC_CSS_RE = /^\/css\/([a-z0-9_]+)\.css$/;
+const PUBLIC_DIST_RE = /^\/dist\/([a-zA-Z0-9_.-]+)\.(js|css|json)$/;
 const PUBLIC_ASSET_RE = /^\/assets\/([a-z0-9_]+)\.(webp|png|jpg|jpeg)$/;
 const SHARED_MAP_RE = /^\/shared\/maps\/([a-z0-9_]+)\.json$/;
 const SOUND_ASSET_RE = /^\/sound\/(?:([a-zA-Z0-9_]+)\/)?([a-zA-Z0-9_]+)\.(wav|mp3)$/;
@@ -38,7 +40,7 @@ const IMAGE_MIME = {
   jpeg: "image/jpeg",
 };
 
-const COMPRESSIBLE_EXTS = new Set([".html", ".js", ".json", ".glb"]);
+const COMPRESSIBLE_EXTS = new Set([".html", ".js", ".css", ".json", ".glb"]);
 const MAX_COMPRESSED_CACHE_BYTES = 48 * 1024 * 1024;
 const COMPRESS_MIN_BYTES = 512;
 
@@ -95,8 +97,12 @@ export function createLanServer(options = {}) {
   const rootDir = path.resolve(options.rootDir || DEFAULT_ROOT);
   const publicDir = path.join(rootDir, "public");
   const publicJsDir = path.join(publicDir, "js");
+  const publicCssDir = path.join(publicDir, "css");
+  const publicDistDir = path.join(publicDir, "dist");
+  const publicDistModelsDir = path.join(publicDistDir, "model");
   const publicAssetsDir = path.join(publicDir, "assets");
   const fpsPath = path.join(publicDir, "FPS.html");
+  const distFpsPath = path.join(publicDistDir, "FPS.html");
   const protocolPath = path.join(rootDir, "server", "protocol.js");
   const weaponsPath = path.join(rootDir, "server", "weapons.js");
   const distDir = path.resolve(rootDir, "model", "dist");
@@ -104,6 +110,18 @@ export function createLanServer(options = {}) {
   const soundDir = path.resolve(rootDir, "sound");
   const nowFn = options.nowFn || Date.now;
   const tickMs = options.tickMs || TICK_MS;
+  const maxConnections =
+    Number.isInteger(options.maxConnections) && options.maxConnections > 0
+      ? options.maxConnections
+      : 300;
+  const preHelloTimeoutMs =
+    Number.isFinite(options.preHelloTimeoutMs) && options.preHelloTimeoutMs > 0
+      ? options.preHelloTimeoutMs
+      : 10000;
+  const heartbeatIntervalMs =
+    Number.isFinite(options.heartbeatIntervalMs) && options.heartbeatIntervalMs > 0
+      ? options.heartbeatIntervalMs
+      : PING_INTERVAL_MS;
   const startedAt = nowFn();
   const allowedOrigins = parseAllowedOrigins(
     options.allowedOrigins !== undefined ? options.allowedOrigins : process.env.ALLOWED_ORIGIN,
@@ -137,7 +155,12 @@ export function createLanServer(options = {}) {
     }
 
     if (msg.type === MSG.HELLO) {
-      state.session = roomManager.handleHello(state.ws, msg);
+      const prevSession = state.session;
+      const nextSession = roomManager.handleHello(state.ws, msg);
+      if (prevSession && prevSession !== nextSession && prevSession.ws === state.ws) {
+        roomManager.retireSession(prevSession);
+      }
+      state.session = nextSession;
       return;
     }
 
@@ -482,7 +505,8 @@ export function createLanServer(options = {}) {
     }
 
     if (pathname === "/" || pathname === "/FPS.html" || pathname === "/public/FPS.html") {
-      streamFile(res, req.method, fpsPath, "text/html; charset=utf-8", "public, max-age=300", req.headers);
+      const targetHtml = fs.existsSync(distFpsPath) ? distFpsPath : fpsPath;
+      streamFile(res, req.method, targetHtml, "text/html; charset=utf-8", "no-cache", req.headers);
       return;
     }
 
@@ -505,6 +529,32 @@ export function createLanServer(options = {}) {
       }
     }
 
+    const cssMatch = PUBLIC_CSS_RE.exec(pathname);
+    if (cssMatch) {
+      const candidate = path.resolve(publicCssDir, `${cssMatch[1]}.css`);
+      if (candidate.startsWith(publicCssDir + path.sep)) {
+        streamFile(res, req.method, candidate, "text/css; charset=utf-8", "public, max-age=300", req.headers);
+        return;
+      }
+    }
+
+    const distMatch = PUBLIC_DIST_RE.exec(pathname);
+    if (distMatch) {
+      const ext = distMatch[2];
+      const candidate = path.resolve(publicDistDir, `${distMatch[1]}.${ext}`);
+      if (candidate.startsWith(publicDistDir + path.sep)) {
+        const mime =
+          ext === "js"
+            ? "application/javascript; charset=utf-8"
+            : ext === "css"
+              ? "text/css; charset=utf-8"
+              : "application/json; charset=utf-8";
+        const cacheHdr = ext === "json" ? "no-cache" : "public, max-age=31536000, immutable";
+        streamFile(res, req.method, candidate, mime, cacheHdr, req.headers);
+        return;
+      }
+    }
+
     const publicAssetMatch = PUBLIC_ASSET_RE.exec(pathname);
     if (publicAssetMatch) {
       const ext = publicAssetMatch[2];
@@ -518,8 +568,14 @@ export function createLanServer(options = {}) {
     const assetMatch = MODEL_ASSET_RE.exec(pathname);
     if (assetMatch) {
       const filename = `${assetMatch[1]}.${assetMatch[2]}`;
-      const candidate = path.resolve(distDir, filename);
-      if (candidate.startsWith(distDir + path.sep)) {
+      const optCandidate = path.resolve(publicDistModelsDir, filename);
+      const candidate =
+        assetMatch[2] === "glb" &&
+        optCandidate.startsWith(publicDistModelsDir + path.sep) &&
+        fs.existsSync(optCandidate)
+          ? optCandidate
+          : path.resolve(distDir, filename);
+      if (candidate.startsWith(publicDistModelsDir + path.sep) || candidate.startsWith(distDir + path.sep)) {
         const mime =
           assetMatch[2] === "glb"
             ? "model/gltf-binary"
@@ -531,8 +587,12 @@ export function createLanServer(options = {}) {
 
     const mapJsonMatch = SHARED_MAP_RE.exec(pathname);
     if (mapJsonMatch) {
-      const candidate = path.resolve(sharedMapsDir, `${mapJsonMatch[1]}.json`);
-      if (candidate.startsWith(sharedMapsDir + path.sep)) {
+      const optManifest = path.resolve(publicDistDir, "maps_manifest.json");
+      const candidate =
+        mapJsonMatch[1] === "maps_manifest" && fs.existsSync(optManifest)
+          ? optManifest
+          : path.resolve(sharedMapsDir, `${mapJsonMatch[1]}.json`);
+      if (candidate.startsWith(publicDistDir + path.sep) || candidate.startsWith(sharedMapsDir + path.sep)) {
         streamFile(res, req.method, candidate, "application/json; charset=utf-8", "public, max-age=86400", req.headers);
         return;
       }
@@ -562,7 +622,7 @@ export function createLanServer(options = {}) {
     sendJsonHttp(res, 404, { error: "Not found" });
   });
 
-  const openWsSet = new Set();
+  const openWsMap = new Map();
 
   httpServer.on("upgrade", (req, socket, head) => {
     let pathname = "/";
@@ -580,17 +640,21 @@ export function createLanServer(options = {}) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
     }
+    if (openWsMap.size >= maxConnections) {
+      socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
+      return;
+    }
     const ws = upgradeHttpToWs(req, socket, head);
     if (!ws) return;
-    openWsSet.add(ws);
 
-    const connState = { ws, session: null };
+    const connState = { ws, session: null, connectedAt: nowFn() };
+    openWsMap.set(ws, connState);
     ws.on("pong", () => {
       if (connState.session) roomManager.recordPong(connState.session.id, nowFn());
     });
     ws.on("message", (text) => routeMessage(connState, text));
     ws.on("close", () => {
-      openWsSet.delete(ws);
+      openWsMap.delete(ws);
       if (connState.session) {
         roomManager.markDisconnected(connState.session.id, ws);
       }
@@ -600,7 +664,16 @@ export function createLanServer(options = {}) {
   const tickTimer = setInterval(() => roomManager.stepAll(nowFn()), tickMs);
   tickTimer.unref();
 
-  const heartbeatTimer = setInterval(() => roomManager.stepHeartbeat(nowFn()), PING_INTERVAL_MS);
+  const heartbeatTimer = setInterval(() => {
+    const now = nowFn();
+    roomManager.stepHeartbeat(now);
+    for (const [ws, st] of openWsMap.entries()) {
+      if (!st.session && !ws.closed && now - st.connectedAt > preHelloTimeoutMs) {
+        ws.close(1008, "Hello timeout");
+        openWsMap.delete(ws);
+      }
+    }
+  }, heartbeatIntervalMs);
   heartbeatTimer.unref();
 
   return {
@@ -644,11 +717,11 @@ export function createLanServer(options = {}) {
       for (const s of roomManager.sessions.values()) {
         if (s.ws && !s.ws.closed) s.ws.close(1001, "Server stopping");
       }
-      for (const ws of Array.from(openWsSet)) {
+      for (const ws of Array.from(openWsMap.keys())) {
         if (!ws.closed) ws.close(1001, "Server stopping");
         if (ws.socket && !ws.socket.destroyed) ws.socket.destroy();
       }
-      openWsSet.clear();
+      openWsMap.clear();
       roomManager.sessions.clear();
       roomManager.tokens.clear();
       if (!httpServer.listening) return Promise.resolve();

@@ -67,7 +67,7 @@ export function createLobbyMusicController({
     try {
       audio = make(url);
       audio.loop = true;
-      audio.preload = "auto";
+      audio.preload = "none";
       audio.volume = 0;
     } catch {
       audio = null;

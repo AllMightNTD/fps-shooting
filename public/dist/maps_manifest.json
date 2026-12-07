@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "maps": {
+    "military": {
+      "glb": "/model/dist/map_military.glb",
+      "colliders": "/shared/maps/military_colliders.json",
+      "hash": "54706859ed06",
+      "bytes": 3090376
+    },
+    "biolab": {
+      "glb": "/model/dist/map_biolab.glb",
+      "colliders": "/shared/maps/biolab_colliders.json",
+      "hash": "602d1f956137",
+      "bytes": 1876504
+    },
+    "desert": {
+      "glb": "/model/dist/map_desert.glb",
+      "colliders": "/shared/maps/desert_colliders.json",
+      "hash": "1511f6639a93",
+      "bytes": 5747852
+    },
+    "harbor": {
+      "glb": "/model/dist/map_harbor.glb",
+      "colliders": "/shared/maps/harbor_colliders.json",
+      "hash": "bab2fc0bcb97",
+      "bytes": 695292
+    }
+  }
+}

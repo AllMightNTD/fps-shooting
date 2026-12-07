@@ -145,7 +145,7 @@ test("low-tier background preload skips GPU warmup and upgrades cleanly on foreg
   assert.deepEqual(warmCalls, ["desert"]);
 });
 
-function createSceneMgrHarness({ detectedQualityTier = "medium", engineMode = "idle", yieldToUI: customYieldToUI } = {}) {
+function createSceneMgrHarness({ detectedQualityTier = "medium", engineMode = "idle", yieldToUI: customYieldToUI, supportsCompileAsync = false } = {}) {
   class Vec3 {
     constructor(x = 0, y = 0, z = 0) {
       this.x = x;
@@ -280,6 +280,13 @@ function createSceneMgrHarness({ detectedQualityTier = "medium", engineMode = "i
     compile(scene, camera) {
       compileCalls.push({ scene, camera });
     },
+    ...(supportsCompileAsync
+      ? {
+          async compileAsync(scene, camera, targetScene) {
+            compileCalls.push({ scene, camera, targetScene, async: true });
+          },
+        }
+      : {}),
     clear() {},
     clearDepth() {},
     render() {},
@@ -648,4 +655,27 @@ test("aborted background warmup preserves switched active map, match camera/susp
   assert.equal(h2.S.fog.color.hex, 0x070d12);
   assert.equal(stats2.backgroundPreload.completed.includes("desert"), false, "Preempted stale desert must NOT be marked completed");
   assert.equal(stats2.backgroundPreload.completed.includes("harbor"), true);
+});
+
+test("Three.js compileAsync background preload warms non-low maps offscreen for 0ms switches", async () => {
+  const h = createSceneMgrHarness({ detectedQualityTier: "medium", supportsCompileAsync: true });
+  await h.sceneMgr.buildMapAssetsAsync("military");
+  h.sceneMgr.activateCachedMap("military");
+  await h.sceneMgr.warmupGpuForMap("military", { includeShared: true });
+
+  await h.sceneMgr.startBackgroundMapPreload();
+  const stats = h.sceneMgr.getLoadingStats(true);
+  assert.equal(stats.backgroundPreload.status, "done");
+  assert.equal(stats.backgroundPreload.skippedGpuWarmup, false);
+  assert.deepEqual(stats.warmedMaps, ["military", "biolab", "desert", "harbor"]);
+  assert.equal(h.sceneMgr.getCurrentActiveMapId(), "military");
+  assert.equal(h.sceneMgr.getMilitaryData().group.visible, true);
+  assert.equal(h.sceneMgr.getBiolabData().group.visible, false);
+
+  const biolabLoadsBefore = h.loadCalls.length;
+  const sw = await h.sceneMgr.prepareMap("biolab", { showOverlay: false });
+  assert.equal(sw.ok, true);
+  assert.equal(sw.sync, true);
+  assert.equal(sw.elapsedMs, 0);
+  assert.equal(h.loadCalls.length, biolabLoadsBefore);
 });

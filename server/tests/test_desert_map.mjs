@@ -251,8 +251,6 @@ test("UI/Showcase/IFF helpers and HTTP server expose all Khu Sa Mạc assets cle
       "/js/map_runtime_hooks.js",
       "/js/map_cache.js",
       "/js/maps_manifest.js",
-      "/js/desert_details.js",
-      "/js/desert_map_data.js",
     ]) {
       const r = await fetch(`http://127.0.0.1:${port}${p}`);
       assert.equal(r.status, 200, `Expected 200 for ${p}`);

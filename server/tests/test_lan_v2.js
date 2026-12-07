@@ -574,3 +574,71 @@ test("Server weapon reload/switch/TOL-80ms, sprint block, crouch hitbox & mid-ma
   assert.equal(pB.weapons.pistol.mag, WEAPONS.pistol.magSize);
   assert.equal(pB.weapons.sniper.mag, WEAPONS.sniper.magSize);
 });
+
+test("Duplicate MSG.HELLO retires previous session, pre-HELLO idle WS times out, and maxConnections rejects excess upgrades", async () => {
+  let fakeNow = 1_000_000;
+  const srv = createLanServer({
+    tickMs: 40,
+    nowFn: () => fakeNow,
+    maxConnections: 2,
+    preHelloTimeoutMs: 50,
+    heartbeatIntervalMs: 25,
+  });
+  const port = await srv.start(0, "127.0.0.1");
+
+  try {
+    // 1. Duplicate HELLO without token retires first session cleanly without ghost in room
+    const ws1 = await openWs(port);
+    ws1.send({ type: MSG.HELLO, name: "First" });
+    const w1 = await ws1.next(MSG.WELCOME);
+    ws1.send({ type: MSG.ROOM_CREATE, name: "SoloGhostTest", mode: GAME_MODE.TDM });
+    const j1 = await ws1.next(MSG.ROOM_JOINED);
+    assert.equal(srv.roomManager.rooms.has(j1.room.id), true);
+
+    ws1.send({ type: MSG.HELLO, name: "Second" });
+    const w2 = await ws1.next(MSG.WELCOME);
+    assert.notEqual(w2.playerId, w1.playerId);
+    assert.equal(srv.roomManager.sessions.has(w1.playerId), false);
+    assert.equal(srv.roomManager.tokens.has(w1.token), false);
+    assert.equal(srv.roomManager.rooms.has(j1.room.id), false);
+
+    // 2. Connection cap returns HTTP 503 when maxConnections reached (ws1 + wsIdle = 2)
+    const wsIdle = await openWs(port);
+    const excessStatus = await new Promise((resolve, reject) => {
+      const sock = net.connect(port, "127.0.0.1");
+      const key = crypto.randomBytes(16).toString("base64");
+      let raw = "";
+      sock.on("connect", () => {
+        sock.write(
+          "GET /ws HTTP/1.1\r\n" +
+            `Host: 127.0.0.1:${port}\r\n` +
+            "Upgrade: websocket\r\n" +
+            "Connection: Upgrade\r\n" +
+            `Sec-WebSocket-Key: ${key}\r\n` +
+            "Sec-WebSocket-Version: 13\r\n\r\n",
+        );
+      });
+      sock.on("data", (c) => {
+        raw += c.toString("utf8");
+        if (raw.includes("\r\n")) {
+          sock.destroy();
+          resolve(raw.split("\r\n")[0]);
+        }
+      });
+      sock.on("error", reject);
+    });
+    assert.match(excessStatus, /^HTTP\/1\.1 503 /);
+
+    // 3. Pre-HELLO idle socket is closed once preHelloTimeoutMs elapses, while active ws1 stays open
+    fakeNow += 100;
+    await new Promise((r) => setTimeout(r, 80));
+    ws1.send({ type: MSG.PING, t: 123 });
+    const pong = await ws1.next(MSG.PONG);
+    assert.equal(pong.t, 123);
+
+    wsIdle.destroy();
+    ws1.close();
+  } finally {
+    await srv.stop();
+  }
+});

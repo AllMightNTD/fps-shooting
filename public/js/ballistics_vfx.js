@@ -537,6 +537,7 @@ function makeBulletHoleAtlasTexture(THREE) {
 
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  if (THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
   if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
   return tex;
 }
@@ -917,14 +918,14 @@ export function createBallisticsVfxSystem({ THREE, scene }) {
   dustMat.customProgramCacheKey = () => "vfx_dust_alpha";
   dustMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec3 aDustData;\nvarying vec3 vDustData;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvDustData = aDustData;");
+      .replace("#include <common>", "#include <common>\nattribute vec3 aDustData;\nvarying vec3 vDustData;\nvarying vec2 vAtlasUv;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvDustData = aDustData;\nvAtlasUv = uv;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vDustData;")
+      .replace("#include <common>", "#include <common>\nvarying vec3 vDustData;\nvarying vec2 vAtlasUv;")
       .replace(
         "#include <map_fragment>",
         `if (vDustData.z <= 0.004) discard;
-        vec2 dAtlasUv = vec2((vUv.x + vDustData.x) * 0.5, (vUv.y + (1.0 - vDustData.y)) * 0.5);
+        vec2 dAtlasUv = vec2((vAtlasUv.x + vDustData.x) * 0.5, (vAtlasUv.y + (1.0 - vDustData.y)) * 0.5);
         vec4 sampledDiffuseColor = texture2D( map, dAtlasUv );
         diffuseColor *= sampledDiffuseColor;
         diffuseColor.a *= vDustData.z;`,
@@ -1015,14 +1016,14 @@ export function createBallisticsVfxSystem({ THREE, scene }) {
   holeMat.customProgramCacheKey = () => "vfx_bullet_hole";
   holeMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec3 aHoleTile;\nvarying vec3 vHoleTile;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHoleTile = aHoleTile;");
+      .replace("#include <common>", "#include <common>\nattribute vec3 aHoleTile;\nvarying vec3 vHoleTile;\nvarying vec2 vAtlasUv;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHoleTile = aHoleTile;\nvAtlasUv = uv;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vHoleTile;")
+      .replace("#include <common>", "#include <common>\nvarying vec3 vHoleTile;\nvarying vec2 vAtlasUv;")
       .replace(
         "#include <map_fragment>",
         `if (vHoleTile.z <= 0.01) discard;
-        vec2 hAtlasUv = vec2((vUv.x + vHoleTile.x) * 0.5, (vUv.y + (1.0 - vHoleTile.y)) * 0.5);
+        vec2 hAtlasUv = vec2((vAtlasUv.x + vHoleTile.x) * 0.5, (vAtlasUv.y + (1.0 - vHoleTile.y)) * 0.5);
         vec4 sampledDiffuseColor = texture2D( map, hAtlasUv );
         diffuseColor *= sampledDiffuseColor;
         diffuseColor.a *= vHoleTile.z;`,
