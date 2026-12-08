@@ -6,12 +6,12 @@
 
 _(ghi đè mỗi lần cập nhật)_
 
-- **Cập nhật lần cuối:** 2026-12-08 — Hoàn tất **TPP PUBG Close Framing (`1.48m/1.05m`), 3D FPP ADS Optics (M416/Pistol/AWM) & Dáng 2 trạng thái Low-Ready/High-Ready** ([2026-12-08-tpp-pubg-close-framing-and-dynamic-stance.md](file:///home/dev_ntd/Documents/FPS/docs/superpowers/plans/2026-12-08-tpp-pubg-close-framing-and-dynamic-stance.md)):
-  1. **Camera sát vai & Tỷ lệ nhân vật (`tpp_camera.js`):** Siết `armLength` xuống `1.48m` (đứng) / `1.32m` (ngồi) / `1.22m` (nằm) / `1.05m` (siết vai giữ RMB), `shoulderOffset` `0.38m`/`0.34m`, `FOV` TPP `64°`/`56°`, `hideBodyDist: 0.52m`, `combatHoldMs: 850`.
-  2. **Ống ngắm PUBG 2 tầng & Kính 3D nét (`tpp_camera.js`, `weapons.js`, `asset_loader.js`, `viewmodel_anim.js`, `combat.js`, `game.js`):** Sửa lỗi rơi click chuột phải nhanh `< 16ms` và nhảy RMB khi đang sprint; tăng độ zoom & nét tâm đỏ Holo M416 (`adsFov: 50°`, `reticle_group` `#ff2424` `renderOrder: 12`), Pistol `adsFov: 56°`; sửa trùng bước `tppCam.update(..., stepTpp: false)`.
-  3. **Dáng 2 trạng thái PUBG (`remote_players.js`, `game.js`):** Đứng/chạy thường hạ nhẹ súng chéo ngực (Low-Ready); ngay khi bắn (`LMB`) hoặc giữ/nhắm (`RMB`) nâng báng áp vai + nghiêng thân `20°` (`torsoYaw`), áp má (`cheekWeld`), hội tụ nòng súng vào `aimPoint`, giữ dáng `850ms` sau phát bắn cuối rồi hạ mượt.
-  4. **Rebuild & Kiểm chứng:** Đã build lại `public/dist/app.K2LFNVDE.js` (`esbuild`) + `dist-static/` (`102` files, `33.81 MB`), xác nhận **Chrome E2E `verify_tpp_e2e.py` PASS** (`channel=chrome`, `0` lỗi) + Node tests PASS.
-- **Dự án / Giai đoạn:** FPS Web Game — TPP sát vai + ống ngắm PUBG 2 tầng (M416 Holo / Pistol Iron Sight / AWM Scope) + dáng chiến đấu động.
+- **Cập nhật lần cuối:** 2026-12-08 — Hoàn tất **Nâng cấp Đồ họa Nhân vật & 4 Map với FPS Ổn Định & Tải Nhanh** ([2026-12-08-graphics-upgrade-stable-fps.md](file:///home/dev_ntd/Documents/FPS/docs/superpowers/plans/2026-12-08-graphics-upgrade-stable-fps.md)):
+  1. **Bộ ổn định FPS thích ứng (`public/js/graphics_quality.js`, `game.js`):** Thêm `createAdaptiveFpsGuard` (EMA frame time, hạ nhẹ `pixelRatioScale` `1.0 → 0.88 → 0.78` / `vfxScale` / giãn shadow khi > `18ms`, phục hồi khi < `13.5ms`) và `window.__fpsPerfStats` (`avgFps`, `emaFrameMs`, `drawCalls`, `triangles`, `scaleLevel`).
+  2. **Nhân vật PBR, Rim-Light & Contact Shadow (`public/js/character_visuals.js`, `asset_loader.js`):** Chuẩn hóa `MeshPhysicalMaterial` theo vai trò (`skin`, `glove`, `armor`, `visor`, `cloth`), tiêm shader **Tactical Rim-Light** (`onBeforeCompile`, 0 thêm draw call/polygon, tương thích `iff_system.js`), và gắn **Radial Contact Shadow** (`64×64` shared texture) dưới chân mọi nhân vật (`CharacterContactShadow`).
+  3. **Map Micro-Detail 0-KB & Tối ưu Draw-Call (`public/js/map_detail_textures.js`, `map_runtime_hooks.js`):** Sinh procedural `128×128` tileable normal/roughness `DataTexture` trên RAM (`0 KB` mạng) cho chi tiết bề mặt cận cảnh ở mức `medium`/`high`, tinh chỉnh phản xạ Harbor/Biolab, shadow bias `-0.00045` / normalBias `0.028`, và `optimizeStaticMapHierarchy` (`matrixAutoUpdate = false`, `frustumCulled = true`).
+  4. **Kiểm chứng & Đóng gói:** `public/dist/app.EPT7TE45.js` (`1217.2 KB`), `dist-static/` (`120` files, `34.53 MB`, tổng GLB trong ngưỡng `<= 27.6 MB`), `20/20` Node tests PASS, **Chrome E2E `verify_graphics_benchmark_e2e.py` PASS** trên cả 4 map (`military`, `harbor`, `biolab`, `desert`, `calls=46–204`, `contactShadows=15/15`, `0` lỗi WebGL/console).
+- **Dự án / Giai đoạn:** FPS Web Game — Graphics Upgrade + Room Invite Link + Elimination Medals + TPP PUBG.
 - **Nhánh Git đang làm:** `main`
 - **Đang làm dở:** Không có.
 - **Blocker:** Không có.

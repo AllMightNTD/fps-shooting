@@ -1,5 +1,6 @@
 import "/js/three_vendor.js";
-import { MSG, ROOM_STATE, sanitizeText } from "/js/protocol.js";
+import { ERR, MSG, ROOM_STATE, sanitizeText } from "/js/protocol.js";
+import { parseRoomInviteInput } from "/js/room_utils.js";
 import {
   loadPersistedCharacterId,
   normalizeCharacterId,
@@ -320,6 +321,7 @@ roomCtrl = createRoomController({
   net,
   onNotice: showErrorBanner,
   getCharacterIdFn: getCharacterId,
+  getShareableBaseOrigin: () => (lobby && lobby.getShareableBaseOrigin ? lobby.getShareableBaseOrigin() : location.origin),
   onSelectCharacter: (cid) => selectCharacter(cid, { syncServer: true }),
   onRotatePreview: (deltaRad) => {
     if (game && typeof game.rotateRoomPreview === "function") {
@@ -483,7 +485,29 @@ net.on(MSG.CHAT, (msg) => {
     roomCtrl.appendChat(msg);
   }
 });
-net.on(MSG.ERROR, (msg) => showErrorBanner(`${msg.message || msg.code}`));
+let pendingUrlInvite = parseRoomInviteInput(typeof location !== "undefined" ? location.search : "");
+if (pendingUrlInvite && typeof history !== "undefined" && typeof history.replaceState === "function") {
+  try {
+    history.replaceState(null, "", location.pathname);
+  } catch {}
+}
+
+net.on(MSG.WELCOME, (msg) => {
+  if (!msg.resumed && pendingUrlInvite) {
+    const inv = pendingUrlInvite;
+    pendingUrlInvite = null;
+    lobby.setLobbyView("lan");
+    lobby.joinByInvite(inv);
+  }
+});
+
+net.on(MSG.ERROR, (msg) => {
+  if (msg.code === ERR.WRONG_PASSWORD && (msg.roomCode || msg.roomId)) {
+    lobby.setLobbyView("lan");
+    lobby.promptPasswordForRoom(msg.roomCode || msg.roomId);
+  }
+  showErrorBanner(`${msg.message || msg.code}`);
+});
 
 // Clicking Leave inside Room sets local room null immediately before ROOM_LIST confirmation
 document.getElementById("btnRoomLeave").addEventListener("click", () => {

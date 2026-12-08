@@ -6,6 +6,7 @@
 
 import { MSG, sanitizeText, unpackSnapshot } from "/js/protocol.js";
 import { createTppCameraController, createTppAimController, resolveTppAimDirection, TPP_CONFIG } from "/js/tpp_camera.js";
+import { createKillStreakTracker } from "/js/kill_medals.js";
 import {
   BASE_MOVE_SPEED,
   FLAG,
@@ -51,6 +52,7 @@ import {
 } from "/js/loading_manager.js";
 import {
   computeEffectivePixelRatio,
+  createAdaptiveFpsGuard,
   detectHardwareTier,
   normalizeQualityChoice,
   probeHardwareInfo,
@@ -140,6 +142,8 @@ export function createGameEngine({
     settings && settings.get ? settings.get().graphicsQuality : "auto",
     detectedQualityTier,
   );
+  const fpsGuard = createAdaptiveFpsGuard({ basePreset: initialQuality.preset });
+  let lastRawFrameMs = 16.6;
   R.setPixelRatio(computeEffectivePixelRatio(initialQuality.preset, devicePixelRatio));
   R.setSize(innerWidth, innerHeight);
   R.shadowMap.enabled = true;
@@ -715,11 +719,23 @@ export function createGameEngine({
       meAlive = false;
       activeState = "over";
       isSprinting = false;
+      killStreak.onDeath();
+      hudUi.clearKillMedal();
+      audioEngine.stopMedalVoice();
       input.reset();
       if (document.pointerLockElement === R.domElement) document.exitPointerLock();
       $("hud").style.display = "none";
       $("sniperScope").style.display = "none";
       $("pauseOverlay").style.display = "none";
+    },
+    onLocalKill: (ev) => {
+      if (!ev) return;
+      triggerLocalKillMedal({
+        victimId: ev.victimId,
+        victimName: ev.victimName,
+        headshot: Boolean(ev.head),
+        weaponId: ev.weapon,
+      });
     },
     rnd,
     vpAspectGetter: () => vpAspect,
@@ -728,7 +744,10 @@ export function createGameEngine({
   addEventListener("resize", () => {
     vpAspect = Math.max(0.4, innerWidth / Math.max(1, innerHeight));
     const aspect = innerWidth / Math.max(1, innerHeight);
-    R.setPixelRatio(computeEffectivePixelRatio(sceneMgr.getActiveQuality().preset, devicePixelRatio));
+    R.setPixelRatio(
+      computeEffectivePixelRatio(sceneMgr.getActiveQuality().preset, devicePixelRatio) *
+        fpsGuard.getState().pixelRatioMultiplier,
+    );
     R.setSize(innerWidth, innerHeight);
     cam.aspect = aspect;
     cam.updateProjectionMatrix();
@@ -907,12 +926,52 @@ export function createGameEngine({
     }
   }
 
+  const killStreak = createKillStreakTracker({ comboWindowMs: 8000 });
+  let lastKillMedalEvent = null;
+
+  function triggerLocalKillMedal({ victimId = null, victimName = "", headshot = false, weaponId = "m416" } = {}) {
+    const enemyTeamIds =
+      (engineMode === "lan" || engineMode === "bots") && currentMode === "TDM" && Array.isArray(lastPlayers)
+        ? lastPlayers.filter((p) => p && p.team && p.team !== meTeam).map((p) => p.id)
+        : null;
+    const medalEv = killStreak.registerKill({
+      nowMs: performance.now(),
+      victimId,
+      victimName,
+      headshot,
+      weaponId,
+      enemyTeamIds,
+    });
+    lastKillMedalEvent = medalEv;
+    hudUi.showKillMedal(medalEv);
+    audioEngine.playMedalVoice(medalEv.voiceKey, medalEv.tier);
+    return medalEv;
+  }
+
+  function resetKillMedalState() {
+    killStreak.resetMatch();
+    lastKillMedalEvent = null;
+    hudUi.clearKillMedal();
+    audioEngine.stopMedalVoice();
+  }
+
   function handleUnifiedKillEvent(ev, localId) {
     if (!ev) return;
     hudUi.pushKillfeed(ev);
     if (ev.killerId === localId) {
-      hudUi.showKillAlert(ev.head ? `HEADSHOT! ${ev.victim}` : `HẠ GỤC ${ev.victim}`, ev.head ? "#ff3b3b" : "#f0b429");
-    } else if (ev.victimId === localId) {
+      triggerLocalKillMedal({
+        victimId: ev.victimId,
+        victimName: ev.victim,
+        headshot: Boolean(ev.head),
+        weaponId: ev.weapon,
+      });
+    } else {
+      killStreak.claimExternalFirstBlood();
+    }
+    if (ev.victimId === localId) {
+      killStreak.onDeath();
+      hudUi.clearKillMedal();
+      audioEngine.stopMedalVoice();
       const rule = getSpawnRuleForMode(currentMode);
       meAlive = false;
       meInvuln = false;
@@ -1855,12 +1914,29 @@ export function createGameEngine({
       S.background = bg;
     }
     hudUi.samplePerfStats(totalCalls, totalTris);
+    if (engineMode !== "idle" && fpsGuard.update(lastRawFrameMs)) {
+      R.setPixelRatio(
+        computeEffectivePixelRatio(sceneMgr.getActiveQuality().preset, devicePixelRatio) *
+          fpsGuard.getState().pixelRatioMultiplier,
+      );
+    }
+    const gState = fpsGuard.getState();
+    window.__fpsPerfStats = {
+      avgFps: Math.round(1000 / Math.max(1, gState.emaFrameMs)),
+      emaFrameMs: Number(gState.emaFrameMs.toFixed(2)),
+      drawCalls: totalCalls,
+      triangles: totalTris,
+      scaleLevel: gState.scaleLevel,
+      pixelRatioMultiplier: gState.pixelRatioMultiplier,
+      presetId: sceneMgr.getActiveQuality().preset.id,
+    };
   }
 
   function loop() {
     requestAnimationFrame(loop);
     if (sceneMgr.isSuspended() || (engineMode === "solo" && activeState === "over")) return;
     const rawDt = freezeVfxClock ? 0 : clock.getDelta();
+    if (!freezeVfxClock && rawDt > 0) lastRawFrameMs = rawDt * 1000;
     const dt = Math.min(rawDt, 0.05);
     if (!freezeVfxClock) {
       if (activeState === "play") updateGameplay(dt);
@@ -1924,6 +2000,7 @@ export function createGameEngine({
   // ---------- Match Lifecycle ----------
   function startLanMatch(room, initialSnapshot) {
     initAudio();
+    resetKillMedalState();
     sceneMgr.setRoomPreviewState({ active: false });
     syncRoomRoster(room);
     const targetMap = normalizeMapId(room && room.map ? room.map : "military");
@@ -2045,6 +2122,7 @@ export function createGameEngine({
     const targetMap = normalizeMapId(botConfig.mapId || sceneMgr.getActiveMapId() || "military");
     if (!sceneMgr.activateSyncIfCached(targetMap).ok) sceneMgr.ensureMapActive(targetMap);
     initAudio();
+    resetKillMedalState();
     sceneMgr.setRoomPreviewState({ active: false });
     remoteMgr.clearRemotePlayers();
     combat.clearAllDrones();
@@ -2196,6 +2274,7 @@ export function createGameEngine({
     const targetMap = normalizeMapId(mapId);
     if (!sceneMgr.activateSyncIfCached(targetMap).ok) sceneMgr.ensureMapActive(targetMap);
     initAudio();
+    resetKillMedalState();
     sceneMgr.setRoomPreviewState({ active: false });
     remoteMgr.clearRemotePlayers();
     combat.clearAllDrones();
@@ -2257,6 +2336,7 @@ export function createGameEngine({
   function stopEngine() {
     activeState = "menu";
     engineMode = "idle";
+    resetKillMedalState();
     activeBotMatch = null;
     awaitingInitialSpawnSnap = false;
     awaitingMapReady = false;
@@ -2583,6 +2663,9 @@ export function createGameEngine({
       setRoomPreviewState: (opts) => sceneMgr.setRoomPreviewState(opts),
       rotateRoomPreview: (deltaRad) => sceneMgr.rotateRoomPreview(deltaRad),
       getRoomPreviewState: () => sceneMgr.getRoomPreviewState(),
+      getLastKillMedal: () => lastKillMedalEvent,
+      triggerTestKillMedal: (ev) => triggerLocalKillMedal(ev || {}),
+      onLocalPlayerDeathForTest: () => { killStreak.onDeath(); hudUi.clearKillMedal(); audioEngine.stopMedalVoice(); },
       getLocalCharacter: () => localCharacterId,
       getFootstepAudioStats: () => audioEngine.footstepAudio.getStats(),
     }),

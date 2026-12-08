@@ -185,3 +185,88 @@ export function createRosterRowElement({
   row.append(left, right);
   return row;
 }
+
+export function pickShareableOrigin(currentOrigin = "", lanUrls = []) {
+  const safeCur = String(currentOrigin || "").replace(/\/+$/, "");
+  const isLoopback = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(safeCur);
+  if (isLoopback && Array.isArray(lanUrls)) {
+    for (const rawUrl of lanUrls) {
+      try {
+        const u = new URL(String(rawUrl));
+        if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") {
+          return u.origin;
+        }
+      } catch {
+        // Skip invalid URL
+      }
+    }
+  }
+  return safeCur || "http://localhost:3001";
+}
+
+export function buildRoomInviteUrl({
+  baseOrigin = "",
+  pathname = "/FPS.html",
+  roomCode = "",
+  inviteToken = "",
+} = {}) {
+  const cleanOrigin = String(baseOrigin || "").replace(/\/+$/, "");
+  const cleanPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const cleanCode = String(roomCode || "").trim().toUpperCase();
+  const cleanTok = String(inviteToken || "").trim();
+  const params = new URLSearchParams();
+  if (cleanCode) params.set("room", cleanCode);
+  if (cleanTok) params.set("invite", cleanTok);
+  const qs = params.toString();
+  return `${cleanOrigin}${cleanPath}${qs ? `?${qs}` : ""}`;
+}
+
+export function parseRoomInviteInput(rawInput) {
+  const text = String(rawInput || "").trim();
+  if (!text) return null;
+
+  if (text.includes("?") || text.includes("://") || text.includes("room=")) {
+    try {
+      const urlStr = text.includes("://")
+        ? text
+        : text.startsWith("?")
+          ? `http://local.host/FPS.html${text}`
+          : `http://local.host/${text.replace(/^\/+/, "")}`;
+      const u = new URL(urlStr);
+      const roomRaw = (u.searchParams.get("room") || "").trim().toUpperCase();
+      const invRaw = (u.searchParams.get("invite") || "").trim() || null;
+      if (/^[A-Z0-9]{4,10}$/.test(roomRaw)) {
+        return { roomCode: roomRaw, inviteToken: invRaw };
+      }
+    } catch {
+      // Fall through to bare code check
+    }
+  }
+
+  const bare = text.toUpperCase();
+  if (/^[A-Z0-9]{4,10}$/.test(bare)) {
+    return { roomCode: bare, inviteToken: null };
+  }
+  return null;
+}
+
+export function formatInviteRemaining(expiresAtMs, nowMs = Date.now()) {
+  const exp = Number(expiresAtMs);
+  if (!Number.isFinite(exp)) {
+    return { expired: true, remainingMs: 0, label: "Hết hạn", urgent: true };
+  }
+  const rem = Math.max(0, exp - nowMs);
+  if (rem <= 0) {
+    return { expired: true, remainingMs: 0, label: "Hết hạn", urgent: true };
+  }
+  const totalSec = Math.ceil(rem / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  const label = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  return {
+    expired: false,
+    remainingMs: rem,
+    label,
+    urgent: rem <= 120_000,
+  };
+}

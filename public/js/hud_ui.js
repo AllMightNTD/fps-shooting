@@ -9,6 +9,7 @@ import {
   resolveTopScoreboardView,
 } from "./iff_system.js";
 import { computeProtectionBlinkState } from "./spawn_rules.js";
+import { MEDAL_TIERS } from "./kill_medals.js";
 
 export function createHudUi({
   $,
@@ -40,8 +41,21 @@ export function createHudUi({
   let hm = 0;
   let dmgV = 0;
   let killAlertT = 0;
+  let killMedalT = 0;
+  let killMedalComboMax = 8000;
+  let killMedalExpiresAt = 0;
+  const killMedalParticles = [];
   let chatOpen = false;
   let testLocked = false;
+
+  // Preload medal WebPs so first kill renders instantly without pop-in
+  if (typeof Image === "function") {
+    for (const tierMeta of Object.values(MEDAL_TIERS)) {
+      const preImg = new Image();
+      preImg.decoding = "async";
+      preImg.src = tierMeta.assetUrl;
+    }
+  }
 
   let perfHudVisible = Boolean(settings && settings.get && settings.get().showPerfHud);
   let perfFrameCount = 0;
@@ -425,6 +439,110 @@ export function createHudUi({
     killAlertT = 1.6;
   }
 
+  function spawnKillMedalParticles(fxType, accentHex, count = 22) {
+    killMedalParticles.length = 0;
+    const cx = 160;
+    const cy = 110;
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+      const spd = 75 + Math.random() * 145;
+      killMedalParticles.push({
+        x: cx + Math.cos(ang) * 18,
+        y: cy + Math.sin(ang) * 18,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - (fxType === "embers" ? 32 : 0),
+        life: 0,
+        maxLife: 0.48 + Math.random() * 0.34,
+        size: fxType === "gold_stars" ? 3.4 + Math.random() * 2.5 : 2.1 + Math.random() * 2.1,
+        color: i % 3 === 0 ? "#ffffff" : accentHex,
+        fxType,
+      });
+    }
+  }
+
+  function stepKillMedalCanvas(dt) {
+    const canvas = $("killMedalFxCanvas");
+    if (!canvas || typeof canvas.getContext !== "function") return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (let i = killMedalParticles.length - 1; i >= 0; i--) {
+      const p = killMedalParticles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        killMedalParticles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.94;
+      p.vy = p.vy * 0.94 + (p.fxType === "embers" ? -42 : 48) * dt;
+      const alpha = Math.max(0, 1 - p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = p.color;
+      if (p.fxType === "lightning") {
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.055 + (Math.random() - 0.5) * 8, p.y - p.vy * 0.055 + (Math.random() - 0.5) * 8);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (0.5 + 0.5 * alpha), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function clearKillMedal() {
+    killMedalT = 0;
+    killMedalExpiresAt = 0;
+    killMedalParticles.length = 0;
+    const stage = $("killMedalStage");
+    if (stage) {
+      stage.classList.remove("active", "kmAnim", "kmTierAce");
+    }
+    const canvas = $("killMedalFxCanvas");
+    if (canvas && typeof canvas.getContext === "function") {
+      const ctx = canvas.getContext("2d");
+      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  function showKillMedal(medalEv) {
+    if (!medalEv) return;
+    const stage = $("killMedalStage");
+    if (!stage) return;
+    const { engineMode } = getHudState();
+    stage.classList.toggle("soloOffset", engineMode === "solo");
+    stage.style.setProperty("--km-accent", medalEv.accentHex || "#f3c14b");
+    stage.style.setProperty("--km-glow", medalEv.glowHex || "rgba(243, 193, 75, 0.72)");
+    stage.style.setProperty("--km-size", `${medalEv.badgeSizePx || 126}px`);
+
+    const img = $("killMedalImg");
+    if (img && medalEv.assetUrl) img.src = medalEv.assetUrl;
+    const titleEl = $("killMedalTitle");
+    if (titleEl) titleEl.textContent = medalEv.title || "";
+    const subEl = $("killMedalSub");
+    if (subEl) subEl.textContent = medalEv.subtitle || "";
+
+    stage.classList.add("active");
+    stage.classList.toggle("kmTierAce", medalEv.tierKey === "ace");
+    stage.classList.remove("kmAnim");
+    void stage.offsetWidth;
+    stage.classList.add("kmAnim");
+
+    killMedalT = medalEv.tierKey === "ace" ? 3.2 : 2.55;
+    killMedalComboMax = medalEv.comboWindowMs || 8000;
+    killMedalExpiresAt = medalEv.expiresAt || performance.now() + killMedalComboMax;
+    const fill = $("killMedalComboFill");
+    if (fill) fill.style.transform = "scaleX(1)";
+    spawnKillMedalParticles(medalEv.fxType || "sparks", medalEv.accentHex || "#f3c14b", 18 + (medalEv.tier || 1) * 4);
+  }
+
   function stepTransientFeedback(dt) {
     if (hm > 0) {
       hm = Math.max(0, hm - dt * 5);
@@ -437,6 +555,20 @@ export function createHudUi({
     if (killAlertT > 0) {
       killAlertT -= dt;
       if (killAlertT <= 0) $("killAlert").style.opacity = "0";
+    }
+    if (killMedalParticles.length > 0) {
+      stepKillMedalCanvas(dt);
+    }
+    if (killMedalT > 0) {
+      killMedalT -= dt;
+      const fill = $("killMedalComboFill");
+      if (fill && killMedalExpiresAt > 0) {
+        const ratio = Math.max(0, Math.min(1, (killMedalExpiresAt - performance.now()) / killMedalComboMax));
+        fill.style.transform = `scaleX(${ratio.toFixed(3)})`;
+      }
+      if (killMedalT <= 0) {
+        clearKillMedal();
+      }
     }
   }
 
@@ -687,6 +819,8 @@ export function createHudUi({
     stepShieldVisuals,
     triggerDamageVignette: () => { dmgV = 1; },
     showKillAlert,
+    showKillMedal,
+    clearKillMedal,
     stepTransientFeedback,
     pushKillfeed,
     pushHudChat,

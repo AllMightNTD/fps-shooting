@@ -3,6 +3,7 @@
  * WAITING -> STARTING (5s countdown) -> PLAYING -> ENDING (10s results) -> WAITING
  */
 
+import crypto from "node:crypto";
 import { Match } from "./Match.js";
 import { FFAMode } from "./modes/FFA.js";
 import { TDMMode } from "./modes/TDM.js";
@@ -12,6 +13,23 @@ import { createDefaultWeaponsState, getDefaultWeaponForRule, normalizeWeaponRule
 export const STARTING_COUNTDOWN_SEC = 5;
 export const ENDING_DURATION_MS = 10000;
 export const CHAT_COOLDOWN_MS = 650;
+export const DEFAULT_INVITE_TTL_MS = 30 * 60 * 1000;
+export const ALLOWED_INVITE_TTL_MINS = Object.freeze([5, 15, 30, 60]);
+const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export function generateRoomCode(length = 6) {
+  let out = "";
+  for (let i = 0; i < length; i++) {
+    out += ROOM_CODE_ALPHABET[crypto.randomInt(0, ROOM_CODE_ALPHABET.length)];
+  }
+  return out;
+}
+
+export function normalizeInviteTtlMinutes(rawMins) {
+  const n = Number(rawMins);
+  if (ALLOWED_INVITE_TTL_MINS.includes(n)) return n;
+  return 30;
+}
 
 const MODE_IMPLS = {
   [GAME_MODE.TDM]: TDMMode,
@@ -67,6 +85,15 @@ export class Room {
     this.allowSoloTest = Boolean(options.allowSoloTest);
     this.onAutoKick = typeof options.onAutoKick === "function" ? options.onAutoKick : null;
 
+    this.code =
+      typeof options.code === "string" && /^[A-Z0-9]{4,10}$/.test(options.code.trim().toUpperCase())
+        ? options.code.trim().toUpperCase()
+        : generateRoomCode(6);
+    const ttlMins = normalizeInviteTtlMinutes(options.inviteTtlMinutes);
+    this.inviteTtlMs = ttlMins * 60 * 1000;
+    this.inviteToken = crypto.randomBytes(6).toString("base64url");
+    this.inviteExpiresAt = this.now() + this.inviteTtlMs;
+
     this.state = ROOM_STATE.WAITING;
     this.players = new Map();
     this.teamScores = { A: 0, B: 0 };
@@ -89,6 +116,7 @@ export class Room {
   getSummary() {
     return {
       id: this.id,
+      code: this.code,
       name: this.name,
       mode: this.mode,
       weaponRule: this.weaponRule,
@@ -125,6 +153,9 @@ export class Room {
     return {
       ...this.getSummary(),
       hostId: this.hostId,
+      inviteToken: this.inviteToken,
+      inviteExpiresAt: this.inviteExpiresAt,
+      inviteTtlMs: this.inviteTtlMs,
       countdownSec: this.countdownSec,
       teamScores: { ...this.teamScores },
       lastWinner: this.lastWinner,
@@ -151,7 +182,7 @@ export class Room {
     this.broadcast({ type: MSG.ROOM_UPDATE, room: this.serializeRoom() });
   }
 
-  join(session, password = null, preferredTeam = null, now = this.now()) {
+  join(session, password = null, preferredTeam = null, now = this.now(), inviteToken = null) {
     if (this.state === ROOM_STATE.ENDING) {
       return { ok: false, code: ERR.MATCH_ENDED, message: "Trận đấu vừa kết thúc, thử lại sau vài giây" };
     }
@@ -171,8 +202,27 @@ export class Room {
     if (this.players.size >= this.maxPlayers) {
       return { ok: false, code: ERR.ROOM_FULL, message: "Phòng đã đầy" };
     }
-    if (this.password !== null && String(password || "") !== this.password) {
-      return { ok: false, code: ERR.WRONG_PASSWORD, message: "Sai mật khẩu phòng" };
+
+    const cleanInvite = typeof inviteToken === "string" ? inviteToken.trim() : "";
+    let inviteAccepted = false;
+    if (cleanInvite) {
+      if (cleanInvite !== this.inviteToken) {
+        return { ok: false, code: ERR.INVITE_INVALID, message: "Link mời phòng không hợp lệ hoặc đã bị thay thế" };
+      }
+      if (now > this.inviteExpiresAt) {
+        return { ok: false, code: ERR.INVITE_EXPIRED, message: "Link mời phòng đã hết hạn" };
+      }
+      inviteAccepted = true;
+    }
+
+    if (!inviteAccepted && this.password !== null && String(password || "") !== this.password) {
+      return {
+        ok: false,
+        code: ERR.WRONG_PASSWORD,
+        message: "Sai mật khẩu phòng",
+        roomId: this.id,
+        roomCode: this.code,
+      };
     }
 
     const team = this.modeImpl.assignTeamOnJoin(this, preferredTeam);
@@ -314,6 +364,26 @@ export class Room {
     player.ready = Boolean(ready);
     this.broadcastRoomUpdate();
     return { ok: true };
+  }
+
+  refreshInvite(requesterId, ttlMinutes = null, now = this.now()) {
+    if (requesterId !== this.hostId) {
+      return { ok: false, code: ERR.NOT_HOST, message: "Chỉ chủ phòng mới tạo lại link mời được" };
+    }
+    const mins = ttlMinutes === null || ttlMinutes === undefined
+      ? Math.round(this.inviteTtlMs / 60000) || 30
+      : normalizeInviteTtlMinutes(ttlMinutes);
+    this.inviteTtlMs = mins * 60 * 1000;
+    this.inviteToken = crypto.randomBytes(6).toString("base64url");
+    this.inviteExpiresAt = now + this.inviteTtlMs;
+    this.broadcastRoomUpdate();
+    return {
+      ok: true,
+      code: this.code,
+      inviteToken: this.inviteToken,
+      inviteExpiresAt: this.inviteExpiresAt,
+      inviteTtlMs: this.inviteTtlMs,
+    };
   }
 
   setCharacter(playerId, rawCharacterId) {

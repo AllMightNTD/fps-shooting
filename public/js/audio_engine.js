@@ -5,6 +5,7 @@
 
 import { createWeaponAudioBank } from "/js/weapon_audio.js";
 import { REMOTE_FOOTSTEP_MAX_DIST, createFootstepAudioBank } from "/js/footstep_audio.js";
+import { createMedalVoicePlayer } from "/js/kill_medals.js";
 
 export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
   let AC = null;
@@ -21,6 +22,9 @@ export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
   const weaponAudio = createWeaponAudioBank({
     getAudioContext: () => AC,
     getReverbNode: () => REV,
+  });
+  const medalVoice = createMedalVoicePlayer({
+    getAudioContext: () => AC,
   });
 
   function playSynthFootstep(surface = "concrete", gainScale = 1.0) {
@@ -157,7 +161,7 @@ export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
       }
     }
 
-    await Promise.all([weaponAudio.preload(), footstepAudio.preload()]);
+    await Promise.all([weaponAudio.preload(), footstepAudio.preload(), medalVoice.preloadAll()]);
     await yieldToUI();
   }
 
@@ -486,6 +490,8 @@ export function createAudioEngine({ THREE, cam, yieldToUI, getActiveMapId }) {
     snd,
     weaponAudio,
     footstepAudio,
+    playMedalVoice: (voiceKey, tier) => medalVoice.playMedalVoice(voiceKey, tier),
+    stopMedalVoice: () => medalVoice.stopActiveVoice(),
     isReady: () => Boolean(AC),
     hasAudioContext: () => Boolean(AC),
     precomputeAudioBuffersAsync,

@@ -5,7 +5,7 @@
 
 import crypto from "node:crypto";
 
-import { Room } from "./Room.js";
+import { Room, generateRoomCode } from "./Room.js";
 import { ERR, GAME_MODE, MSG, ROOM_STATE, normalizeCharacterId, sanitizeText } from "./protocol.js";
 import {
   buildHarborMap,
@@ -201,6 +201,32 @@ export class RoomManager {
     }
   }
 
+  _allocateRoomCode() {
+    for (let i = 0; i < 16; i++) {
+      const candidate = generateRoomCode(6);
+      let used = false;
+      for (const r of this.rooms.values()) {
+        if (r.code === candidate) {
+          used = true;
+          break;
+        }
+      }
+      if (!used) return candidate;
+    }
+    return generateRoomCode(6);
+  }
+
+  findRoomByIdOrCode(idOrCode) {
+    const raw = String(idOrCode || "").trim();
+    if (!raw) return null;
+    if (this.rooms.has(raw)) return this.rooms.get(raw);
+    const upper = raw.toUpperCase();
+    for (const r of this.rooms.values()) {
+      if (r.code === upper) return r;
+    }
+    return null;
+  }
+
   createRoom(session, msg = {}) {
     if (session.roomId) this.leaveRoom(session);
     if (this.rooms.size >= 16) {
@@ -209,11 +235,13 @@ export class RoomManager {
     this._syncPlayerName(session, msg.playerName);
     this._syncPlayerCharacter(session, msg.characterId);
     const id = `r${this.nextRoomSeq++}`;
+    const code = this._allocateRoomCode();
     const room = new Room(
       id,
       session,
       {
         ...msg,
+        code,
         onAutoKick: (kickedRoom, targetId) => {
           const targetSess = this.sessions.get(targetId);
           if (targetSess) targetSess.roomId = null;
@@ -237,10 +265,10 @@ export class RoomManager {
     return { ok: true, room };
   }
 
-  joinRoom(session, roomId, password = null, preferredTeam = null, playerName = null, characterId = undefined) {
-    const room = this.rooms.get(String(roomId || ""));
+  joinRoom(session, roomIdOrCode, password = null, preferredTeam = null, playerName = null, characterId = undefined, inviteToken = null) {
+    const room = this.findRoomByIdOrCode(roomIdOrCode);
     if (!room) {
-      return { ok: false, code: ERR.ROOM_NOT_FOUND, message: "Phòng không còn tồn tại" };
+      return { ok: false, code: ERR.ROOM_NOT_FOUND, message: "Phòng không còn tồn tại hoặc mã phòng không đúng" };
     }
     if (session.roomId && session.roomId !== room.id) {
       this.leaveRoom(session);
@@ -248,7 +276,7 @@ export class RoomManager {
     this._syncPlayerName(session, playerName);
     this._syncPlayerCharacter(session, characterId);
     const now = this.now();
-    const res = room.join(session, password, preferredTeam, now);
+    const res = room.join(session, password, preferredTeam, now, inviteToken);
     if (!res.ok) return res;
 
     session.ws.sendJson({

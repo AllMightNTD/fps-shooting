@@ -1,4 +1,9 @@
 import { QUALITY_PRESETS, updateTexturesAnisotropyInPlace } from "./graphics_quality.js";
+import {
+  getSharedMicroDetailNormalTexture,
+  injectMapMicroDetailShader,
+  optimizeStaticMapHierarchy,
+} from "./map_detail_textures.js";
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -2027,12 +2032,55 @@ export async function hydrateMapRuntimeHooks(opts) {
   else throw new Error(`Unsupported mapId in hydrateMapRuntimeHooks: ${mapId}`);
 
   // Expose all map lights to VIEW_LAYER so first-person arms/weapons share map ambient & point lighting
+  const microDetailStrengthUniform = {
+    value: resolvedOpts.initialPreset.id === "low" ? 0.0 : resolvedOpts.initialPreset.id === "medium" ? 0.18 : 0.24,
+  };
   if (group && typeof group.traverse === "function") {
+    const detailTex = resolvedOpts.THREE ? getSharedMicroDetailNormalTexture(resolvedOpts.THREE) : null;
+    const seenMats = new Set();
     group.traverse((o) => {
       if (o?.isLight && o.layers && typeof o.layers.enableAll === "function") {
         o.layers.enableAll();
+        if (o.isDirectionalLight && o.shadow) {
+          o.shadow.bias = -0.00045;
+          o.shadow.normalBias = 0.028;
+        }
+      }
+      if (o?.isMesh && o.material && detailTex) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (!m || seenMats.has(m) || !m.isMeshStandardMaterial || m.transparent) continue;
+          seenMats.add(m);
+          if (mapId === "harbor" || mapId === "biolab") {
+            m.envMapIntensity = Math.max(m.envMapIntensity || 0.75, 0.92);
+          }
+          if (!m.userData?.__microDetailPatched) {
+            m.userData = m.userData || {};
+            m.userData.__microDetailPatched = true;
+            const prevCompile = m.onBeforeCompile;
+            const prevKey = m.customProgramCacheKey;
+            m.onBeforeCompile = (shader, renderer) => {
+              if (typeof prevCompile === "function") prevCompile(shader, renderer);
+              injectMapMicroDetailShader(shader, detailTex, {
+                scale: mapId === "desert" ? 0.28 : 0.42,
+                strength: microDetailStrengthUniform.value,
+              });
+              shader.uniforms.uMicroDetailStrength = microDetailStrengthUniform;
+            };
+            m.customProgramCacheKey = () => `${typeof prevKey === "function" ? prevKey.call(m) : m.type}_md1`;
+          }
+        }
       }
     });
+    optimizeStaticMapHierarchy(group);
+  }
+  if (hooks && typeof hooks.applyQualityPreset === "function") {
+    const origApply = hooks.applyQualityPreset;
+    hooks.applyQualityPreset = (nextPreset) => {
+      const p = resolveQualityPreset(nextPreset, QUALITY_PRESETS.high);
+      microDetailStrengthUniform.value = p.id === "low" ? 0.0 : p.id === "medium" ? 0.18 : 0.24;
+      return origApply(nextPreset);
+    };
   }
   return hooks;
 }

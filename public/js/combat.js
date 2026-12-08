@@ -107,6 +107,7 @@ export function createCombatSystem({
   $,
   getPlayState,
   onSoloGameOver,
+  onLocalKill = null,
   rnd,
   vpAspectGetter,
 }) {
@@ -610,10 +611,19 @@ export function createCombatSystem({
     if (d.hp <= 0) {
       burst(d.g.position, 45, 6);
       audioEngine.snd.boom();
+      const killedDroneId = d.id || `drone-${localShotSeq}`;
       disposeDroneEntity(d);
       drones.splice(drones.indexOf(d), 1);
       soloScore += 100;
       hudUi.hud();
+      if (typeof onLocalKill === "function") {
+        onLocalKill({
+          victimId: killedDroneId,
+          victimName: "Drone Tuần Tra",
+          head: weaponId === "sniper",
+          weapon: weaponId,
+        });
+      }
     }
   }
 

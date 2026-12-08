@@ -7,9 +7,11 @@ import { TEAM_META } from "/js/weapons.js";
 import { CHARACTER_IDS, CHARACTER_META, normalizeCharacterId } from "/js/character_catalog.js";
 import {
   ROOM_MAP_ASSETS,
+  buildRoomInviteUrl,
   buildRoomRosterSlots,
   createRosterRowElement,
   formatCharacterTag,
+  formatInviteRemaining,
   getRoomSizeOptions,
 } from "/js/room_utils.js";
 
@@ -24,11 +26,18 @@ export function createRoomController({
   net,
   onNotice,
   getCharacterIdFn = () => "swat",
+  getShareableBaseOrigin = () => (typeof location !== "undefined" ? location.origin : ""),
   onSelectCharacter = null,
   onRotatePreview = null,
 }) {
   const titleEl = document.getElementById("roomTitle");
   const metaEl = document.getElementById("roomMeta");
+  const codeBadgeEl = document.getElementById("roomCodeBadge");
+  const visibilityBadgeEl = document.getElementById("roomVisibilityBadge");
+  const inviteTimerEl = document.getElementById("roomInviteTimer");
+  const inviteTtlEl = document.getElementById("roomInviteTtl");
+  const btnCopyInvite = document.getElementById("btnCopyInvite");
+  const btnRefreshInvite = document.getElementById("btnRefreshInvite");
   const teamColsEl = document.getElementById("roomTeamCols");
   const ffaColEl = document.getElementById("roomFfaCol");
   const teamAHeaderEl = document.getElementById("roomTeamAHeader");
@@ -81,8 +90,75 @@ export function createRoomController({
 
   let currentRoom = null;
   let endTimerInterval = null;
+  let inviteTimerInterval = null;
   let customReplayHandler = null;
   let customLobbyHandler = null;
+
+  function syncInviteCountdownUI() {
+    if (!inviteTimerEl || !currentRoom) return;
+    const st = formatInviteRemaining(currentRoom.inviteExpiresAt, Date.now());
+    inviteTimerEl.textContent = st.expired ? "Hạn: Hết hạn" : `Hạn: ${st.label}`;
+    inviteTimerEl.classList.toggle("urgent", st.urgent);
+    if (btnCopyInvite) btnCopyInvite.disabled = st.expired;
+  }
+
+  function startInviteTimer() {
+    if (inviteTimerInterval) clearInterval(inviteTimerInterval);
+    syncInviteCountdownUI();
+    inviteTimerInterval = setInterval(syncInviteCountdownUI, 1000);
+  }
+
+  function stopInviteTimer() {
+    if (inviteTimerInterval) {
+      clearInterval(inviteTimerInterval);
+      inviteTimerInterval = null;
+    }
+  }
+
+  function getCurrentInviteUrl() {
+    if (!currentRoom || !currentRoom.code || !currentRoom.inviteToken) return "";
+    const baseOrigin = getShareableBaseOrigin();
+    return buildRoomInviteUrl({
+      baseOrigin,
+      pathname: "/FPS.html",
+      roomCode: currentRoom.code,
+      inviteToken: currentRoom.inviteToken,
+    });
+  }
+
+  if (btnCopyInvite) {
+    btnCopyInvite.onclick = () => {
+      const url = getCurrentInviteUrl();
+      if (!url) return;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(url).catch(() => {});
+      }
+      const prev = btnCopyInvite.textContent;
+      btnCopyInvite.textContent = "Đã sao chép!";
+      setTimeout(() => {
+        if (btnCopyInvite.textContent === "Đã sao chép!") btnCopyInvite.textContent = prev || "Sao chép link mời";
+      }, 1600);
+      if (typeof onNotice === "function") {
+        const ttlMins = currentRoom && currentRoom.inviteTtlMs ? Math.round(currentRoom.inviteTtlMs / 60000) : 30;
+        onNotice(`Đã sao chép link mời phòng ${currentRoom.code} (hiệu lực ${ttlMins} phút)`);
+      }
+    };
+  }
+
+  if (btnRefreshInvite) {
+    btnRefreshInvite.onclick = () => {
+      if (!currentRoom || currentRoom.hostId !== net.playerId) return;
+      const ttlMinutes = inviteTtlEl ? Number(inviteTtlEl.value) || 30 : 30;
+      net.send(MSG.ROOM_INVITE_REFRESH, { ttlMinutes });
+    };
+  }
+  if (inviteTtlEl) {
+    inviteTtlEl.onchange = () => {
+      if (!currentRoom || currentRoom.hostId !== net.playerId) return;
+      const ttlMinutes = Number(inviteTtlEl.value) || 30;
+      net.send(MSG.ROOM_INVITE_REFRESH, { ttlMinutes });
+    };
+  }
 
   function resolveLocalCharacterId() {
     if (currentRoom && Array.isArray(currentRoom.players)) {
@@ -256,6 +332,18 @@ export function createRoomController({
       `${isTdm ? "Đấu Đội (TDM)" : "Đấu Đơn (FFA)"}${ruleLabel} • ${mapLabel} • ` +
       `Mục tiêu ${room.killLimit} mạng • ${(room.timeLimit / 60) | 0} phút • ` +
       `${room.players.length}/${room.maxPlayers} người`;
+
+    if (codeBadgeEl) codeBadgeEl.textContent = `MÃ: ${room.code || room.id}`;
+    if (visibilityBadgeEl) {
+      visibilityBadgeEl.textContent = room.hasPassword ? "🔒 Riêng tư" : "🌐 Công khai";
+      visibilityBadgeEl.className = `roomVisBadge ${room.hasPassword ? "private" : "public"}`;
+    }
+    if (inviteTtlEl) {
+      inviteTtlEl.disabled = !isHost;
+      if (room.inviteTtlMs) inviteTtlEl.value = String(Math.round(room.inviteTtlMs / 60000));
+    }
+    if (btnRefreshInvite) btnRefreshInvite.style.display = isHost ? "inline-flex" : "none";
+    startInviteTimer();
 
     if (mapThumbImgEl && mapThumbImgEl.getAttribute("src") !== mapAsset.thumb) {
       mapThumbImgEl.setAttribute("src", mapAsset.thumb);
@@ -487,7 +575,9 @@ export function createRoomController({
         if (btnSettingsToggle) btnSettingsToggle.setAttribute("aria-expanded", "false");
       }
       stopEndTimer();
+      stopInviteTimer();
     },
+    getCurrentInviteUrl,
     getRoom: () => currentRoom,
   };
 }

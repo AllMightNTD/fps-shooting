@@ -6,6 +6,7 @@ import { ASSETS_MANIFEST } from "/js/assets_manifest.js";
 import { buildSocketPose, createSkinnedArmsController } from "/js/arm_rig.js";
 import { CHARACTER_IDS, CHARACTER_META, normalizeCharacterId } from "/js/character_catalog.js";
 import { updateTexturesAnisotropyInPlace } from "/js/graphics_quality.js";
+import { applyCharacterPbrPolish, createContactShadowMesh } from "/js/character_visuals.js";
 import { createKnifeViewmodelController } from "/js/knife_viewmodel.js";
 import {
   ALLY_IFF_META,
@@ -417,6 +418,14 @@ export function createAssetLoader({
     };
     if (useLegacySkinning) physOpts.skinning = Boolean(src.skinning || isSkinned);
     const mat = new THREE.MeshPhysicalMaterial(physOpts);
+    const isCharacterMat =
+      isSkinned ||
+      isSkin ||
+      isGlove ||
+      (typeof src.name === "string" && (src.name.startsWith("Soldier_") || src.name.startsWith("Arms_") || src.name.includes("Operator")));
+    if (isCharacterMat) {
+      applyCharacterPbrPolish(mat, { matName: src.name || "", objName, isSkinned });
+    }
     if (phys.sheenColor !== undefined) {
       if ("sheenColor" in mat) {
         mat.sheen = typeof phys.sheen === "number" ? phys.sheen : 0.65;
@@ -847,6 +856,9 @@ export function createAssetLoader({
 
     if (cid === "swat" && teamTemplate) {
       initTeamMaterials(hydratePbrMaterial(teamTemplate, "TeamColor", 1.1));
+    }
+    if (!root.getObjectByName("CharacterContactShadow")) {
+      root.add(createContactShadowMesh(THREE, { radius: 0.52, opacity: 0.52 }));
     }
     bank.proto = root;
     bank.animations = Array.isArray(gltf.animations) ? gltf.animations : [];

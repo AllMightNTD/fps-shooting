@@ -304,3 +304,80 @@ export function updateTexturesAnisotropyInPlace(renderer, textures, targetAniso)
   return { updated, glUpdated, anisotropy: clamped };
 }
 
+const ADAPTIVE_STEPS = Object.freeze([
+  Object.freeze({ scaleLevel: 0, pixelRatioMultiplier: 1.0, vfxMultiplier: 1.0, shadowIntervalBoost: 0 }),
+  Object.freeze({ scaleLevel: 1, pixelRatioMultiplier: 0.88, vfxMultiplier: 0.8, shadowIntervalBoost: 2 }),
+  Object.freeze({ scaleLevel: 2, pixelRatioMultiplier: 0.78, vfxMultiplier: 0.6, shadowIntervalBoost: 4 }),
+]);
+
+/**
+ * Adaptive FPS Guard: smooths frame time via EMA and steps pixel ratio / VFX / shadow cadence
+ * down gently if sustained frame time exceeds highWaterMs (~18ms), then recovers when < lowWaterMs.
+ */
+export function createAdaptiveFpsGuard({
+  basePreset = QUALITY_PRESETS.medium,
+  highWaterMs = 18.0,
+  lowWaterMs = 13.5,
+  stepDownFrames = 45,
+  stepUpFrames = 120,
+} = {}) {
+  let preset = basePreset || QUALITY_PRESETS.medium;
+  let scaleLevel = 0;
+  let emaFrameMs = 16.6;
+  let highCount = 0;
+  let lowCount = 0;
+
+  function reset(nextPreset = preset) {
+    preset = nextPreset || preset;
+    scaleLevel = 0;
+    emaFrameMs = 16.6;
+    highCount = 0;
+    lowCount = 0;
+  }
+
+  function update(dtMs) {
+    const val = Number(dtMs);
+    // Ignore invalid values or tab-switch stalls (> 120ms) so single hiccups don't thrash resolution
+    if (!Number.isFinite(val) || val <= 0 || val > 120) return false;
+    emaFrameMs = emaFrameMs * 0.92 + val * 0.08;
+
+    let changed = false;
+    if (emaFrameMs > highWaterMs) {
+      highCount += 1;
+      lowCount = 0;
+      if (highCount >= stepDownFrames && scaleLevel < ADAPTIVE_STEPS.length - 1) {
+        scaleLevel += 1;
+        highCount = 0;
+        changed = true;
+      }
+    } else if (emaFrameMs < lowWaterMs) {
+      lowCount += 1;
+      highCount = 0;
+      if (lowCount >= stepUpFrames && scaleLevel > 0) {
+        scaleLevel -= 1;
+        lowCount = 0;
+        changed = true;
+      }
+    } else {
+      highCount = Math.max(0, highCount - 1);
+      lowCount = Math.max(0, lowCount - 1);
+    }
+    return changed;
+  }
+
+  function getState() {
+    const step = ADAPTIVE_STEPS[scaleLevel] || ADAPTIVE_STEPS[0];
+    return {
+      presetId: preset.id,
+      scaleLevel: step.scaleLevel,
+      pixelRatioMultiplier: step.pixelRatioMultiplier,
+      vfxMultiplier: step.vfxMultiplier,
+      shadowIntervalBoost: step.shadowIntervalBoost,
+      emaFrameMs,
+    };
+  }
+
+  return { update, getState, reset };
+}
+
+

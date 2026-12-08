@@ -11,6 +11,7 @@ import { MSG } from "/js/protocol.js";
 import { CHARACTER_META, normalizeCharacterId } from "./character_catalog.js";
 import { computeBotTeamSummary, filterRoomsByMode, normalizeLobbyView } from "./lobby_utils.js";
 import { isPrivateOrLocalHost, resolveOnlineShareUrl } from "./net_utils.js";
+import { parseRoomInviteInput, pickShareableOrigin } from "./room_utils.js";
 
 export { computeBotTeamSummary, filterRoomsByMode, normalizeLobbyView };
 
@@ -126,6 +127,7 @@ export function createLobbyController({
   };
   let pendingJoinRoomId = null;
   let currentRooms = [];
+  let cachedLanUrls = [];
 
   const normalizeSelectableMap = (m) =>
     m === "harbor" ? "harbor" : m === "biolab" ? "biolab" : m === "desert" ? "desert" : "military";
@@ -306,6 +308,7 @@ export function createLobbyController({
           bindShareBanner("Link mời bạn", resolveOnlineShareUrl(location));
           return;
         }
+        cachedLanUrls = info.urls.slice();
         bindShareBanner("Link LAN", info.urls[0]);
       })
       .catch(() => {
@@ -321,7 +324,9 @@ export function createLobbyController({
 
     for (const r of visible) {
       const tr = document.createElement("tr");
-      const nameTd = makeEl("td", "", (r.hasPassword ? "[Khóa] " : "") + r.name);
+      const codeTag = r.code ? `[${r.code}] ` : "";
+      const visTag = r.hasPassword ? "🔒 Riêng tư • " : "🌐 Công khai • ";
+      const nameTd = makeEl("td", "", `${visTag}${codeTag}${r.name}`);
       const ruleSuffix = r.weaponRule === "SNIPER" ? " • Súng ngắm" : r.weaponRule === "KNIFE" ? " • Đấu dao" : "";
       const modeTd = makeEl("td", "", `${r.mode === "FFA" ? "Đấu Đơn (FFA)" : "Đấu Đội (TDM)"}${ruleSuffix}`);
       const mapTd = makeEl(
@@ -627,6 +632,68 @@ export function createLobbyController({
     net.send(MSG.ROOM_QUICK, payload);
   };
 
+  const createPwEl = document.getElementById("createPassword");
+  const createPwVisEl = document.getElementById("createPwVisibilityHint");
+  if (createPwEl && createPwVisEl) {
+    const syncCreateVis = () => {
+      const isPriv = createPwEl.value.trim().length > 0;
+      createPwVisEl.textContent = isPriv ? "🔒 Riêng tư" : "🌐 Công khai";
+      createPwVisEl.className = `roomVisBadge ${isPriv ? "private" : "public"}`;
+    };
+    createPwEl.addEventListener("input", syncCreateVis);
+    syncCreateVis();
+  }
+
+  function joinByInvite({ roomCode, inviteToken = null } = {}) {
+    const cleanCode = String(roomCode || "").trim().toUpperCase();
+    if (!cleanCode) return false;
+    if (!net.connected) {
+      onError("Chưa kết nối được tới máy chủ.");
+      return false;
+    }
+    if (!inviteToken) {
+      const known = currentRooms.find((r) => (r.code && r.code.toUpperCase() === cleanCode) || r.id === cleanCode);
+      if (known && known.hasPassword) {
+        promptPasswordForRoom(known.code || known.id);
+        return true;
+      }
+    }
+    net.send(MSG.ROOM_JOIN, {
+      roomCode: cleanCode,
+      inviteToken: inviteToken || undefined,
+      playerName: getNickFn(),
+      characterId: getSafeCharacterId(),
+    });
+    return true;
+  }
+
+  function promptPasswordForRoom(roomRef) {
+    pendingJoinRoomId = roomRef;
+    pwInput.value = "";
+    pwBox.style.display = "flex";
+    pwInput.focus();
+  }
+
+  const lobbyCodeInput = document.getElementById("lobbyCodeInput");
+  const btnJoinByCode = document.getElementById("btnJoinByCode");
+  const submitLobbyCode = () => {
+    const parsed = parseRoomInviteInput(lobbyCodeInput ? lobbyCodeInput.value : "");
+    if (!parsed) {
+      onError("Mã phòng hoặc link mời không hợp lệ (cần mã 6 ký tự hoặc URL có ?room=...).");
+      return;
+    }
+    joinByInvite(parsed);
+  };
+  if (btnJoinByCode) btnJoinByCode.onclick = submitLobbyCode;
+  if (lobbyCodeInput) {
+    lobbyCodeInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitLobbyCode();
+      }
+    });
+  }
+
   document.getElementById("btnPwConfirm").onclick = () => {
     if (!pendingJoinRoomId) return;
     net.send(MSG.ROOM_JOIN, {
@@ -665,6 +732,9 @@ export function createLobbyController({
     selectPracticeMap,
     selectBotMap,
     syncCharacterUI,
+    joinByInvite,
+    promptPasswordForRoom,
+    getShareableBaseOrigin: () => pickShareableOrigin(location.origin, cachedLanUrls),
     refreshMapStatus: () => {
       syncPracticeCardUI();
       syncBotSetupUI();

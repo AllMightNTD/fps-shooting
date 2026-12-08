@@ -129,9 +129,9 @@ export function createLanServer(options = {}) {
 
   const roomManager = new RoomManager(nowFn);
 
-  function sendError(ws, code, message) {
+  function sendError(ws, code, message, extra = null) {
     if (ws && !ws.closed) {
-      ws.sendJson({ type: MSG.ERROR, code, message });
+      ws.sendJson({ type: MSG.ERROR, code, message, ...(extra || {}) });
     }
   }
 
@@ -182,16 +182,21 @@ export function createLanServer(options = {}) {
     }
 
     if (msg.type === MSG.ROOM_JOIN) {
+      const targetRef = msg.roomId || msg.roomCode;
       const res = roomManager.joinRoom(
         session,
-        msg.roomId,
+        targetRef,
         msg.password,
         msg.team,
         msg.playerName,
         msg.characterId,
+        msg.inviteToken,
       );
       if (!res.ok) {
-        sendError(state.ws, res.code, res.message);
+        sendError(state.ws, res.code, res.message, {
+          roomId: res.roomId || null,
+          roomCode: res.roomCode || null,
+        });
         if (res.code === ERR.ROOM_NOT_FOUND) {
           state.ws.sendJson({ type: MSG.ROOM_LIST, rooms: roomManager.listRooms() });
         }
@@ -238,6 +243,11 @@ export function createLanServer(options = {}) {
         const res = room.updateSettings(session.id, msg);
         if (!res.ok) sendError(state.ws, res.code, res.message);
         else roomManager.broadcastLobbyList();
+        break;
+      }
+      case MSG.ROOM_INVITE_REFRESH: {
+        const res = room.refreshInvite(session.id, msg.ttlMinutes, now);
+        if (!res.ok) sendError(state.ws, res.code, res.message);
         break;
       }
       case MSG.ROOM_KICK: {
