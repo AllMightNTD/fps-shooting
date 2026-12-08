@@ -3275,6 +3275,12 @@
             <button type="button" class="botRuleBtn" data-bot-weapon-rule="KNIFE" aria-pressed="false">Đấu dao (Chỉ Dao)</button>
           </div>
 
+          <div class="row" style="gap: 8px; flex-wrap: wrap; margin: 4px 0 8px" role="group" aria-label="Góc nhìn đấu máy">
+            <button type="button" class="botRuleBtn active" data-bot-view-rule="BOTH" aria-pressed="true">Góc nhìn: Tự do (V)</button>
+            <button type="button" class="botRuleBtn" data-bot-view-rule="FPP" aria-pressed="false">Chỉ FPP</button>
+            <button type="button" class="botRuleBtn" data-bot-view-rule="TPP" aria-pressed="false">Chỉ TPP</button>
+          </div>
+
           <div id="botMapGrid" class="mapSelectGrid">
             <button
               type="button"
@@ -3719,6 +3725,11 @@
                   <option value="SNIPER">Súng ngắm (AWM + Dao)</option>
                   <option value="KNIFE">Đấu dao (Chỉ Dao)</option>
                 </select>
+                <select id="createViewModeRule" aria-label="Góc nhìn">
+                  <option value="BOTH" selected>FPP + TPP (Phím V)</option>
+                  <option value="FPP">Chỉ FPP</option>
+                  <option value="TPP">Chỉ TPP</option>
+                </select>
                 <select id="createKills">
                   <option value="10">10 Mạng</option>
                   <option value="20">20 Mạng</option>
@@ -3928,6 +3939,11 @@
               <option value="ALL">Đủ vũ khí</option>
               <option value="SNIPER">Súng ngắm (AWM + Dao)</option>
               <option value="KNIFE">Đấu dao (Chỉ Dao)</option>
+            </select>
+            <select id="roomSetViewModeRule" aria-label="Góc nhìn">
+              <option value="BOTH">FPP + TPP (V)</option>
+              <option value="FPP">Chỉ FPP</option>
+              <option value="TPP">Chỉ TPP</option>
             </select>
             <select id="roomSetKills" aria-label="Mục tiêu mạng">
               <option value="1">1 Mạng</option>

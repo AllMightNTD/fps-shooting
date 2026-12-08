@@ -287,7 +287,8 @@ export function createHudUi({
             : ads > 0.3
               ? "Đang ngắm"
               : "Đứng";
-    const postureText = `${cfg.name} • ${postureLabel}`;
+    const viewTag = getHudState().viewMode === "TPP" ? "TPP" : "FPP";
+    const postureText = `${cfg.name} • ${postureLabel} • ${viewTag}`;
     if (_hudCache.postureText !== postureText) {
       _hudCache.postureText = postureText;
       $("postureBadge").textContent = postureText;

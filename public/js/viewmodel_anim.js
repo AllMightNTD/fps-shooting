@@ -130,7 +130,7 @@ export function createViewmodelAnimator({
     return kBack < 0.4 ? "bolt" : "support";
   }
 
-  function syncScopeAndReticleDom(scopedSniper, isSniperWeapon, isReloading, rl, mv, cfg, curFlags, scopeOut, recoil) {
+  function syncScopeAndReticleDom(scopedSniper, isSniperWeapon, isReloading, rl, mv, cfg, curFlags, scopeOut, recoil, isShoulderAim = false) {
     const scopeEl = $("sniperScope");
     const scopeDisplay = scopedSniper ? "block" : "none";
     if (_uiCache.scopeDisplay !== scopeDisplay) {
@@ -176,7 +176,9 @@ export function createViewmodelAnimator({
     const crossOpacity = scopedSniper || (isSniperWeapon && ads > 0.35) ? 0 : Math.max(0, 1 - ads * 1.4);
     const crossOpStr = crossOpacity.toFixed(3);
     const spreadK = computeWeaponSpread(cfg, curFlags) / Math.max(0.001, cfg.baseSpread);
-    const crossScale = `scale(${(1 + recoil * 4 + (mv && !ads ? 0.16 : 0) + (spreadK - 1) * 0.25).toFixed(3)})`;
+    const shoulderMult = isShoulderAim && ads < 0.25 ? 0.68 : 1.0;
+    const crossScaleVal = (1 + recoil * 4 + (mv && !ads ? 0.16 : 0) + (spreadK - 1) * 0.25) * shoulderMult;
+    const crossScale = `scale(${Math.max(0.55, crossScaleVal).toFixed(3)})`;
     const crossEl = $("cross");
     if (_uiCache.crossOpStr !== crossOpStr) { _uiCache.crossOpStr = crossOpStr; crossEl.style.opacity = crossOpStr; }
     if (_uiCache.crossScale !== crossScale) { _uiCache.crossScale = crossScale; crossEl.style.transform = crossScale; }
@@ -211,6 +213,7 @@ export function createViewmodelAnimator({
       gt,
       testAimHeld,
       scopeOut,
+      tppState = null,
     } = getStateRefs();
 
     const { cfg, st } = activeWeapon();
@@ -219,11 +222,15 @@ export function createViewmodelAnimator({
 
     const isSniperWeapon = cfg.id === "sniper";
     const isKnifeWeapon = cfg.id === "knife";
+    const tppBlend = tppState && Number.isFinite(tppState.blendT) ? tppState.blendT : 0;
+    const isShoulderAim = Boolean(tppState && tppState.isShoulderAim);
     const wantsAds = !isKnifeWeapon && (testAimHeld || input.isAdsActive()) && !isReloading && !isSprinting;
     const baseFov = settings ? settings.get().fov : 75;
+    const tppTargetFov = tppState && Number.isFinite(tppState.targetFov) ? tppState.targetFov : baseFov;
+    const effBaseFov = lerp(baseFov, tppTargetFov, tppBlend);
     if (isSniperWeapon) {
       ads = scopeOut.adsT;
-      const targetCamFov = scopeOut.vFov || baseFov;
+      const targetCamFov = scopeOut.e > 0.01 ? lerp(effBaseFov, scopeOut.vFov || baseFov, scopeOut.e) : effBaseFov;
       if (Math.abs(cam.fov - targetCamFov) > 0.01 || dt === 0) {
         cam.fov = targetCamFov;
         cam.updateProjectionMatrix();
@@ -231,11 +238,11 @@ export function createViewmodelAnimator({
         vmCam.updateProjectionMatrix();
       }
     } else {
-      const prevAds = ads;
-      ads += ((wantsAds ? 1 : 0) - ads) * Math.min(1, 13 * dt);
+      ads += ((wantsAds ? 1 : 0) - ads) * Math.min(1, 16 * dt);
       const targetAdsFov = cfg.adsFov || 55;
-      if (Math.abs(ads - prevAds) > 1e-4 || dt === 0) {
-        cam.fov = lerp(baseFov, targetAdsFov, ads);
+      const targetCamFov = lerp(effBaseFov, targetAdsFov, ads);
+      if (Math.abs(cam.fov - targetCamFov) > 0.01 || dt === 0) {
+        cam.fov = targetCamFov;
         cam.updateProjectionMatrix();
         vmCam.fov = lerp(VM_HIP_FOV, VM_ADS_FOV, ads);
         vmCam.updateProjectionMatrix();
@@ -244,7 +251,7 @@ export function createViewmodelAnimator({
 
     const aliveSelf = engineMode === "solo" || meAlive;
     const scopedSniper = aliveSelf && cfg.scopeOverlay && isSniperWeapon && scopeOut.overlayAlpha > 0.02;
-    syncScopeAndReticleDom(scopedSniper, isSniperWeapon, isReloading, rl, mv, cfg, curFlags, scopeOut, recoil);
+    syncScopeAndReticleDom(scopedSniper, isSniperWeapon, isReloading, rl, mv, cfg, curFlags, scopeOut, recoil, isShoulderAim);
 
     spr += ((isSprinting ? 1 : 0) - spr) * Math.min(1, 8 * dt);
     swx += (Math.max(-0.06, Math.min(0.06, (yaw - lyaw) * -2)) - swx) * Math.min(1, 12 * dt);

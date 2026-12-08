@@ -42,6 +42,7 @@ export function createRoomController({
   const setMapEl = document.getElementById("roomSetMap");
   const setModeEl = document.getElementById("roomSetMode");
   const setRuleEl = document.getElementById("roomSetWeaponRule");
+  const setViewRuleEl = document.getElementById("roomSetViewModeRule");
   const setKillEl = document.getElementById("roomSetKills");
   const setTimeEl = document.getElementById("roomSetTime");
   const setMaxEl = document.getElementById("roomSetMax");
@@ -177,6 +178,7 @@ export function createRoomController({
     const nextMap = patch.map !== undefined ? patch.map : (setMapEl ? setMapEl.value : currentRoom.map);
     const nextMode = patch.mode !== undefined ? patch.mode : (setModeEl ? setModeEl.value : currentRoom.mode);
     const nextRule = patch.weaponRule !== undefined ? patch.weaponRule : (setRuleEl ? setRuleEl.value : currentRoom.weaponRule || "ALL");
+    const nextViewRule = patch.viewModeRule !== undefined ? patch.viewModeRule : (setViewRuleEl ? setViewRuleEl.value : currentRoom.viewModeRule || "BOTH");
     const nextKills = patch.killLimit !== undefined ? Number(patch.killLimit) : Number(setKillEl?.value ?? currentRoom.killLimit);
     const nextTime = patch.timeLimit !== undefined ? Number(patch.timeLimit) : Number(setTimeEl?.value ?? currentRoom.timeLimit);
     const nextMax = patch.maxPlayers !== undefined ? Number(patch.maxPlayers) : Number(setMaxEl?.value ?? currentRoom.maxPlayers);
@@ -186,6 +188,7 @@ export function createRoomController({
       map: nextMap,
       mode: nextMode,
       weaponRule: nextRule,
+      viewModeRule: nextViewRule,
       killLimit: nextKills,
       timeLimit: nextTime,
       maxPlayers: nextMax,
@@ -266,11 +269,12 @@ export function createRoomController({
     if (setMapEl) setMapEl.value = safeMap;
     setModeEl.value = room.mode;
     if (setRuleEl) setRuleEl.value = room.weaponRule || "ALL";
+    if (setViewRuleEl) setViewRuleEl.value = room.viewModeRule || "BOTH";
     setKillEl.value = String(room.killLimit);
     setTimeEl.value = String(room.timeLimit);
     setMaxEl.value = String(room.maxPlayers);
     setSoloEl.checked = Boolean(room.allowSoloTest);
-    for (const inp of [setMapEl, setModeEl, setRuleEl, setKillEl, setTimeEl, setMaxEl, setPwEl, setSoloEl, btnSaveSettings]) {
+    for (const inp of [setMapEl, setModeEl, setRuleEl, setViewRuleEl, setKillEl, setTimeEl, setMaxEl, setPwEl, setSoloEl, btnSaveSettings]) {
       if (inp) inp.disabled = !canEdit;
     }
 

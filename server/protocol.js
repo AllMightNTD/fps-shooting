@@ -17,6 +17,18 @@ export const GAME_MODE = Object.freeze({
   FFA: "FFA",
 });
 
+export const VIEW_MODE_RULE = Object.freeze({
+  BOTH: "BOTH",
+  FPP: "FPP",
+  TPP: "TPP",
+});
+
+export function normalizeViewModeRule(raw) {
+  if (typeof raw !== "string") return VIEW_MODE_RULE.BOTH;
+  const u = raw.trim().toUpperCase();
+  return VIEW_MODE_RULE[u] ? u : VIEW_MODE_RULE.BOTH;
+}
+
 export const MAP_LIST = Object.freeze([
   { id: "military", name: "Khu Quân Sự Cũ" },
   { id: "harbor", name: "Bến Cảng Mưa" },

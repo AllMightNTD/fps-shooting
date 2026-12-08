@@ -6,7 +6,7 @@
 import { Match } from "./Match.js";
 import { FFAMode } from "./modes/FFA.js";
 import { TDMMode } from "./modes/TDM.js";
-import { ERR, GAME_MODE, MAP_LIST, MSG, ROOM_STATE, normalizeCharacterId, sanitizeText } from "./protocol.js";
+import { ERR, GAME_MODE, MAP_LIST, MSG, ROOM_STATE, normalizeCharacterId, normalizeViewModeRule, sanitizeText } from "./protocol.js";
 import { createDefaultWeaponsState, getDefaultWeaponForRule, normalizeWeaponRule } from "./weapons.js";
 
 export const STARTING_COUNTDOWN_SEC = 5;
@@ -56,6 +56,7 @@ export class Room {
         : null;
     this.mode = MODE_IMPLS[options.mode] ? options.mode : GAME_MODE.TDM;
     this.weaponRule = normalizeWeaponRule(options.weaponRule);
+    this.viewModeRule = normalizeViewModeRule(options.viewModeRule);
     this.map = VALID_MAPS.has(options.map) ? options.map : "military";
     this.killLimit = clampInt(options.killLimit, 1, 100, this.mode === GAME_MODE.TDM ? 30 : 20);
     this.timeLimit = clampInt(options.timeLimit, 60, 1200, 600);
@@ -91,6 +92,7 @@ export class Room {
       name: this.name,
       mode: this.mode,
       weaponRule: this.weaponRule,
+      viewModeRule: this.viewModeRule,
       map: this.map,
       killLimit: this.killLimit,
       timeLimit: this.timeLimit,
@@ -343,6 +345,9 @@ export class Room {
     if (MODE_IMPLS[settings.mode]) this.mode = settings.mode;
     if (settings.weaponRule !== undefined) {
       this.weaponRule = normalizeWeaponRule(settings.weaponRule);
+    }
+    if (settings.viewModeRule !== undefined) {
+      this.viewModeRule = normalizeViewModeRule(settings.viewModeRule);
     }
     if (VALID_MAPS.has(settings.map)) this.map = settings.map;
     if (settings.killLimit !== undefined) {

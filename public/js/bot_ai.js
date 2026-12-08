@@ -237,6 +237,7 @@ function stepAngleToward(cur, target, maxStep) {
 export function normalizeBotConfig(raw = {}) {
   const mode = raw.mode === "FFA" ? "FFA" : "TDM";
   const weaponRule = raw.weaponRule === "SNIPER" ? "SNIPER" : raw.weaponRule === "KNIFE" ? "KNIFE" : "ALL";
+  const viewModeRule = raw.viewModeRule === "FPP" ? "FPP" : raw.viewModeRule === "TPP" ? "TPP" : "BOTH";
   const mapId =
     raw.mapId === "harbor"
       ? "harbor"
@@ -258,7 +259,7 @@ export function normalizeBotConfig(raw = {}) {
   const rawTime = Number(raw.timeLimitSec);
   const timeLimitSec = Number.isFinite(rawTime) ? clamp(Math.round(rawTime), 60, 1200) : 600;
   const characterId = normalizeCharacterId(raw.characterId || raw.humanCharacterId);
-  return { mode, weaponRule, mapId, difficulty, botCount, killLimit, timeLimitSec, characterId };
+  return { mode, weaponRule, viewModeRule, mapId, difficulty, botCount, killLimit, timeLimitSec, characterId };
 }
 
 export function buildArenaWaypoints(arena) {

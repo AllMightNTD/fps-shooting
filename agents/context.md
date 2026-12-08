@@ -6,13 +6,14 @@
 
 _(ghi đè mỗi lần cập nhật)_
 
-- **Cập nhật lần cuối:** 2026-12-07 — Hoàn tất **2 chế độ tùy chọn Súng ngắm (`SNIPER`: AWM + Knife) & Đấu dao (`KNIFE`: Chỉ Knife)** ([2026-12-07-weapon-rule-modes.md](file:///home/dev_ntd/Documents/FPS/docs/superpowers/plans/2026-12-07-weapon-rule-modes.md)):
-  1. **Luật vũ khí dùng chung (`server/weapons.js`, `Room.js`, `Match.js`, `bot_ai.js`):** Thêm `WEAPON_RULE` (`ALL` | `SNIPER` | `KNIFE`), tự trang bị mặc định lúc spawn/hồi sinh (`sniper` / `knife`), chặn đổi súng & bắn vũ khí ngoài luật trên Server Match + Bot AI, Bot CQB đổi dao ở `SNIPER` (`< 2.2m`) và cầm dao chủ động áp sát ở `KNIFE`.
-  2. **Giao diện Lobby/Phòng, HUD & Combat (`FPS.html`, `lobby.js`, `room.js`, `combat.js`, `hud_ui.js`, `game.js`):** Bổ sung chọn luật vũ khí cho **Đấu với Máy** và **Phòng LAN** (tạo phòng + danh sách phòng + tùy chỉnh phòng chờ), ẩn ô súng bị khóa trên `#weaponBar` và giới hạn cuộn chuột/phím số theo `allowedSlots`.
-  3. **Kiểm chứng:** `177/177` Node tests (`test_weapon_rule_modes.mjs`, `test_knife_combat.mjs`, `test_lan_v2.js`, ...), `verify_weapon_rules_e2e.py` (Chrome), `verify_knife_e2e.py` (Chrome), `build_static.mjs` (`103` files, `50.75 MB`).
-- **Dự án / Giai đoạn:** FPS Web Game — Đã tích hợp hoàn chỉnh M9 Bayonet Slot `[4]` đồng bộ FPP/3P, Bot AI & Server Authority.
+- **Cập nhật lần cuối:** 2026-12-08 — Hoàn tất **TPP PUBG Close Framing (`1.48m/1.05m`), 3D FPP ADS Optics (M416/Pistol/AWM) & Dáng 2 trạng thái Low-Ready/High-Ready** ([2026-12-08-tpp-pubg-close-framing-and-dynamic-stance.md](file:///home/dev_ntd/Documents/FPS/docs/superpowers/plans/2026-12-08-tpp-pubg-close-framing-and-dynamic-stance.md)):
+  1. **Camera sát vai & Tỷ lệ nhân vật (`tpp_camera.js`):** Siết `armLength` xuống `1.48m` (đứng) / `1.32m` (ngồi) / `1.22m` (nằm) / `1.05m` (siết vai giữ RMB), `shoulderOffset` `0.38m`/`0.34m`, `FOV` TPP `64°`/`56°`, `hideBodyDist: 0.52m`, `combatHoldMs: 850`.
+  2. **Ống ngắm PUBG 2 tầng & Kính 3D nét (`tpp_camera.js`, `weapons.js`, `asset_loader.js`, `viewmodel_anim.js`, `combat.js`, `game.js`):** Sửa lỗi rơi click chuột phải nhanh `< 16ms` và nhảy RMB khi đang sprint; tăng độ zoom & nét tâm đỏ Holo M416 (`adsFov: 50°`, `reticle_group` `#ff2424` `renderOrder: 12`), Pistol `adsFov: 56°`; sửa trùng bước `tppCam.update(..., stepTpp: false)`.
+  3. **Dáng 2 trạng thái PUBG (`remote_players.js`, `game.js`):** Đứng/chạy thường hạ nhẹ súng chéo ngực (Low-Ready); ngay khi bắn (`LMB`) hoặc giữ/nhắm (`RMB`) nâng báng áp vai + nghiêng thân `20°` (`torsoYaw`), áp má (`cheekWeld`), hội tụ nòng súng vào `aimPoint`, giữ dáng `850ms` sau phát bắn cuối rồi hạ mượt.
+  4. **Rebuild & Kiểm chứng:** Đã build lại `public/dist/app.K2LFNVDE.js` (`esbuild`) + `dist-static/` (`102` files, `33.81 MB`), xác nhận **Chrome E2E `verify_tpp_e2e.py` PASS** (`channel=chrome`, `0` lỗi) + Node tests PASS.
+- **Dự án / Giai đoạn:** FPS Web Game — TPP sát vai + ống ngắm PUBG 2 tầng (M416 Holo / Pistol Iron Sight / AWM Scope) + dáng chiến đấu động.
 - **Nhánh Git đang làm:** `main`
-- **Đang làm dở:** Chưa chạy `model/tests/*.py` trên Windows (thiếu `python3`) và chưa chuyển các `.wav` súng/bước chạy sang `.mp3`/`.ogg` (thiếu `ffmpeg`).
+- **Đang làm dở:** Không có.
 - **Blocker:** Không có.
 
 ## 2. Quyết định đã chốt

@@ -78,6 +78,7 @@ export function createLobbyController({
 
   const botModeBtns = Array.from(document.querySelectorAll("[data-bot-mode]"));
   const botRuleBtns = Array.from(document.querySelectorAll("[data-bot-weapon-rule]"));
+  const botViewRuleBtns = Array.from(document.querySelectorAll("[data-bot-view-rule]"));
   const botDiffBtns = Array.from(document.querySelectorAll("[data-bot-diff]"));
   const botCountEl = document.getElementById("botCountSelect");
   const botKillsEl = document.getElementById("botKillsSelect");
@@ -117,6 +118,7 @@ export function createLobbyController({
   let botConfig = {
     mode: "TDM",
     weaponRule: "ALL",
+    viewModeRule: "BOTH",
     mapId: "military",
     difficulty: "medium",
     botCount: 15,
@@ -183,6 +185,11 @@ export function createLobbyController({
     }
     for (const btn of botRuleBtns) {
       const isSel = btn.dataset.botWeaponRule === botConfig.weaponRule;
+      btn.classList.toggle("active", isSel);
+      btn.setAttribute("aria-pressed", isSel ? "true" : "false");
+    }
+    for (const btn of botViewRuleBtns) {
+      const isSel = btn.dataset.botViewRule === botConfig.viewModeRule;
       btn.classList.toggle("active", isSel);
       btn.setAttribute("aria-pressed", isSel ? "true" : "false");
     }
@@ -524,6 +531,13 @@ export function createLobbyController({
       syncBotSetupUI();
     };
   }
+  for (const btn of botViewRuleBtns) {
+    btn.onclick = () => {
+      const vr = btn.dataset.botViewRule;
+      botConfig.viewModeRule = vr === "FPP" || vr === "TPP" ? vr : "BOTH";
+      syncBotSetupUI();
+    };
+  }
   for (const btn of botDiffBtns) {
     btn.onclick = () => {
       botConfig.difficulty = btn.dataset.botDiff || "medium";
@@ -575,6 +589,8 @@ export function createLobbyController({
     const mode = createModeEl ? createModeEl.value : "TDM";
     const createRuleEl = document.getElementById("createWeaponRule");
     const weaponRule = createRuleEl ? createRuleEl.value : "ALL";
+    const createViewEl = document.getElementById("createViewModeRule");
+    const viewModeRule = createViewEl ? createViewEl.value : "BOTH";
     const roomName = (createNameEl ? createNameEl.value.trim() : "") || `Phòng Khu Quân Sự ${mode}`;
     const mapId = createMapEl ? createMapEl.value : "military";
     const killLimit = Number(document.getElementById("createKills").value) || 30;
@@ -589,6 +605,7 @@ export function createLobbyController({
       name: roomName,
       mode,
       weaponRule,
+      viewModeRule,
       map: mapId,
       killLimit,
       timeLimit,

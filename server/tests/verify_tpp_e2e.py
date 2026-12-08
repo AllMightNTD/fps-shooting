@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""E2E test: TPP (Third-Person Perspective) toggle (KeyV), shoulder swap (KeyB), and FPP restore."""
+"""E2E test: TPP close framing, M416/Pistol RMB FPP ADS, Shoulder Aim hold, 16-state locomotion, & Bot TPP lock."""
 
 from __future__ import annotations
 
@@ -47,34 +47,137 @@ def main() -> int:
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
 
             start_solo_session(page, url)
-            ensure_combat_locked(page)
             wait_frames(page, 4)
 
             assert page.evaluate("() => window.__fpsApp.game.getState().getViewMode().viewMode") == "FPP"
 
-            # Press V -> TPP
+            # 1. Press V -> TPP + close over-the-shoulder framing (~1.48m) + HUD tag
             page.keyboard.press("KeyV")
-            wait_frames(page, 18)
-            tpp = page.evaluate("() => window.__fpsApp.game.getState().getViewMode()")
-            assert tpp["viewMode"] == "TPP"
-            assert tpp["blendT"] > 0.5
-            assert tpp["shoulderSide"] == 1
+            page.wait_for_function(
+                """() => {
+                  const vm = window.__fpsApp.game.getState().getViewMode();
+                  return vm.viewMode === "TPP" && vm.blendT > 0.9 && vm.currentDist > 1.3 && vm.currentDist < 1.65;
+                }""",
+                timeout=20_000,
+            )
+            tpp = page.evaluate("() => ({ vm: window.__fpsApp.game.getState().getViewMode(), badge: document.getElementById('postureBadge').textContent })")
+            assert tpp["vm"]["camFov"] <= 66.0, f"expected 64 deg TPP FOV, got {tpp['vm']['camFov']}"
+            assert "TPP" in tpp["badge"]
 
-            # Press B -> Swap shoulder
+            # 1b. M416 quick RMB click in TPP -> FPP ADS (Holo sight visible, gunVisible=True, FOV ~50)
+            page.mouse.click(640, 360, button="right")
+            page.wait_for_function(
+                """() => {
+                  const g = window.__fpsApp.game.getState();
+                  const vm = g.getViewMode();
+                  const me = g.getMe();
+                  return vm.tppAimMode === "ads" && vm.gunVisible === true && me.ads > 0.75 && vm.camFov <= 52.5;
+                }""",
+                timeout=20_000,
+            )
+
+            # Second RMB click -> exit back to TPP hipfire
+            page.mouse.click(640, 360, button="right")
+            page.wait_for_function(
+                """() => {
+                  const vm = window.__fpsApp.game.getState().getViewMode();
+                  return vm.tppAimMode === "hip" && vm.gunVisible === false && vm.blendT > 0.85;
+                }""",
+                timeout=20_000,
+            )
+
+            # 1c. Switch to Pistol (Digit2) + quick RMB click -> FPP Iron Sight visible, then exit
+            page.keyboard.press("Digit2")
+            page.wait_for_function("() => window.__fpsApp.game.getState().getWeapons().activeWeaponId === 'pistol'", timeout=10_000)
+            page.mouse.click(640, 360, button="right")
+            page.wait_for_function(
+                """() => {
+                  const g = window.__fpsApp.game.getState();
+                  const vm = g.getViewMode();
+                  const me = g.getMe();
+                  return vm.tppAimMode === "ads" && vm.gunVisible === true && me.ads > 0.75 && vm.camFov <= 58.0;
+                }""",
+                timeout=20_000,
+            )
+            page.mouse.click(640, 360, button="right")
+            page.wait_for_function(
+                "() => window.__fpsApp.game.getState().getViewMode().tppAimMode === 'hip'",
+                timeout=15_000,
+            )
+            page.keyboard.press("Digit1")
+            page.wait_for_function("() => window.__fpsApp.game.getState().getWeapons().activeWeaponId === 'm416'", timeout=10_000)
+
+            # 1d. Hold RMB (>= 240ms) -> Over-the-Shoulder tight aim (<1.2m, FOV <= 58, gunVisible=False), release -> hip
+            page.mouse.down(button="right")
+            page.wait_for_timeout(240)
+            page.wait_for_function(
+                """() => {
+                  const vm = window.__fpsApp.game.getState().getViewMode();
+                  return vm.tppAimMode === "shoulder" && vm.currentDist < 1.2 && vm.camFov <= 58.5 && vm.gunVisible === false;
+                }""",
+                timeout=20_000,
+            )
+            page.mouse.up(button="right")
+            page.wait_for_function(
+                "() => window.__fpsApp.game.getState().getViewMode().tppAimMode === 'hip'",
+                timeout=15_000,
+            )
+
             page.keyboard.press("KeyB")
-            wait_frames(page, 4)
+            wait_frames(page, 3)
             assert page.evaluate("() => window.__fpsApp.game.getState().getViewMode().shoulderSide") == -1
 
-            # Press V -> Back to FPP
+            # 2. Prone + Diagonal crawl (Z + W + A) + Running Jump (W + Space) + Female character swap
+            page.keyboard.press("KeyZ")
+            wait_frames(page, 2)
+            page.keyboard.down("KeyW")
+            page.keyboard.down("KeyA")
+            wait_frames(page, 4)
+            page.keyboard.up("KeyA")
+            page.keyboard.up("KeyW")
+            page.keyboard.press("KeyZ")
+            wait_frames(page, 2)
+
+            page.keyboard.down("KeyW")
+            page.keyboard.press("Space")
+            wait_frames(page, 4)
+            page.keyboard.up("KeyW")
+
+            page.evaluate("() => window.__fpsApp.game.setLocalCharacter('female')")
+            page.wait_for_timeout(250)
+            wait_frames(page, 2)
+
+            # 3. Back to FPP
             page.keyboard.press("KeyV")
-            wait_frames(page, 18)
-            assert page.evaluate("() => window.__fpsApp.game.getState().getViewMode().viewMode") == "FPP"
+            page.wait_for_function(
+                "() => window.__fpsApp.game.getState().getViewMode().viewMode === 'FPP'",
+                timeout=15_000,
+            )
+
+            # 4. Launch Bot match with Chi TPP -> locked to TPP
+            page.goto(url, wait_until="domcontentloaded")
+            page.wait_for_function("() => window.__fpsReady === true", timeout=35_000)
+            page.click("#btnModePractice")
+            page.click("#btnPracticeBots")
+            page.click('[data-bot-view-rule="TPP"]')
+            page.click("#btnBotStart")
+            page.wait_for_function("() => window.__fpsApp && window.__fpsApp.game.getState().activeState === 'play'", timeout=20_000)
+            wait_frames(page, 4)
+            ensure_combat_locked(page)
+            page.keyboard.press("KeyV")
+            wait_frames(page, 3)
+            vm_locked = page.evaluate("() => window.__fpsApp.game.getState().getViewMode()")
+            assert vm_locked["viewMode"] == "TPP"
+            assert vm_locked["viewModeRule"] == "TPP"
 
             assert not errors, f"Console/Page errors: {errors}"
             print("verify_tpp_e2e PASSED:", launcher)
             ctx.close()
             browser.close()
         return 0
+    except Exception as exc:
+        print("ERRORS:", errors, "EXC:", repr(exc))
+        raise
     finally:
         proc.terminate()
         try:
@@ -85,4 +188,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

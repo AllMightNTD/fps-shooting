@@ -12,6 +12,7 @@ import {
 } from "./iff_system.js";
 import { SOLDIER_SCALE_XZ, SOLDIER_SCALE_Y, computeProtectionBlinkState } from "./spawn_rules.js";
 import { normalizeCharacterId } from "./character_catalog.js";
+import { computeJumpBlendProfile, computeProneDiagonalYaw, computeTppStancePosture } from "./tpp_camera.js";
 import {
   CROUCH_DIR_KEYS,
   SOLDIER_BONE_ALIASES,
@@ -672,7 +673,7 @@ export function createRemotePlayersManager({
     swingBoneTowardWorldPoint(foreArmBone, handBone, targetWorldPos);
   }
 
-  function applyTacticalRifleStance(rig, contQuat, desiredState, aimPitch = 0) {
+  function applyTacticalRifleStance(rig, contQuat, desiredState, aimPitch = 0, posture = null) {
     if (
       !rig ||
       !rig.root ||
@@ -683,8 +684,19 @@ export function createRemotePlayersManager({
       return;
     }
     const isRun = desiredState === "run";
-    const lowerK = isRun ? 0.16 : 1.0;
-    const upperK = isRun ? 0.78 : 1.0;
+    const isCrouchState =
+      desiredState === "crouch" || desiredState === "crouch_move" || CROUCH_DIR_SET.has(desiredState);
+    const isJump = desiredState === "jump";
+    const lowerK = isRun || isCrouchState || isJump ? 0.14 : 1.0;
+    const upperK = isJump ? 0.65 : isRun ? 0.85 : isCrouchState ? 0.94 : 1.0;
+    const p = posture || {};
+    const torsoYaw = Number.isFinite(p.torsoYaw) ? p.torsoYaw : 0;
+    const cheekWeld = Number.isFinite(p.cheekWeld) ? p.cheekWeld : 0.32;
+    const stockTuck = Number.isFinite(p.stockTuck) ? p.stockTuck : 0.72;
+    const headRoll = Number.isFinite(p.headRoll) ? p.headRoll : 0.155;
+    const headPitch = Number.isFinite(p.headPitch) ? p.headPitch : 0.175;
+    const elbowLift = Number.isFinite(p.elbowLift) ? p.elbowLift : 0;
+    const carryDrop = Number.isFinite(p.weaponCarryDrop) ? p.weaponCarryDrop : 0;
 
     if (typeof rig.root.updateMatrixWorld === "function") {
       rig.root.updateMatrixWorld(true);
@@ -693,7 +705,7 @@ export function createRemotePlayersManager({
     _charUp.set(0, 1, 0).applyQuaternion(contQuat).normalize();
     _charRight.set(1, 0, 0).applyQuaternion(contQuat).normalize();
 
-    // 1. Athletic center-of-gravity stance: natural knee flex + planted boots + gentle forward torso lean
+    // 1. Athletic center-of-gravity stance: natural knee flex + planted boots + combat torso blading
     if (lowerK > 0.01) {
       const kneeTheta = 0.135 * lowerK;
       rotateBoneAroundWorldAxis(rig.leftUpLegBone, _charRight, kneeTheta);
@@ -704,27 +716,31 @@ export function createRemotePlayersManager({
       rotateBoneAroundWorldAxis(rig.rightFootBone, _charRight, kneeTheta);
       rig.root.position.y -= 0.012 * lowerK;
     }
-    rotateBoneAroundWorldAxis(rig.lowerSpineBone || rig.spineBone, _charRight, -0.125 * upperK);
-    // Keep eyes level into optic while tilting head subtly right for natural cheek-weld on stock
-    rotateBoneAroundWorldAxis(rig.headBone, _charRight, 0.175 * upperK);
-    rotateBoneAroundWorldAxis(rig.headBone, _charFwd, 0.155 * upperK);
+    const spineTargetBone = rig.lowerSpineBone || rig.spineBone;
+    if (Math.abs(torsoYaw) > 0.002) {
+      rotateBoneAroundWorldAxis(spineTargetBone, _charUp, torsoYaw * upperK);
+    }
+    rotateBoneAroundWorldAxis(spineTargetBone, _charRight, (-0.125 - 0.03 * cheekWeld) * upperK);
+    // Keep eyes level into optic while tilting head toward stock for natural cheek-weld
+    rotateBoneAroundWorldAxis(rig.headBone, _charRight, headPitch * upperK);
+    rotateBoneAroundWorldAxis(rig.headBone, _charFwd, headRoll * upperK);
     if (typeof rig.root.updateMatrixWorld === "function") {
       rig.root.updateMatrixWorld(true);
     }
 
-    // 2. Tuck shooting hand slightly back toward right shoulder pocket so M4/AWM stock seats solidly
+    // 2. Tuck shooting hand back toward right shoulder pocket (or lower into PUBG Low-Ready when carryDrop > 0)
     const rightTip = rig.rightHandBone || rig.weaponMount;
     if (rig.rightArmBone && rig.rightForeArmBone && rightTip) {
       rightTip.getWorldPosition(_rhWorld);
       _targetRightP
         .copy(_rhWorld)
-        .addScaledVector(_charFwd, -0.052 * upperK)
-        .addScaledVector(_charUp, -0.012 * upperK)
-        .addScaledVector(_charRight, 0.012 * upperK);
+        .addScaledVector(_charFwd, (-0.044 - 0.026 * stockTuck + carryDrop * 0.35) * upperK)
+        .addScaledVector(_charUp, (-0.012 + 0.032 * cheekWeld + elbowLift - carryDrop * 0.72) * upperK)
+        .addScaledVector(_charRight, (0.012 - 0.016 * cheekWeld) * upperK);
       _poleWorld
         .copy(_charUp)
-        .multiplyScalar(-0.84)
-        .addScaledVector(_charRight, 0.48)
+        .multiplyScalar(-0.84 + 0.18 * cheekWeld - carryDrop * 1.2)
+        .addScaledVector(_charRight, 0.48 + 0.10 * cheekWeld)
         .addScaledVector(_charFwd, -0.24);
       solveRigTwoBoneArm(rig.rightArmBone, rig.rightForeArmBone, rightTip, _targetRightP, _poleWorld);
       if (typeof rig.root.updateMatrixWorld === "function") {
@@ -732,28 +748,28 @@ export function createRemotePlayersManager({
       }
     }
 
-    // 3. Drop left elbow downward and pull support hand back to mid-handguard / near magwell
+    // 3. Support arm cradles handguard cleanly and dips across chest in Low-Ready / lifts into High-Ready on fire
     if (rig.leftArmBone && rig.leftForeArmBone && rig.leftHandBone) {
       rig.weaponMount.getWorldPosition(_rhWorld);
       _aimDir
         .copy(_charFwd)
-        .addScaledVector(_charUp, Math.sin(aimPitch) * 0.65)
+        .addScaledVector(_charUp, Math.sin(aimPitch) * 0.72 - carryDrop * 1.65)
         .normalize();
       _targetP
         .copy(_rhWorld)
         .addScaledVector(_aimDir, 0.215)
-        .addScaledVector(_charUp, 0.004)
-        .addScaledVector(_charRight, -0.014);
+        .addScaledVector(_charUp, 0.004 + 0.014 * cheekWeld - carryDrop * 0.95)
+        .addScaledVector(_charRight, -0.014 + carryDrop * 0.45);
       _poleWorld
         .copy(_charUp)
-        .multiplyScalar(-0.94)
+        .multiplyScalar(-0.94 + 0.12 * cheekWeld)
         .addScaledVector(_charRight, -0.28)
         .addScaledVector(_charFwd, 0.18);
       solveRigTwoBoneArm(rig.leftArmBone, rig.leftForeArmBone, rig.leftHandBone, _targetP, _poleWorld);
     }
   }
 
-  function applyTwoHandedPistolPose(rig, contQuat, isProne, aimPitch = 0) {
+  function applyTwoHandedPistolPose(rig, contQuat, isProne, aimPitch = 0, posture = null) {
     if (
       !rig ||
       isProne ||
@@ -768,23 +784,24 @@ export function createRemotePlayersManager({
     if (typeof rig.root.updateMatrixWorld === "function") {
       rig.root.updateMatrixWorld(true);
     }
-    _charFwd.set(0, Math.sin(aimPitch) * 0.65, -1).normalize().applyQuaternion(contQuat);
+    const carryDrop = posture && Number.isFinite(posture.weaponCarryDrop) ? posture.weaponCarryDrop : 0;
+    const cheekWeld = posture && Number.isFinite(posture.cheekWeld) ? posture.cheekWeld : 0.4;
+    _charFwd.set(0, Math.sin(aimPitch) * 0.65 - carryDrop * 1.4, -1).normalize().applyQuaternion(contQuat);
     _charUp.set(0, 1, 0).applyQuaternion(contQuat).normalize();
     _charRight.set(1, 0, 0).applyQuaternion(contQuat).normalize();
 
-    // Extend shooting RightArm forward and down to mid-sternum (Spine2 is collarbone height) so Glock-17 clears chin/goggles
     if (rig.rightArmBone) {
       if (rig.spineBone && typeof rig.spineBone.getWorldPosition === "function") {
         rig.spineBone.getWorldPosition(_targetRightP);
         _targetRightP
-          .addScaledVector(_charFwd, 0.42)
-          .addScaledVector(_charUp, -0.085)
+          .addScaledVector(_charFwd, 0.42 - carryDrop * 0.4)
+          .addScaledVector(_charUp, -0.085 + 0.045 * cheekWeld - carryDrop * 1.1)
           .addScaledVector(_charRight, 0.025);
       } else {
         rig.weaponMount.getWorldPosition(_targetRightP);
         _targetRightP
           .addScaledVector(_charFwd, 0.15)
-          .addScaledVector(_charUp, -0.14)
+          .addScaledVector(_charUp, -0.14 + 0.04 * cheekWeld - carryDrop)
           .addScaledVector(_charRight, -0.04);
       }
       swingBoneTowardWorldPoint(rig.rightArmBone, rig.weaponMount, _targetRightP);
@@ -800,8 +817,6 @@ export function createRemotePlayersManager({
     }
 
     rig.weaponMount.getWorldPosition(_rhWorld);
-
-    // Bring support LeftHand right underneath/around RightHand grip below the slide
     _targetP
       .copy(_rhWorld)
       .addScaledVector(_charFwd, -0.025)
@@ -1048,7 +1063,7 @@ export function createRemotePlayersManager({
     return outArr;
   }
 
-  function alignRigWeaponToHands(av, rig, aimPitch = 0, isProne = false, desiredState = "idle") {
+  function alignRigWeaponToHands(av, rig, aimPitch = 0, isProne = false, desiredState = "idle", aimTargetWorld = null, recoilKick = 0, posture = null) {
     if (
       !av ||
       !rig ||
@@ -1068,13 +1083,25 @@ export function createRemotePlayersManager({
     } else {
       av.container.updateMatrixWorld(true);
     }
+    const lowReadyPitch = posture && Number.isFinite(posture.weaponLowReadyPitch) ? posture.weaponLowReadyPitch : 0;
+    const convergePref = posture && Number.isFinite(posture.barrelConvergeWeight) ? posture.barrelConvergeWeight : 0.9;
     _contQuat.copy(av.container.quaternion);
-    _charFwd.set(0, Math.sin(aimPitch) * (isProne ? 0.2 : 0.65), -1).normalize().applyQuaternion(_contQuat);
+    _charFwd.set(0, Math.sin(aimPitch) * (isProne ? 0.24 : 0.78) + lowReadyPitch, -1).normalize().applyQuaternion(_contQuat);
     _charUp.set(0, 1, 0).applyQuaternion(_contQuat);
 
     rig.weaponMount.getWorldPosition(_rhWorld);
+    let hasConvergedTarget = false;
+    if (aimTargetWorld && Number.isFinite(aimTargetWorld.x) && Number.isFinite(aimTargetWorld.y) && Number.isFinite(aimTargetWorld.z)) {
+      _handDir.set(aimTargetWorld.x - _rhWorld.x, aimTargetWorld.y - _rhWorld.y, aimTargetWorld.z - _rhWorld.z);
+      if (_handDir.lengthSq() > 0.0625) {
+        _handDir.normalize();
+        hasConvergedTarget = true;
+      }
+    }
+
     let hasHandAim = false;
     if (
+      !hasConvergedTarget &&
       av.weaponId !== "pistol" &&
       av.weaponId !== "knife" &&
       rig.leftHandBone &&
@@ -1091,7 +1118,11 @@ export function createRemotePlayersManager({
       }
     }
 
-    if (hasHandAim) {
+    if (hasConvergedTarget) {
+      const baseWeight = isProne ? 0.65 : desiredState === "jump" ? 0.72 : 0.92;
+      const convWeight = Math.min(baseWeight, convergePref);
+      _aimDir.copy(_charFwd).multiplyScalar(1 - convWeight).addScaledVector(_handDir, convWeight);
+    } else if (hasHandAim) {
       const isCrouchState =
         desiredState === "crouch" || desiredState === "crouch_move" || CROUCH_DIR_SET.has(desiredState);
       const handWeight =
@@ -1112,9 +1143,15 @@ export function createRemotePlayersManager({
     }
 
     if (desiredState === "jump") {
-      _aimDir.y = Math.max(-0.35, Math.min(0.16, _aimDir.y));
+      _aimDir.y = Math.max(-0.42, Math.min(0.28, _aimDir.y));
     } else if (isProne) {
-      _aimDir.y = Math.max(-0.18, Math.min(0.12, _aimDir.y));
+      _aimDir.y = Math.max(-0.22, Math.min(0.18, _aimDir.y));
+    } else {
+      _aimDir.y = Math.max(-0.58, Math.min(0.58, _aimDir.y));
+    }
+    const kickVal = Number.isFinite(recoilKick) && recoilKick > 0 ? Math.min(0.14, recoilKick) : 0;
+    if (kickVal > 0 && av.weaponId !== "knife") {
+      _aimDir.addScaledVector(_charUp, kickVal * 0.35);
     }
     if (_aimDir.lengthSq() > 1e-5) {
       _aimDir.normalize();
@@ -1127,7 +1164,8 @@ export function createRemotePlayersManager({
       if (av.weaponPivot && typeof av.container.worldToLocal === "function") {
         const isShowcase = desiredState === "showcase_idle";
         const isPistol = av.weaponId === "pistol";
-        const fwdOff = isShowcase ? 0.068 : isPistol ? 0.024 : isProne ? -0.018 : -0.036;
+        const kickBack = kickVal > 0 && av.weaponId !== "knife" ? Math.min(0.055, kickVal * 0.42) : 0;
+        const fwdOff = (isShowcase ? 0.068 : isPistol ? 0.024 : isProne ? -0.018 : -0.036) - kickBack;
         const upOff = isShowcase ? -0.024 : isPistol ? -0.012 : -0.004;
         _pivotLocal
           .copy(_rhWorld)
@@ -1533,6 +1571,7 @@ export function createRemotePlayersManager({
           rig.root.position.y = hasDedicatedCrouch || isProne ? 0 : -0.44 * av.crouchK;
         }
 
+        let jumpLeanX = 0;
         if (rig.mixer && rig.actionKeys && rig.actionKeys.length) {
           const prevState = rig.activeState;
           const targetWeights = rig.targetWeights;
@@ -1587,9 +1626,19 @@ export function createRemotePlayersManager({
           const mvNorm = effSpeedMps > 0.25 ? Math.max(0.25, Math.min(1.5, effSpeedMps / 5.5)) : pose.mv;
           const isBackpedal = !isDirectionalCrouchMove && effSpeedMps > 0.25 && av.localVelFwd < -0.25 * effSpeedMps;
 
-          // Standing run uses 1 forward clip -> keep gentle pelvis alignment; 4-way crouch uses native clips (no extra yaw twist)
+          if (desiredState === "jump" && rig.actions.jump && rig.actions.run) {
+            const jb = computeJumpBlendProfile(effSpeedMps);
+            targetWeights.jump = jb.jumpWeight;
+            targetWeights.run = jb.runWeight;
+            jumpLeanX = jb.torsoLeanX;
+            stepNormalizedActionWeights(rig.actionWeights, targetWeights, rig.actionKeys, dt, blendDur);
+          }
+
+          // Standing run uses 1 forward clip -> keep gentle pelvis alignment; Prone diagonal uses hip yaw + spine counter-rotation
           let targetGaitYaw = 0;
-          if (desiredState === "run" || (desiredState === "crouch_move" && !rig.hasDirectionalCrouch)) {
+          if (desiredState === "prone_move") {
+            targetGaitYaw = computeProneDiagonalYaw(av.localVelFwd, av.localVelRight);
+          } else if (desiredState === "run" || (desiredState === "crouch_move" && !rig.hasDirectionalCrouch)) {
             if (effSpeedMps > 0.25) {
               const localStrafeRatio = Math.atan2(av.localVelRight, Math.abs(av.localVelFwd) + 1e-4);
               targetGaitYaw = Math.max(-0.34, Math.min(0.34, (isBackpedal ? -localStrafeRatio : localStrafeRatio) * 0.65));
@@ -1647,7 +1696,7 @@ export function createRemotePlayersManager({
         }
 
         const pitchScale = isProne ? 0.3 : 1.0;
-        if (rig.spineBone) rig.spineBone.rotation.x += pose.pitch * 0.28 * pitchScale;
+        if (rig.spineBone) rig.spineBone.rotation.x += pose.pitch * 0.28 * pitchScale + jumpLeanX;
         if (rig.headBone) rig.headBone.rotation.x += pose.pitch * 0.52 * pitchScale;
 
         // Pull both arms into chest-forward two-handed pistol hold when Glock-17 is active,
@@ -1728,12 +1777,165 @@ export function createRemotePlayersManager({
     }
   }
 
+  function stepLocalTppAvatar(av, state, dt, nowMs = performance.now()) {
+    if (!av || !av.rig || !state) return;
+    if (state.characterId && av.characterId !== state.characterId) {
+      swapAvatarRig(av, av.team, state.characterId);
+    }
+    av.container.visible = Boolean(state.visible);
+    if (!av.container.visible) return;
+    av.container.position.set(state.x, state.y, state.z);
+    av.container.rotation.set(0, state.yaw || 0, 0);
+    if (state.weaponId && av.weaponId !== state.weaponId) {
+      av.weaponId = state.weaponId;
+      syncRemoteWeaponVisibility(av);
+    }
+
+    const rig = av.rig;
+    const isProne = Boolean(FLAG.PRONE && (state.flags & FLAG.PRONE));
+    const targetCrouch = !isProne && (state.flags & FLAG.CROUCH) ? 1 : 0;
+    av.crouchK += (targetCrouch - av.crouchK) * Math.min(1, 14 * dt);
+    av.proneK = (av.proneK || 0) + ((isProne ? 1 : 0) - (av.proneK || 0)) * Math.min(1, 12 * dt);
+    av.localVelFwd = Number.isFinite(state.velFwd) ? state.velFwd : 0;
+    av.localVelRight = Number.isFinite(state.velRight) ? state.velRight : 0;
+
+    if (rig.isSkinned) {
+      const desiredState = selectSoldierAnimState({
+        alive: state.alive !== false,
+        mv: state.mv || 0,
+        flags: state.flags || 0,
+        FLAG,
+        fwdVel: av.localVelFwd,
+        rightVel: av.localVelRight,
+        hasDirectionalCrouch: rig.hasDirectionalCrouch,
+      });
+      const isDirCrouch = Boolean(rig.hasDirectionalCrouch && CROUCH_DIR_SET.has(desiredState));
+      const hasProneClip = Boolean(rig.actions.prone || rig.actions.prone_move);
+      const hasCrouchClip = Boolean(rig.actions.crouch || rig.hasDirectionalCrouch);
+      rig.root.rotation.x = isProne && !hasProneClip ? -av.proneK * Math.PI * 0.44 : 0;
+      rig.root.position.y = isProne && !hasProneClip ? av.proneK * 0.22 : hasCrouchClip || isProne ? 0 : -0.44 * av.crouchK;
+
+      const effSpd = Math.hypot(av.localVelFwd, av.localVelRight);
+      const isBack = !isDirCrouch && effSpd > 0.25 && av.localVelFwd < -0.25 * effSpd;
+      let jumpLeanX = 0;
+
+      if (rig.mixer && rig.actionKeys && rig.actionKeys.length) {
+        const prevState = rig.activeState;
+        const targetWeights = rig.targetWeights;
+        for (let i = 0; i < rig.actionKeys.length; i++) targetWeights[rig.actionKeys[i]] = 0;
+        if (isDirCrouch) {
+          const cw = computeCrouchDirectionalWeights(av.localVelFwd, av.localVelRight);
+          targetWeights.crouch_forward = cw.crouch_forward;
+          targetWeights.crouch_backward = cw.crouch_backward;
+          targetWeights.crouch_left = cw.crouch_left;
+          targetWeights.crouch_right = cw.crouch_right;
+        } else if (desiredState === "jump" && rig.actions.jump && rig.actions.run) {
+          const jb = computeJumpBlendProfile(effSpd);
+          targetWeights.jump = jb.jumpWeight;
+          targetWeights.run = jb.runWeight;
+          jumpLeanX = jb.torsoLeanX;
+        } else {
+          const singleKey = rig.actions[desiredState] ? desiredState : rig.actions.idle ? "idle" : rig.actionKeys[0];
+          if (singleKey) targetWeights[singleKey] = 1;
+        }
+        const blendDur = desiredState === "jump" || prevState === "jump" ? 0.07 : isDirCrouch ? 0.085 : 0.11;
+        stepNormalizedActionWeights(rig.actionWeights, targetWeights, rig.actionKeys, dt, blendDur);
+
+        const dirSign = isBack ? -0.88 : 1.0;
+        const mvNorm = effSpd > 0.25 ? Math.max(0.25, Math.min(1.5, effSpd / 5.5)) : state.mv || 0;
+        const runScale = Math.max(0.95, Math.min(2.35, mvNorm * 2.05)) * dirSign;
+        const dirCrouchScale = Math.max(0.72, Math.min(1.48, effSpd / 2.75 || 1.0));
+        const proneScale = Math.max(0.85, Math.min(1.55, (mvNorm || 0.55) / 0.45)) * dirSign;
+
+        for (let i = 0; i < rig.actionKeys.length; i++) {
+          const k = rig.actionKeys[i];
+          const act = rig.actions[k];
+          if (!act) continue;
+          const w = rig.actionWeights[k] || 0;
+          const running = typeof act.isRunning === "function" ? act.isRunning() : Boolean(act.playing);
+          if (w > 0) {
+            act.enabled = true;
+            if (!running || (k === "jump" && prevState !== "jump" && desiredState === "jump")) {
+              if (k === "jump") act.reset();
+              act.play();
+            }
+            act.setEffectiveWeight(w);
+            act.setEffectiveTimeScale(
+              k === "run" ? runScale : CROUCH_DIR_SET.has(k) ? dirCrouchScale : k === "prone_move" ? proneScale : 1.0,
+            );
+          } else {
+            act.setEffectiveWeight(0);
+            if (running && typeof act.stop === "function") act.stop();
+          }
+        }
+        rig.activeState = desiredState;
+        rig.mixer.update(dt);
+      }
+
+      let targetGaitYaw = 0;
+      if (desiredState === "prone_move") {
+        targetGaitYaw = computeProneDiagonalYaw(av.localVelFwd, av.localVelRight);
+      } else if (desiredState === "run" && effSpd > 0.25) {
+        const sr = Math.atan2(av.localVelRight, Math.abs(av.localVelFwd) + 1e-4);
+        targetGaitYaw = Math.max(-0.34, Math.min(0.34, (isBack ? -sr : sr) * 0.65));
+      }
+      av.gaitYawOffset = (av.gaitYawOffset || 0) + (targetGaitYaw - (av.gaitYawOffset || 0)) * Math.min(1, 12 * dt);
+      if (Math.abs(av.gaitYawOffset) > 0.002) {
+        rig.root.rotation.y = av.gaitYawOffset;
+        if (rig.spineBone) rig.spineBone.rotation.y -= av.gaitYawOffset * 0.85;
+      } else {
+        rig.root.rotation.y = 0;
+      }
+
+      const posture = computeTppStancePosture({
+        aimMode: state.aimMode || "hip",
+        shoulderSide: state.shoulderSide || 1,
+        crouched: targetCrouch > 0.5,
+        prone: isProne,
+        combatReady: state.combatReady ?? 0,
+        isSprinting: Boolean(state.isSprinting || (FLAG.SPRINT && (state.flags & FLAG.SPRINT))),
+      });
+      const pitchScale = isProne ? 0.35 : 1.0;
+      if (rig.spineBone) rig.spineBone.rotation.x += (state.pitch || 0) * 0.28 * pitchScale + jumpLeanX;
+      if (rig.headBone) rig.headBone.rotation.x += (state.pitch || 0) * 0.52 * pitchScale;
+      if (_contQuat && !isProne) {
+        _contQuat.copy(av.container.quaternion);
+        if (av.weaponId === "knife") applyKnifeStancePose(av, rig, _contQuat, state.pitch || 0, nowMs);
+        else if (av.weaponId === "pistol") applyTwoHandedPistolPose(rig, _contQuat, isProne, state.pitch || 0, posture);
+        else applyTacticalRifleStance(rig, _contQuat, desiredState, state.pitch || 0, posture);
+      } else if (_contQuat && isProne) {
+        _contQuat.copy(av.container.quaternion);
+        _charUp.set(0, 1, 0).applyQuaternion(_contQuat).normalize();
+        if (rig.spineBone && Math.abs(posture.torsoYaw) > 0.002) {
+          rotateBoneAroundWorldAxis(rig.spineBone, _charUp, posture.torsoYaw);
+        }
+      }
+      alignRigWeaponToHands(av, rig, state.pitch || 0, isProne, desiredState, state.aimPoint || null, state.recoilKick || 0, posture);
+    }
+
+    if (av.weaponId === "knife") {
+      av.flashTimer = 0;
+      av.muzFlash.visible = false;
+    } else if (av.flashTimer > 0) {
+      av.flashTimer -= dt;
+      if (av.muzNode) {
+        av.muzNode.getWorldPosition(_muzWorldPos);
+        av.container.worldToLocal(_muzWorldPos);
+        av.muzFlash.position.copy(_muzWorldPos);
+      }
+      av.muzFlash.visible = av.flashTimer > 0;
+    } else {
+      av.muzFlash.visible = false;
+    }
+  }
+
   return {
     remotePlayers,
     buildSoldierVisual,
     attachWeaponToRig,
     syncRemoteWeaponVisibility,
     createRemoteAvatar,
+    stepLocalTppAvatar,
     applyAvatarRelation,
     syncAllRelations,
     swapAvatarRig,

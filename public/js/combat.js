@@ -3,12 +3,20 @@
  */
 
 import { ALLY_IFF_META, getEnemyHighlightPreset } from "./iff_system.js";
+import { resolveTppAimDirection } from "./tpp_camera.js";
 
 /**
  * Compute shot inaccuracy (radians) for the active weapon.
  * Stationary scoped AWM shots with clear reticle settle onto pinpoint accuracy instead of waiting for post-ADS blur fade.
  */
-export function computeEffectiveShotSpread(cfg, curFlags, scopeOut, horizSpeed, grounded, { computeWeaponSpreadFn, awmProfile } = {}) {
+export function computeEffectiveShotSpread(
+  cfg,
+  curFlags,
+  scopeOut,
+  horizSpeed,
+  grounded,
+  { computeWeaponSpreadFn, awmProfile, tppShoulderAim = false } = {},
+) {
   if (!cfg) return 0;
   if (cfg.id === "sniper" && scopeOut && awmProfile) {
     const scopeVisible = scopeOut.overlayAlpha >= 0.35 || scopeOut.adsT >= 0.78;
@@ -26,7 +34,14 @@ export function computeEffectiveShotSpread(cfg, curFlags, scopeOut, horizSpeed, 
     }
     if (scopeOut.adsT >= 0.5) return scopeOut.scopedSpread;
   }
-  return typeof computeWeaponSpreadFn === "function" ? computeWeaponSpreadFn(cfg, curFlags) : cfg.baseSpread || 0;
+  const rawSpread = typeof computeWeaponSpreadFn === "function" ? computeWeaponSpreadFn(cfg, curFlags) : cfg.baseSpread || 0;
+  if (tppShoulderAim && !(curFlags & 2) && Number.isFinite(cfg.adsSpread)) {
+    const adsSp = cfg.adsSpread;
+    const baseSp = Math.max(adsSp, cfg.baseSpread || adsSp);
+    const mult = rawSpread / Math.max(1e-6, baseSp);
+    return (adsSp + (baseSp - adsSp) * 0.45) * mult;
+  }
+  return rawSpread;
 }
 
 /**
@@ -806,7 +821,21 @@ export function createCombatSystem({
     ray.setFromCamera({ x: 0, y: 0 }, cam);
     _rightAxis.set(1, 0, 0).applyQuaternion(cam.quaternion).normalize();
     _upAxis.set(0, 1, 0).applyQuaternion(cam.quaternion).normalize();
-    _launchDir.copy(ray.ray.direction);
+    if (ps.isTppActive && !scopeOut.hideWeaponModel && ps.P && Number.isFinite(ps.eyeHeight)) {
+      const eyeOrigin = { x: ps.P.x, y: ps.P.y + ps.eyeHeight, z: ps.P.z };
+      const conv = resolveTppAimDirection({
+        camOrigin: { x: ray.ray.origin.x, y: ray.ray.origin.y, z: ray.ray.origin.z },
+        camDir: { x: ray.ray.direction.x, y: ray.ray.direction.y, z: ray.ray.direction.z },
+        eyeOrigin,
+        maxRange: maxDist,
+        raycastWorld: (o, d, r) => raycastWorldWithSurface(o, d, r),
+      });
+      ray.ray.origin.set(eyeOrigin.x, eyeOrigin.y, eyeOrigin.z);
+      _launchDir.set(conv.dir.x, conv.dir.y, conv.dir.z);
+    } else {
+      _launchDir.copy(ray.ray.direction);
+    }
+    if (typeof ps.onLocalTppFire === "function") ps.onLocalTppFire(cfg.id, "light");
     applyAngularSpread(_launchDir, _rightAxis, _upAxis, spread, rnd(0, 1), rnd(0, 1));
     const zeroRad = scopeOut.adsT >= 0.5 || scopeOut.overlayAlpha > 0 ? (scopeOut.zeroAngleDeg || 0) * DEG2RAD : 0;
     if (zeroRad > 0) _launchDir.applyAxisAngle(_rightAxis, zeroRad).normalize();
@@ -895,12 +924,31 @@ export function createCombatSystem({
     const spread = computeEffectiveShotSpread(cfg, ps.curFlags, scopeOut, horizSpeed, ps.grounded, {
       computeWeaponSpreadFn: computeWeaponSpread,
       awmProfile: AWM_SCOPE_PROFILE,
+      tppShoulderAim: Boolean(ps.isTppShoulderAim),
     });
 
     if (cfg.id === "sniper") {
       fireAwmShot(cfg, st, ps, spread, shotPitch, shotSeed, maxDist);
     } else {
-      ray.setFromCamera({ x: rnd(-spread, spread), y: rnd(-spread, spread) }, cam);
+      if (ps.isTppActive && ps.P && Number.isFinite(ps.eyeHeight)) {
+        ray.setFromCamera({ x: 0, y: 0 }, cam);
+        const eyeOrigin = { x: ps.P.x, y: ps.P.y + ps.eyeHeight, z: ps.P.z };
+        const conv = resolveTppAimDirection({
+          camOrigin: { x: ray.ray.origin.x, y: ray.ray.origin.y, z: ray.ray.origin.z },
+          camDir: { x: ray.ray.direction.x, y: ray.ray.direction.y, z: ray.ray.direction.z },
+          eyeOrigin,
+          maxRange: maxDist,
+          raycastWorld: (o, d, r) => raycastWorldWithSurface(o, d, r),
+        });
+        ray.ray.origin.set(eyeOrigin.x, eyeOrigin.y, eyeOrigin.z);
+        ray.ray.direction.set(conv.dir.x, conv.dir.y, conv.dir.z);
+        const rx = new Vec(1, 0, 0).applyQuaternion(cam.quaternion).normalize();
+        const ux = new Vec(0, 1, 0).applyQuaternion(cam.quaternion).normalize();
+        applyAngularSpread(ray.ray.direction, rx, ux, spread, rnd(0, 1), rnd(0, 1));
+      } else {
+        ray.setFromCamera({ x: rnd(-spread, spread), y: rnd(-spread, spread) }, cam);
+      }
+      if (typeof ps.onLocalTppFire === "function") ps.onLocalTppFire(cfg.id, "light");
       getViewmodelWorldPoint(muz, _muzFrom);
 
       const candidates = gatherEnemyTargets();

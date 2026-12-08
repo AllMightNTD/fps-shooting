@@ -24,6 +24,8 @@ export class InputController {
     this.adsHeld = false;
     this.adsToggled = false;
     this.adsJustPressed = false;
+    this.rmbPhysicalHeld = false;
+    this.rmbPhysicalHeld = false;
     this.crouchToggled = false;
     this.proneToggled = false;
     this.dx = 0;
@@ -137,6 +139,7 @@ export class InputController {
         this.fireJustPressed = true;
       } else if (e.button === 2) {
         this.adsJustPressed = true;
+        this.rmbPhysicalHeld = true;
         if (this.settings.get().adsMode === "toggle") {
           this.adsToggled = !this.adsToggled;
           this.adsHeld = this.adsToggled;
@@ -148,8 +151,11 @@ export class InputController {
 
     addEventListener("mouseup", (e) => {
       if (e.button === 0) this.fireHeld = false;
-      if (e.button === 2 && this.settings.get().adsMode !== "toggle") {
-        this.adsHeld = false;
+      if (e.button === 2) {
+        this.rmbPhysicalHeld = false;
+        if (this.settings.get().adsMode !== "toggle") {
+          this.adsHeld = false;
+        }
       }
     });
 
@@ -236,6 +242,8 @@ export class InputController {
     this.adsHeld = false;
     this.adsToggled = false;
     this.adsJustPressed = false;
+    this.rmbPhysicalHeld = false;
+    this.rmbPhysicalHeld = false;
   }
 
   consumeAdsJustPressed() {
@@ -273,6 +281,8 @@ export class InputController {
     this.adsHeld = false;
     this.adsToggled = false;
     this.adsJustPressed = false;
+    this.rmbPhysicalHeld = false;
+    this.rmbPhysicalHeld = false;
     this.crouchToggled = false;
     this.proneToggled = false;
     this.wheelDir = 0;

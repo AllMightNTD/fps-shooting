@@ -368,14 +368,18 @@ export function createAssetLoader({
     const activeEnvMap = getActiveEnvMap();
     const useLegacySkinning = !THREE.REVISION || Number(THREE.REVISION) < 130;
     if (phys.unlit) {
-      const col = src.emissive && src.emissive.getHex() ? src.emissive : src.color;
       const isOverlayReticle = objName === "reticle_group";
+      const col = isOverlayReticle
+        ? new THREE.Color(0xff2424)
+        : (src.emissive && src.emissive.getHex() ? src.emissive : src.color);
       const basicOpts = {
         name: src.name || objName || "",
         color: col,
-        side: src.side,
+        side: isOverlayReticle ? THREE.DoubleSide : src.side,
         fog: false,
         toneMapped: false,
+        transparent: isOverlayReticle || Boolean(src.transparent),
+        opacity: isOverlayReticle ? 0.98 : (src.opacity ?? 1),
         depthWrite: !isOverlayReticle,
       };
       if (useLegacySkinning) basicOpts.skinning = Boolean(src.skinning || isSkinned);
@@ -480,7 +484,7 @@ export function createAssetLoader({
       if (!matCache.has(obj.material)) matCache.set(obj.material, hydratePbrMaterial(obj.material, obj.name, 1.05));
       obj.material = matCache.get(obj.material);
       if (obj.name === "holo_lens") obj.renderOrder = 5;
-      if (obj.name === "reticle_group") obj.renderOrder = 10;
+      if (obj.name === "reticle_group") obj.renderOrder = 12;
     });
     m416WorldProto = root.clone();
     boltVis = root.getObjectByName("bolt_vis") || boltVis;
