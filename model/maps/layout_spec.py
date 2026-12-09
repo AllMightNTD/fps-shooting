@@ -505,13 +505,27 @@ def build_military_colliders(layout: dict[str, Any] | None = None) -> dict[str, 
             hx = w * 0.5 * sx
             hy = h * 0.5 * sy
             hz = d * 0.5 * sz
-            boxes.append(
-                _local_box_to_world_aabb(
-                    0.0, hy, 0.0,
-                    hx, hy, hz,
-                    px, py, pz, yaw, asset,
+            is_rotated = abs(math.sin(yaw)) > 1e-4 and abs(math.cos(yaw)) > 1e-4
+            if is_rotated:
+                obbs.append({
+                    "id": obj_id,
+                    "cx": round(px, 4),
+                    "cy": round(py + hy, 4),
+                    "cz": round(pz, 4),
+                    "hx": round(hx, 4),
+                    "hy": round(hy, 4),
+                    "hz": round(hz, 4),
+                    "yaw": round(yaw, 6),
+                    "tag": asset,
+                })
+            else:
+                boxes.append(
+                    _local_box_to_world_aabb(
+                        0.0, hy, 0.0,
+                        hx, hy, hz,
+                        px, py, pz, yaw, asset,
+                    )
                 )
-            )
 
     return {
         "mapId": "military",

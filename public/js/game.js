@@ -2045,6 +2045,7 @@ export function createGameEngine({
     activeState = "play";
     activeBotMatch = null;
     currentMode = room.mode;
+    combat.resetAllWeapons();
     combat.setWeaponRule(room && room.weaponRule ? room.weaponRule : "ALL");
     applyRoomViewModeRule(room && room.viewModeRule ? room.viewModeRule : "BOTH");
     killLimit = room.killLimit;
@@ -2069,10 +2070,6 @@ export function createGameEngine({
       cam.fov = baseFov;
       cam.updateProjectionMatrix();
     }
-    combat.setActiveSlot(1);
-    combat.setPrevSlot(2);
-    combat.resetAllWeapons();
-    assetLoader.applyViewmodelWeapon("m416");
     crouched = false;
     prone = false;
     grounded = true;
