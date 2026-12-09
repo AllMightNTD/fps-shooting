@@ -580,11 +580,15 @@ test("Important fixes: AWM quickscope cone, AWM segment-boundary zone priority, 
   assert.equal(malformedFire.hit, false);
   assert.ok(Number.isFinite(pB.hp));
 
-  // kickForCheat blocks same-match rejoin while room still active; leave clears poseHistory
-  room.kickForCheat(sA.id);
+  // kickForCheat blocks immediate rejoin, then auto-expires after 60s cooldown; leave clears poseHistory
+  room.kickForCheat(sA.id, "Anti-cheat test", now);
   const rejoinBlocked = mgr.joinRoom(sA, room.id);
   assert.equal(rejoinBlocked.ok, false);
   assert.equal(rejoinBlocked.code, ERR.CHEAT_DETECTED);
+
+  now += 61_000;
+  const rejoinAllowed = mgr.joinRoom(sA, room.id);
+  assert.equal(rejoinAllowed.ok, true);
   room.leave(sB.id, now);
   assert.equal(room.match.poseHistory.sample(sB.id, now, null), null);
 

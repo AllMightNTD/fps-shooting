@@ -13,6 +13,7 @@ import { createDefaultWeaponsState, getDefaultWeaponForRule, normalizeWeaponRule
 export const STARTING_COUNTDOWN_SEC = 5;
 export const ENDING_DURATION_MS = 10000;
 export const CHAT_COOLDOWN_MS = 650;
+export const CHEAT_REJOIN_COOLDOWN_MS = 60_000;
 export const DEFAULT_INVITE_TTL_MS = 30 * 60 * 1000;
 export const ALLOWED_INVITE_TTL_MINS = Object.freeze([5, 15, 30, 60]);
 const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -101,7 +102,7 @@ export class Room {
     this.nextCountdownTickAt = 0;
     this.endingEndsAt = 0;
     this.lastWinner = null;
-    this.kickedCheatIds = new Set();
+    this.kickedCheatBans = new Map();
     this.match = new Match(this);
   }
 
@@ -190,12 +191,17 @@ export class Room {
     if (this.state === ROOM_STATE.STARTING) {
       return { ok: false, code: ERR.INVALID_STATE, message: "Phòng đang đếm ngược, chờ trận bắt đầu để vào giữa trận" };
     }
-    if (this.kickedCheatIds.has(session.id)) {
-      return {
-        ok: false,
-        code: ERR.CHEAT_DETECTED,
-        message: "Bạn đã bị chặn vào lại trận đấu này do vi phạm Anti-Cheat",
-      };
+    const banUntil = this.kickedCheatBans.get(session.id);
+    if (Number.isFinite(banUntil)) {
+      if (now < banUntil) {
+        const remSec = Math.max(1, Math.ceil((banUntil - now) / 1000));
+        return {
+          ok: false,
+          code: ERR.CHEAT_DETECTED,
+          message: `Bạn đã bị tạm chặn vào lại trận đấu này (còn ${remSec}s) do vi phạm Anti-Cheat`,
+        };
+      }
+      this.kickedCheatBans.delete(session.id);
     }
     if (this.players.has(session.id)) {
       return { ok: true, player: this.players.get(session.id) };
@@ -477,10 +483,10 @@ export class Room {
     return { ok: true, kickedPlayer: target };
   }
 
-  kickForCheat(targetId, reason = "Phát hiện hành vi bất thường (Anti-Cheat)") {
+  kickForCheat(targetId, reason = "Phát hiện hành vi bất thường (Anti-Cheat)", now = this.now()) {
     const target = this.players.get(targetId);
     if (!target) return { ok: false };
-    this.kickedCheatIds.add(targetId);
+    this.kickedCheatBans.set(targetId, now + CHEAT_REJOIN_COOLDOWN_MS);
     this.sendTo(targetId, {
       type: MSG.ROOM_KICKED,
       roomId: this.id,
@@ -492,6 +498,10 @@ export class Room {
       this.onAutoKick(this, targetId, reason);
     }
     return { ok: true };
+  }
+
+  unbanPlayer(targetId) {
+    return this.kickedCheatBans.delete(targetId);
   }
 
   startMatch(requesterId, now = this.now()) {
@@ -556,7 +566,7 @@ export class Room {
     this.countdownSec = 0;
     this.endingEndsAt = 0;
     this.teamScores = { A: 0, B: 0 };
-    this.kickedCheatIds.clear();
+    this.kickedCheatBans.clear();
     for (const p of this.players.values()) {
       p.ready = false;
       p.alive = false;

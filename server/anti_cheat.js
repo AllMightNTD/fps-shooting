@@ -48,7 +48,7 @@ export function validateShotOrigin(authEye, clientOrigin, arena, extraEyeY = nul
   const horiz = Math.hypot(clientOrigin.x - safeEye.x, clientOrigin.z - safeEye.z);
   const minEyeY = Number.isFinite(extraEyeY) ? Math.min(safeEye.y, extraEyeY) : safeEye.y;
   const maxEyeY = Number.isFinite(extraEyeY) ? Math.max(safeEye.y, extraEyeY) : safeEye.y;
-  if (horiz > 0.75 || clientOrigin.y < minEyeY - 0.55 || clientOrigin.y > maxEyeY + 0.55) {
+  if (horiz > 1.05 || clientOrigin.y < minEyeY - 0.55 || clientOrigin.y > maxEyeY + 0.55) {
     return { origin: safeEye, tampered: true, reason: "ORIGIN_OFFSET_EXCEEDED" };
   }
   if (
@@ -74,7 +74,7 @@ export function validateShotDirection(authYaw, authPitch, clientDir, weaponCfg, 
   if (weaponCfg && weaponCfg.scopeOverlay && (flags & FLAG.ADS)) {
     effectiveSpread = flags & FLAG.AIR ? 0.095 : 0.065;
   }
-  const maxAngleRad = effectiveSpread * 2.5 + 0.085;
+  const maxAngleRad = effectiveSpread * 2.5 + 0.19;
 
   if (clientDir === null || clientDir === undefined) {
     return { dir: authDir, tampered: false, angleDiffRad: 0, maxAngleRad };
