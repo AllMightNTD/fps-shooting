@@ -335,8 +335,27 @@ export function createLobbyController({
     if (shareBanner) shareBanner.style.display = "flex";
     if (shareText) shareText.textContent = `${label}: ${shareUrl}`;
     if (copyBtn) {
-      copyBtn.onclick = () => {
-        if (navigator.clipboard) navigator.clipboard.writeText(shareUrl).catch(() => {});
+      copyBtn.onclick = async () => {
+        let copied = false;
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+            copied = true;
+          } catch {}
+        }
+        if (!copied) {
+          try {
+            const ta = document.createElement("textarea");
+            ta.value = shareUrl;
+            ta.setAttribute("readonly", "");
+            ta.style.position = "fixed";
+            ta.style.left = "-9999px";
+            document.body.appendChild(ta);
+            ta.select();
+            copied = document.execCommand("copy");
+            ta.remove();
+          } catch {}
+        }
         copyBtn.textContent = "Đã copy!";
         setTimeout(() => (copyBtn.textContent = "Copy link"), 1500);
       };

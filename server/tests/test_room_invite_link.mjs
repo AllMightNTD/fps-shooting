@@ -59,6 +59,18 @@ test("Room creates 6-char code, inviteToken, and 30-min default expiry without l
   const legacyRem = formatInviteRemaining(legacyExp, skewedClientNow);
   assert.equal(legacyRem.expired, false);
   assert.equal(legacyRem.label, "30:00");
+
+  // Online HTTPS origin + sub-path builds & parses cleanly
+  const onlineOrigin = pickShareableOrigin("https://allmightntd.github.io", ["http://10.10.0.224:3001/FPS.html"]);
+  assert.equal(onlineOrigin, "https://allmightntd.github.io");
+  const onlineUrl = buildRoomInviteUrl({
+    baseOrigin: onlineOrigin,
+    pathname: "/fps-shooting/FPS.html",
+    roomCode: "ABC234",
+    inviteToken: "tok999",
+  });
+  assert.equal(onlineUrl, "https://allmightntd.github.io/fps-shooting/FPS.html?room=ABC234&invite=tok999");
+  assert.deepEqual(parseRoomInviteInput(onlineUrl), { roomCode: "ABC234", inviteToken: "tok999" });
 });
 
 test("Invite link joins Private room by code+token without password, rejects expired/invalid, and refreshes cleanly", () => {

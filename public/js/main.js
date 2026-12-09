@@ -493,7 +493,7 @@ if (pendingUrlInvite && typeof history !== "undefined" && typeof history.replace
 }
 
 net.on(MSG.WELCOME, (msg) => {
-  if (!msg.resumed && pendingUrlInvite) {
+  if (pendingUrlInvite && !roomCtrl.getRoom()) {
     const inv = pendingUrlInvite;
     pendingUrlInvite = null;
     lobby.setLobbyView("lan");

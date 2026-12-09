@@ -119,31 +119,67 @@ export function createRoomController({
   }
 
   function getCurrentInviteUrl() {
-    if (!currentRoom || !currentRoom.code || !currentRoom.inviteToken) return "";
+    if (!currentRoom) return "";
+    const roomCode = currentRoom.code || currentRoom.id;
+    if (!roomCode) return "";
     const baseOrigin = getShareableBaseOrigin();
+    const pathname = typeof location !== "undefined" && location.pathname ? location.pathname : "/FPS.html";
     return buildRoomInviteUrl({
       baseOrigin,
-      pathname: "/FPS.html",
-      roomCode: currentRoom.code,
-      inviteToken: currentRoom.inviteToken,
+      pathname,
+      roomCode,
+      inviteToken: currentRoom.inviteToken || "",
     });
   }
 
-  if (btnCopyInvite) {
-    btnCopyInvite.onclick = () => {
-      const url = getCurrentInviteUrl();
-      if (!url) return;
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        navigator.clipboard.writeText(url).catch(() => {});
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fallback below for non-HTTPS LAN origins (e.g., http://10.10.x.x:3001)
       }
-      const prev = btnCopyInvite.textContent;
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      ta.style.top = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  }
+
+  if (btnCopyInvite) {
+    btnCopyInvite.onclick = async () => {
+      const url = getCurrentInviteUrl();
+      if (!url) {
+        if (typeof onError === "function") onError("Chưa có mã phòng để sao chép link mời.");
+        return;
+      }
+      const copied = await copyTextToClipboard(url);
+      if (!copied && typeof window !== "undefined" && typeof window.prompt === "function") {
+        window.prompt("Sao chép link mời phòng:", url);
+      }
       btnCopyInvite.textContent = "Đã sao chép!";
       setTimeout(() => {
-        if (btnCopyInvite.textContent === "Đã sao chép!") btnCopyInvite.textContent = prev || "Sao chép link mời";
+        if (btnCopyInvite.textContent === "Đã sao chép!") {
+          btnCopyInvite.textContent = "Sao chép link mời";
+        }
       }, 1600);
       if (typeof onNotice === "function") {
         const ttlMins = currentRoom && currentRoom.inviteTtlMs ? Math.round(currentRoom.inviteTtlMs / 60000) : 30;
-        onNotice(`Đã sao chép link mời phòng ${currentRoom.code} (hiệu lực ${ttlMins} phút)`);
+        const codeLabel = currentRoom.code || currentRoom.id;
+        onNotice(`Đã sao chép link mời phòng ${codeLabel} (hiệu lực ${ttlMins} phút)`);
       }
     };
   }
