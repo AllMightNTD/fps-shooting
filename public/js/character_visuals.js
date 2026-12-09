@@ -86,17 +86,6 @@ export function applyCharacterPbrPolish(mat, { matName = "", objName = "", isSki
     }
   }
 
-  if (isSkinned && !mat.userData?.__charRimPatched) {
-    mat.userData = mat.userData || {};
-    mat.userData.__charRimPatched = true;
-    const prevCompile = mat.onBeforeCompile;
-    const rimStrength = role === "skin" ? 0.16 : role === "visor" ? 0.30 : 0.22;
-    mat.onBeforeCompile = (shader, renderer) => {
-      if (typeof prevCompile === "function") prevCompile(shader, renderer);
-      injectCharacterRimShader(shader, { rimStrength, rimColor: [0.64, 0.82, 1.0] });
-    };
-    mat.customProgramCacheKey = () => `char_rim_v1_${role}`;
-  }
   return mat;
 }
 

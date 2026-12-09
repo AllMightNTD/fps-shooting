@@ -2974,6 +2974,71 @@
           width: 215px;
         }
       }
+      #screenLobby { position: fixed; inset: 0; overflow-y: auto; overflow-x: hidden; }
+      .lobbyBackdropLayer { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; background: #070b12; }
+      .lobbyBackdropImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.03); transition: opacity 0.4s ease, transform 6s ease-out; }
+      .lobbyBackdropImg.active { opacity: 1; transform: scale(1.0); }
+      .lobbyBackdropScrim { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(7,11,18,0.84) 0%, rgba(7,11,18,0.56) 44%, rgba(7,11,18,0.28) 100%), linear-gradient(180deg, rgba(7,11,18,0.55) 0%, transparent 28%, rgba(7,11,18,0.78) 100%); }
+      .lobbyWeatherLayer { position: absolute; inset: 0; opacity: 0.45; pointer-events: none; }
+      .lobbyWeatherLayer[data-fx="rain"] { background-image: repeating-linear-gradient(108deg, transparent 0 18px, rgba(148,197,255,0.14) 18px 19px, transparent 19px 42px); animation: weatherRain 0.55s linear infinite; }
+      .lobbyWeatherLayer[data-fx="scanline"] { background-image: repeating-linear-gradient(0deg, rgba(56,189,248,0.08) 0 1px, transparent 1px 4px); opacity: 0.5; }
+      .lobbyWeatherLayer[data-fx="sand"] { background: radial-gradient(circle at 75% 40%, rgba(245,158,11,0.16), transparent 55%); }
+      .lobbyWeatherLayer[data-fx="dust"] { background: radial-gradient(circle at 70% 25%, rgba(254,240,138,0.12), transparent 52%); }
+      @keyframes weatherRain { from { background-position: 0 0; } to { background-position: -32px 64px; } }
+      #screenLobby > header, #screenLobby > main, #screenLobby > .lobbyView, #screenLobby > div:not(.lobbyBackdropLayer) { position: relative; z-index: 2; }
+      .mapSelectGrid { gap: 14px !important; }
+      .mapThumbCard { min-width: 0; }
+      .mapThumbBody, .mapThumbTitle, .mapThumbDesc { white-space: normal; overflow-wrap: anywhere; }
+      #lobbyBotView.lobbyView.active { width: min(1360px, 95vw); margin: 0 auto; display: flex; flex-direction: column; gap: 14px; padding-bottom: 18px; }
+      .botBriefHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+      .botBriefTitleRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+      .botHeaderPill { padding: 5px 12px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: #38bdf8; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.38); clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px); }
+      .botBriefSplit { display: grid; grid-template-columns: minmax(320px, 36%) 1fr; gap: 22px; align-items: stretch; }
+      @media (max-width: 960px) { .botBriefSplit { grid-template-columns: 1fr; } }
+      .botBriefLeft { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px; background: rgba(11,17,26,0.80); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.12); clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); }
+      .botPanelBlock { display: flex; flex-direction: column; gap: 7px; }
+      .botSectionLabel { font-size: 11px; font-weight: 800; letter-spacing: 0.11em; color: #94a3b8; text-transform: uppercase; }
+      #lobbyBotView .botModeGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      #lobbyBotView .botModeBtn { padding: 10px 11px; background: rgba(15,23,42,0.78); border: 1px solid rgba(255,255,255,0.12); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); text-align: left; }
+      #lobbyBotView .botModeBtn[data-bot-mode="TDM"].selected { border-color: #38bdf8; background: rgba(56,189,248,0.14); }
+      #lobbyBotView .botModeBtn[data-bot-mode="FFA"].selected { border-color: #f59e0b; background: rgba(245,158,11,0.14); }
+      #lobbyBotView .botModeBtnTitle { font-size: 13.5px; margin-top: 4px; }
+      #lobbyBotView .botModeBtnDesc { font-size: 11px; color: #94a3b8; line-height: 1.3; }
+      .botSegTray { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; padding: 4px; background: rgba(15,23,42,0.85); border: 1px solid rgba(255,255,255,0.10); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+      #lobbyBotView .botRuleBtn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 6px; font-size: 11.5px; font-weight: 600; color: #94a3b8 !important; background: transparent !important; border: 1px solid transparent !important; box-shadow: none !important; cursor: pointer; clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease; }
+      #lobbyBotView .botRuleBtn svg { width: 14px; height: 14px; fill: currentColor; flex-shrink: 0; }
+      #lobbyBotView .botRuleBtn:hover { color: #f8fafc !important; background: rgba(255,255,255,0.06) !important; }
+      #lobbyBotView .botRuleBtn.active { background: linear-gradient(135deg, #f59e0b, #d97706) !important; color: #0b111a !important; font-weight: 800 !important; box-shadow: 0 4px 14px rgba(245,158,11,0.30) !important; }
+      .botSettingRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .botSettingName { font-size: 12.5px; color: #cbd5e1; font-weight: 600; }
+      #lobbyBotView .botSegBtn { background: rgba(15,23,42,0.85); color: #94a3b8; border: 1px solid rgba(255,255,255,0.12); padding: 5px 10px; font-size: 12px; font-weight: 600; }
+      #lobbyBotView .botSegBtn.active { background: #f59e0b; color: #0b111a; border-color: #fbbf24; font-weight: 800; }
+      #lobbyBotView .botSegBtn[data-bot-diff="hard"].active { background: #ef4444; color: #ffffff; border-color: #f87171; box-shadow: 0 0 14px rgba(239,68,68,0.42); }
+      #lobbyBotView select { background: rgba(15,23,42,0.9); color: #f8fafc; border: 1px solid rgba(255,255,255,0.14); padding: 5px 10px; font-size: 12.5px; }
+      #lobbyBotView .botTeamPill { font-size: 11.5px; color: #38bdf8; background: rgba(56,189,248,0.10); border: 1px solid rgba(56,189,248,0.24); padding: 5px 9px; }
+      .botBriefRight { display: flex; flex-direction: column; justify-content: space-between; gap: 18px; min-width: 0; }
+      .botHeroInfo { padding: 14px 4px 6px; max-width: 680px; }
+      .botHeroWeather { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 0.14em; color: #f59e0b; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.32); padding: 3px 9px; margin-bottom: 8px; }
+      .botHeroTitle { margin: 0; font-family: "Oswald", "Chakra Petch", sans-serif; font-size: clamp(1.9rem, 3.6vw, 2.9rem); line-height: 1.04; letter-spacing: 0.06em; color: #f8fafc; text-shadow: 0 6px 24px rgba(0,0,0,0.85); }
+      .botHeroDesc { margin: 8px 0 12px; font-size: 13.5px; line-height: 1.48; color: #cbd5e1; text-shadow: 0 2px 10px rgba(0,0,0,0.8); }
+      .botHeroTags { display: flex; flex-wrap: wrap; gap: 8px; }
+      .botHeroSpec { font-size: 11.5px; font-weight: 700; color: #f8fafc; background: rgba(11,17,26,0.72); border: 1px solid rgba(255,255,255,0.14); padding: 4px 10px; }
+      .botBriefBottom { display: flex; flex-direction: column; gap: 14px; }
+      .botBriefMapGrid { width: 100% !important; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px !important; }
+      @media (max-width: 780px) { .botBriefMapGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      #lobbyBotView .mapThumbCard { aspect-ratio: 16 / 9; min-height: 0 !important; width: 100% !important; }
+      #lobbyBotView .mapThumbFace { clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); }
+      #lobbyBotView .mapThumbBody { padding: 8px 10px; gap: 2px; }
+      #lobbyBotView .mapTag { font-size: 9.5px; letter-spacing: 0.08em; color: #cbd5e1; }
+      #lobbyBotView .mapThumbTitle { font-size: 13px; line-height: 1.15; }
+      .mapActiveDot { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 10px #f59e0b; opacity: 0; z-index: 3; transition: opacity 0.2s ease; }
+      .mapThumbCard.selected .mapActiveDot { opacity: 1; }
+      .botCtaRow { display: flex; justify-content: flex-end; }
+      .botCtaBtn { position: relative; overflow: hidden; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 280px; padding: 13px 28px !important; background: linear-gradient(135deg, #f59e0b, #d97706) !important; color: #0b111a !important; border: 1px solid #fbbf24 !important; clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); box-shadow: 0 10px 28px rgba(245,158,11,0.32); }
+      .botCtaBtn::after { content: ""; position: absolute; top: 0; left: -75%; width: 45%; height: 100%; background: linear-gradient(110deg, transparent, rgba(255,255,255,0.35), transparent); transform: skewX(-20deg); animation: ctaSweep 4s ease-in-out infinite; pointer-events: none; }
+      @keyframes ctaSweep { 0%, 72% { left: -75%; } 100% { left: 135%; } }
+      .botCtaMain { font-family: "Oswald", "Chakra Petch", sans-serif; font-size: 16px; font-weight: 800; letter-spacing: 0.08em; }
+      .botCtaSub { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; opacity: 0.85; }
     </style>
   </head>
   <body>
@@ -3227,6 +3292,12 @@
       style="display: grid"
       data-lobby-view="home"
     >
+      <div id="lobbyBackdropLayer" class="lobbyBackdropLayer" aria-hidden="true">
+        <img id="lobbyBackdropImgA" class="lobbyBackdropImg active" src="/assets/map_military_backdrop.webp" alt="" />
+        <img id="lobbyBackdropImgB" class="lobbyBackdropImg" src="/assets/map_military_backdrop.webp" alt="" />
+        <div class="lobbyBackdropScrim"></div>
+        <div id="lobbyWeatherLayer" class="lobbyWeatherLayer" data-fx="dust"></div>
+      </div>
       <header class="lobbyTopHud">
         <div class="lobbyOperatorWrap">
           <div class="lobbyOperatorCard">
@@ -3427,199 +3498,205 @@
           </div>
         </section>
 
-        <!-- View 2A: Màn Thiết lập Đấu với Máy (Đấu Đơn FFA / Đấu Đội TDM + Chọn Map 3D + Cài đặt nhanh) -->
+        <!-- View 2A: Phòng Tác Chiến 2 cột (Đấu với Máy) -->
         <section
           id="lobbyBotView"
           class="lobbyView"
           aria-label="Thiết lập Đấu với Máy"
         >
-          <div class="practiceHeader">
+          <div class="botBriefHeader">
             <button id="btnBotBack" type="button" class="btnLobbyHud">
-              ← Quay lại Luyện tập
+              ← QUAY LẠI
             </button>
-            <div class="practiceTitleGroup">
-              <div class="lobbyEyebrow" style="margin-bottom: 2px">
-                OFFLINE AI • SWAT TACTICAL BOTS
+            <div class="botBriefTitleRow">
+              <span class="lobbyEyebrow" style="margin: 0">OFFLINE AI // ĐẤU VỚI MÁY</span>
+              <span id="botHeaderSummaryPill" class="botHeaderPill">TDM • 8v8 • 30 MẠNG</span>
+            </div>
+          </div>
+
+          <div class="botBriefSplit">
+            <!-- Cột Trái (35%): Panel Cấu Hình Kính Mờ -->
+            <aside class="botBriefLeft">
+              <div class="botPanelBlock">
+                <div class="botSectionLabel">1. CHẾ ĐỘ CHƠI</div>
+                <div class="botModeGrid">
+                  <button
+                    id="btnBotModeFFA"
+                    type="button"
+                    class="botModeBtn"
+                    data-bot-mode="FFA"
+                    aria-pressed="false"
+                  >
+                    <span class="tacCorner tl"></span><span class="tacCorner br"></span>
+                    <span class="modeCardTag"><span class="modeCardDot"></span><span>FFA • SINH TỬ</span></span>
+                    <span class="botModeBtnTitle">ĐẤU ĐƠN (FFA)</span>
+                    <span class="botModeBtnDesc">Hồi sinh nhanh 2.0s • Tự do</span>
+                  </button>
+
+                  <button
+                    id="btnBotModeTDM"
+                    type="button"
+                    class="botModeBtn selected"
+                    data-bot-mode="TDM"
+                    aria-pressed="true"
+                  >
+                    <span class="tacCorner tl"></span><span class="tacCorner br"></span>
+                    <span class="modeCardTag"><span class="modeCardDot"></span><span>TDM • 2 PHE</span></span>
+                    <span class="botModeBtnTitle">ĐẤU ĐỘI (TDM)</span>
+                    <span class="botModeBtnDesc">Hồi sinh căn cứ 3.5s • Đảo đầu</span>
+                  </button>
+                </div>
               </div>
-              <h2 class="practiceTitle">ĐẤU VỚI MÁY</h2>
-            </div>
-            <div style="width: 150px"></div>
-          </div>
 
-          <div class="botModeGrid">
-            <button
-              id="btnBotModeFFA"
-              type="button"
-              class="botModeBtn"
-              data-bot-mode="FFA"
-              aria-pressed="false"
-            >
-              <span class="tacCorner tl"></span><span class="tacCorner br"></span>
-              <span class="modeCardTag"
-                ><span class="modeCardDot"></span><span>FFA • SINH TỬ TỰ DO</span></span
-              >
-              <span class="botModeBtnTitle">ĐẤU ĐƠN (FFA)</span>
-              <span class="botModeBtnDesc"
-                >Mọi Bot đều là đối thủ • Hồi sinh nhanh 2.0s toàn map • Bảo vệ nhấp nháy 2.0s.</span
-              >
-            </button>
-
-            <button
-              id="btnBotModeTDM"
-              type="button"
-              class="botModeBtn selected"
-              data-bot-mode="TDM"
-              aria-pressed="true"
-            >
-              <span class="tacCorner tl"></span><span class="tacCorner br"></span>
-              <span class="modeCardTag"
-                ><span class="modeCardDot"></span><span>TDM • TÁC CHIẾN 2 PHE</span></span
-              >
-              <span class="botModeBtnTitle">ĐẤU ĐỘI (TDM)</span>
-              <span class="botModeBtnDesc"
-                >Phối hợp cùng Bot đồng đội • Hồi sinh căn cứ 3.5s + Đảo đầu động • Bảo vệ 3.0s.</span
-              >
-            </button>
-          </div>
-
-          <div class="botWeaponRuleRow" role="group" aria-label="Luật vũ khí đấu máy">
-            <button type="button" class="botRuleBtn active" data-bot-weapon-rule="ALL" aria-pressed="true">Đủ vũ khí</button>
-            <button type="button" class="botRuleBtn" data-bot-weapon-rule="SNIPER" aria-pressed="false">Súng ngắm (AWM + Dao)</button>
-            <button type="button" class="botRuleBtn" data-bot-weapon-rule="KNIFE" aria-pressed="false">Đấu dao (Chỉ Dao)</button>
-          </div>
-
-          <div class="row" style="gap: 8px; flex-wrap: wrap; margin: 4px 0 8px" role="group" aria-label="Góc nhìn đấu máy">
-            <button type="button" class="botRuleBtn active" data-bot-view-rule="BOTH" aria-pressed="true">Góc nhìn: Tự do (V)</button>
-            <button type="button" class="botRuleBtn" data-bot-view-rule="FPP" aria-pressed="false">Chỉ FPP</button>
-            <button type="button" class="botRuleBtn" data-bot-view-rule="TPP" aria-pressed="false">Chỉ TPP</button>
-          </div>
-
-          <div id="botMapGrid" class="mapSelectGrid">
-            <button
-              type="button"
-              class="mapThumbCard selected"
-              data-bot-map="military"
-              aria-pressed="true"
-            >
-              <span class="mapThumbFace">
-                <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
-                <span class="tacCorner bl"></span><span class="tacCorner br"></span>
-                <img src="/assets/map_military_thumb.webp" alt="Khu Quân Sự Cũ" />
-                <div class="mapThumbScrim"></div>
-                <div class="mapThumbBody">
-                  <div class="mapThumbBadges">
-                    <span class="mapTag">BAN NGÀY • NÚI ALPINE</span>
-                    <span id="botMilReadyChip" class="mapStatusPill">ĐANG CHỌN • SẴN SÀNG</span>
-                  </div>
-                  <h3 class="mapThumbTitle">KHU QUÂN SỰ CŨ</h3>
-                  <p class="mapThumbDesc">Căn cứ đối xứng 5v5 • Tháp canh 4m, nhà kho &amp; container.</p>
+              <div class="botPanelBlock">
+                <div class="botSectionLabel">2. LUẬT VŨ KHÍ</div>
+                <div class="botSegTray" role="group" aria-label="Luật vũ khí đấu máy">
+                  <button type="button" class="botRuleBtn active" data-bot-weapon-rule="ALL" aria-pressed="true">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h11l2-2h3v3h-2l-1 2H9l-1 3H6l1-3H2z"/></svg>
+                    <span>Đủ vũ khí</span>
+                  </button>
+                  <button type="button" class="botRuleBtn" data-bot-weapon-rule="SNIPER" aria-pressed="false">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 2v4M10 14v4M2 10h4M14 10h4" stroke="currentColor" stroke-width="1.6"/></svg>
+                    <span>Súng ngắm</span>
+                  </button>
+                  <button type="button" class="botRuleBtn" data-bot-weapon-rule="KNIFE" aria-pressed="false">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 3.5L9 11l2 2 7-7.5-1.5-2zM8 12l-4.5 4.5 1.5 1.5L9.5 13.5z"/></svg>
+                    <span>Đấu dao</span>
+                  </button>
                 </div>
-              </span>
-            </button>
+              </div>
 
-            <button
-              type="button"
-              class="mapThumbCard"
-              data-bot-map="harbor"
-              aria-pressed="false"
-            >
-              <span class="mapThumbFace">
-                <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
-                <span class="tacCorner bl"></span><span class="tacCorner br"></span>
-                <img src="/assets/map_harbor_thumb.webp" alt="Bến Cảng Mưa" />
-                <div class="mapThumbScrim"></div>
-                <div class="mapThumbBody">
-                  <div class="mapThumbBadges">
-                    <span class="mapTag">ĐÊM MƯA • ĐÈN SODIUM</span>
-                    <span id="botHarborReadyChip" class="mapStatusPill">CHỌN ĐỂ NẠP</span>
-                  </div>
-                  <h3 class="mapThumbTitle">BEFORE THE BREACH</h3>
-                  <p class="mapThumbDesc">Bãi container ẩm ướt giữa màn mưa • Góc khuất &amp; phản xạ gần.</p>
+              <div class="botPanelBlock">
+                <div class="botSectionLabel">3. GÓC NHÌN</div>
+                <div class="botSegTray" role="group" aria-label="Góc nhìn đấu máy">
+                  <button type="button" class="botRuleBtn active" data-bot-view-rule="BOTH" aria-pressed="true">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4C5 4 1.8 10 1.8 10S5 16 10 16s8.2-6 8.2-6S15 4 10 4zm0 9.2A3.2 3.2 0 1 1 10 6.8a3.2 3.2 0 0 1 0 6.4z"/></svg>
+                    <span>Tự do (V)</span>
+                  </button>
+                  <button type="button" class="botRuleBtn" data-bot-view-rule="FPP" aria-pressed="false">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="5" width="14" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="10" r="2"/></svg>
+                    <span>Chỉ FPP</span>
+                  </button>
+                  <button type="button" class="botRuleBtn" data-bot-view-rule="TPP" aria-pressed="false">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="2.6"/><path d="M5 16c0-2.8 2.2-4.5 5-4.5s5 1.7 5 4.5"/></svg>
+                    <span>Chỉ TPP</span>
+                  </button>
                 </div>
-              </span>
-            </button>
+              </div>
 
-            <button
-              type="button"
-              class="mapThumbCard"
-              data-bot-map="biolab"
-              aria-pressed="false"
-            >
-              <span class="mapThumbFace">
-                <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
-                <span class="tacCorner bl"></span><span class="tacCorner br"></span>
-                <img src="/assets/map_biolab_thumb.webp" alt="Phòng Thí Nghiệm" />
-                <div class="mapThumbScrim"></div>
-                <div class="mapThumbBody">
-                  <div class="mapThumbBadges">
-                    <span class="mapTag">HẦM NGẦM • ĐA NGUỒN</span>
-                    <span id="botBiolabReadyChip" class="mapStatusPill">CHỌN ĐỂ NẠP</span>
+              <div class="botPanelBlock">
+                <div class="botSectionLabel">4. THIẾT LẬP BOT</div>
+                <div class="botSettingRow">
+                  <span class="botSettingName">Độ khó</span>
+                  <div class="botSegGroup" role="group" aria-label="Độ khó Bot">
+                    <button type="button" class="botSegBtn" data-bot-diff="easy">Dễ</button>
+                    <button type="button" class="botSegBtn active" data-bot-diff="medium">Trung bình</button>
+                    <button type="button" class="botSegBtn" data-bot-diff="hard">Khó</button>
                   </div>
-                  <h3 class="mapThumbTitle">PHÒNG THÍ NGHIỆM</h3>
-                  <p class="mapThumbDesc">Bio Lab 01 đối xứng Bắc–Nam • Lò phản ứng, cầu Catwalk &amp; Server Room.</p>
                 </div>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              class="mapThumbCard"
-              data-bot-map="desert"
-              aria-pressed="false"
-            >
-              <span class="mapThumbFace">
-                <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
-                <span class="tacCorner bl"></span><span class="tacCorner br"></span>
-                <img src="/assets/map_desert_thumb.webp" alt="Khu Sa Mạc" />
-                <div class="mapThumbScrim"></div>
-                <div class="mapThumbBody">
-                  <div class="mapThumbBadges">
-                    <span class="mapTag">CANYON • 3 TẦNG</span>
-                    <span id="botDesertReadyChip" class="mapStatusPill">CHỌN ĐỂ NẠP</span>
-                  </div>
-                  <h3 class="mapThumbTitle">KHU SA MẠC</h3>
-                  <p class="mapThumbDesc">Hẻm đá đỏ • Hố trũng trung tâm, cầu treo, làng Adobe, Boong-ke &amp; hầm đá.</p>
+                <div class="botSettingRow">
+                  <label class="botSettingName" for="botCountSelect">Số Bot</label>
+                  <select id="botCountSelect">
+                    <option value="5">5 Bot (3v3)</option>
+                    <option value="9">9 Bot (5v5)</option>
+                    <option value="11">11 Bot (6v6)</option>
+                    <option value="13">13 Bot (7v7)</option>
+                    <option value="15" selected>15 Bot (8v8)</option>
+                    <option value="17">17 Bot (9v9)</option>
+                  </select>
                 </div>
-              </span>
-            </button>
-          </div>
+                <div id="botTeamSummary" class="botTeamPill">8v8 • Bạn + 7 Đồng đội vs 8 Bot địch</div>
+                <div class="botSettingRow">
+                  <label class="botSettingName" for="botKillsSelect">Mục tiêu</label>
+                  <select id="botKillsSelect">
+                    <option value="15">15 Mạng</option>
+                    <option value="20">20 Mạng</option>
+                    <option value="30" selected>30 Mạng</option>
+                    <option value="50">50 Mạng</option>
+                  </select>
+                </div>
+              </div>
+            </aside>
 
-          <div class="botQuickBar">
-            <div class="botCtrlGroup">
-              <span>Độ khó:</span>
-              <div class="botSegGroup" role="group" aria-label="Độ khó Bot">
-                <button type="button" class="botSegBtn" data-bot-diff="easy">Dễ</button>
-                <button type="button" class="botSegBtn active" data-bot-diff="medium">Trung bình</button>
-                <button type="button" class="botSegBtn" data-bot-diff="hard">Khó</button>
+            <!-- Cột Phải (65%): Hero Map Preview + 4 Thẻ Map + CTA -->
+            <div class="botBriefRight">
+              <div class="botHeroInfo">
+                <div id="botHeroWeatherTag" class="botHeroWeather">BAN NGÀY • NÚI ALPINE</div>
+                <h1 id="botHeroTitle" class="botHeroTitle">KHU QUÂN SỰ CŨ</h1>
+                <p id="botHeroDesc" class="botHeroDesc">Căn cứ đối xứng 5v5 • Tháp canh 4m, nhà kho, bãi container &amp; góc bắn trung-xa.</p>
+                <div class="botHeroTags">
+                  <span id="botHeroRangeTag" class="botHeroSpec">Cự ly: Trung bình - Xa</span>
+                  <span id="botHeroSightTag" class="botHeroSpec">Tầm nhìn: Rộng</span>
+                </div>
+              </div>
+
+              <div class="botBriefBottom">
+                <div id="botMapGrid" class="mapSelectGrid botBriefMapGrid">
+                  <button type="button" class="mapThumbCard selected" data-bot-map="military" aria-pressed="true">
+                    <span class="mapThumbFace">
+                      <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
+                      <span class="tacCorner bl"></span><span class="tacCorner br"></span>
+                      <img src="/assets/map_military_thumb.webp" alt="Khu Quân Sự Cũ" />
+                      <div class="mapThumbScrim"></div>
+                      <span class="mapActiveDot" aria-hidden="true"></span>
+                      <div class="mapThumbBody">
+                        <span class="mapTag">BAN NGÀY • ALPINE</span>
+                        <h3 class="mapThumbTitle">KHU QUÂN SỰ CŨ</h3>
+                      </div>
+                    </span>
+                  </button>
+
+                  <button type="button" class="mapThumbCard" data-bot-map="harbor" aria-pressed="false">
+                    <span class="mapThumbFace">
+                      <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
+                      <span class="tacCorner bl"></span><span class="tacCorner br"></span>
+                      <img src="/assets/map_harbor_thumb.webp" alt="Before The Breach" />
+                      <div class="mapThumbScrim"></div>
+                      <span class="mapActiveDot" aria-hidden="true"></span>
+                      <div class="mapThumbBody">
+                        <span class="mapTag">ĐÊM MƯA • SODIUM</span>
+                        <h3 class="mapThumbTitle">BEFORE THE BREACH</h3>
+                      </div>
+                    </span>
+                  </button>
+
+                  <button type="button" class="mapThumbCard" data-bot-map="biolab" aria-pressed="false">
+                    <span class="mapThumbFace">
+                      <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
+                      <span class="tacCorner bl"></span><span class="tacCorner br"></span>
+                      <img src="/assets/map_biolab_thumb.webp" alt="Phòng Thí Nghiệm" />
+                      <div class="mapThumbScrim"></div>
+                      <span class="mapActiveDot" aria-hidden="true"></span>
+                      <div class="mapThumbBody">
+                        <span class="mapTag">HẦM NGẦM • LAB</span>
+                        <h3 class="mapThumbTitle">PHÒNG THÍ NGHIỆM</h3>
+                      </div>
+                    </span>
+                  </button>
+
+                  <button type="button" class="mapThumbCard" data-bot-map="desert" aria-pressed="false">
+                    <span class="mapThumbFace">
+                      <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
+                      <span class="tacCorner bl"></span><span class="tacCorner br"></span>
+                      <img src="/assets/map_desert_thumb.webp" alt="Khu Sa Mạc" />
+                      <div class="mapThumbScrim"></div>
+                      <span class="mapActiveDot" aria-hidden="true"></span>
+                      <div class="mapThumbBody">
+                        <span class="mapTag">CANYON • 3 TẦNG</span>
+                        <h3 class="mapThumbTitle">KHU SA MẠC</h3>
+                      </div>
+                    </span>
+                  </button>
+                </div>
+
+                <div class="botCtaRow">
+                  <button id="btnBotStart" type="button" class="btnPrimaryLaunch botCtaBtn">
+                    <span id="botCtaMain" class="botCtaMain">VÀO TRẬN ĐẤU MÁY ▶</span>
+                    <span id="botCtaSub" class="botCtaSub">TDM 8v8 • KHU QUÂN SỰ CŨ</span>
+                  </button>
+                </div>
               </div>
             </div>
-            <div class="botCtrlGroup">
-              <label for="botCountSelect">Số Bot:</label>
-              <select id="botCountSelect">
-                <option value="5">5 Bot (3v3)</option>
-                <option value="9">9 Bot (5v5)</option>
-                <option value="11">11 Bot (6v6)</option>
-                <option value="13">13 Bot (7v7)</option>
-                <option value="15" selected>15 Bot (8v8)</option>
-                <option value="17">17 Bot (9v9)</option>
-              </select>
-              <span id="botTeamSummary" class="botTeamPill">8v8 • Bạn + 7 Đồng đội vs 8 Bot địch</span>
-            </div>
-            <div class="botCtrlGroup">
-              <label for="botKillsSelect">Mục tiêu:</label>
-              <select id="botKillsSelect">
-                <option value="15">15 Mạng</option>
-                <option value="20">20 Mạng</option>
-                <option value="30" selected>30 Mạng</option>
-                <option value="50">50 Mạng</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="practiceActionBar">
-            <button id="btnBotStart" type="button" class="btnPrimaryLaunch">
-              VÀO TRẬN ĐẤU MÁY
-            </button>
           </div>
         </section>
 

@@ -1266,7 +1266,7 @@ export function createSceneManager({
         try {
           const bgRes = await mapGuard.ensureMapReady(id, {
             background: true,
-            warmupGpu: canAsyncWarmup,
+            warmupGpu: false,
           });
           if (bgRes?.ok && isAlreadyPreloaded(id)) {
             if (!bgPreloadState.completed.includes(id)) bgPreloadState.completed.push(id);
@@ -1452,6 +1452,7 @@ export function createSceneManager({
     updateRoomPreview,
     getRoomPreviewState,
     setLobbyOrbitLocked: (v) => { lobbyOrbitManualLock = Boolean(v); },
+    isLobbyOrbitLocked: () => lobbyOrbitManualLock,
     setLobbyViewState: (viewName) => {
       if (
         viewName === "practice" ||

@@ -69,6 +69,11 @@ def main() -> int:
                 time.sleep(0.8)
 
                 stats = page.evaluate("() => window.__fpsPerfStats")
+                from io import BytesIO
+                from PIL import Image
+                shot = Image.open(BytesIO(page.screenshot(type="png"))).convert("RGB").resize((64, 36))
+                px = list(shot.getdata())
+                avg_luma = round(sum(0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b in px) / len(px), 1)
                 contact_shadows = page.evaluate(
                     """() => {
                         const st = window.__fpsApp.game.getState();
@@ -90,12 +95,14 @@ def main() -> int:
                 )
                 assert not errors, f"[{map_id}] Console/Page errors: {errors}"
                 assert contact_shadows["n"] >= 1, f"[{map_id}] Expected >= 1 CharacterContactShadow, got {contact_shadows}"
-                results.append((map_id, lobby_ms, map_load_ms, stats, contact_shadows["n"]))
+                if map_id in ("desert", "biolab"):
+                    assert avg_luma >= 40.0, f"[{map_id}] Scene too dark! avg_luma={avg_luma}"
+                results.append((map_id, lobby_ms, map_load_ms, stats, contact_shadows["n"], avg_luma))
                 print(
                     f"[{map_id}] lobby={lobby_ms:.0f}ms mapLoad={map_load_ms:.0f}ms "
                     f"calls={stats['drawCalls']} tris={stats['triangles']} "
                     f"emaMs={stats['emaFrameMs']} preset={stats['presetId']} "
-                    f"contactShadows={contact_shadows['n']} (bots={contact_shadows['rpSize']})",
+                    f"luma={avg_luma} contactShadows={contact_shadows['n']} (bots={contact_shadows['rpSize']})",
                     flush=True,
                 )
                 ctx.close()

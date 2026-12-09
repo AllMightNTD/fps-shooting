@@ -1892,6 +1892,9 @@ export function createGameEngine({
   }
 
   function renderFrame() {
+    if (engineMode === "idle" && !sceneMgr.getRoomPreviewState().active && !sceneMgr.isLobbyOrbitLocked()) {
+      return;
+    }
     const hasDynamicCasters = combat.hasDrones() || remoteMgr.remotePlayers.size > 0;
     if (sceneMgr.consumeShadowUpdate(hasDynamicCasters)) {
       R.shadowMap.needsUpdate = true;

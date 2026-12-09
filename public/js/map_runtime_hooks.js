@@ -1277,8 +1277,8 @@ function hydrateBiolabHooks({ THREE, renderer, group, meta, texturesMap, instanc
           vec4 bMask = texture2D(uBioMask, bUv);
           float bWet = bMask.r; float bGrime = bMask.g; float bScuff = bMask.b;
           diffuseColor.rgb *= mix(1.0, 0.78, bGrime * 0.45);
-          diffuseColor.rgb *= (1.0 - bScuff * 0.22);
-          diffuseColor.rgb *= mix(1.0, 0.76, bWet);`,
+          diffuseColor.rgb *= (1.0 - bScuff * 0.14);
+          diffuseColor.rgb *= mix(1.0, 0.88, bWet);`,
         )
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.26, bWet * 0.82);")
         .replace(
@@ -1295,23 +1295,23 @@ function hydrateBiolabHooks({ THREE, renderer, group, meta, texturesMap, instanc
   }
 
   // Calibrate Biolab lights for Three.js >= r155 physical lighting units (PI diffuse & inverse-square falloff)
-  const ambient = new THREE.AmbientLight(0xa6cde2, 0.62);
+  const ambient = new THREE.AmbientLight(0xc2e3f5, 1.05);
   group.add(ambient);
   const hemiCfg = meta.lights?.hemi || {};
-  const hemi = new THREE.HemisphereLight(hemiCfg.sky ?? 0x7cb6d4, 0x364f60, (hemiCfg.intensity ?? 0.78) * 2.2);
+  const hemi = new THREE.HemisphereLight(hemiCfg.sky ?? 0x90cbe8, 0x4d6b7e, (hemiCfg.intensity ?? 0.85) * 2.65);
   group.add(hemi);
   const dirCfg = meta.lights?.dir || {};
   const dirPos = dirCfg.pos || [-6.0, 26.0, 6.0];
-  const dirLight = createDirectionalSun(THREE, { ...dirCfg, intensity: (dirCfg.intensity ?? 0.92) * 2.85 }, 0xd8f0ff, 2.62, dirPos);
+  const dirLight = createDirectionalSun(THREE, { ...dirCfg, intensity: (dirCfg.intensity ?? 0.96) * 3.15 }, 0xd8f0ff, 3.02, dirPos);
   group.add(dirLight, dirLight.target);
 
   const ptMap = {};
   for (const pt of meta.lights?.points || []) {
     const pLight = new THREE.PointLight(
       pt.color,
-      (pt.intensity ?? 2.0) * 6.5,
-      (pt.distance ?? 18) * 1.35,
-      Math.max(1.0, (pt.decay ?? 1.6) * 0.85),
+      (pt.intensity ?? 2.0) * 8.5,
+      (pt.distance ?? 18) * 1.45,
+      Math.max(1.0, (pt.decay ?? 1.6) * 0.82),
     );
     pLight.position.set(pt.pos[0], pt.pos[1], pt.pos[2]);
     group.add(pLight);
@@ -1477,9 +1477,9 @@ function injectDesertWallWeathering(mat) {
         float wFoot = 1.0 - smoothstep(0.0, 1.35, wAbove);
         float wVert = 1.0 - abs(normalize(vWallWNrm).y);
         float wStreak = 0.5 + 0.5 * sin(vWallWPos.x * 1.9 + vWallWPos.z * 2.1 + sin(vWallWPos.x * 0.55 - vWallWPos.z * 0.48) * 2.6);
-        float wAo = 1.0 - wFoot * wVert * (0.40 + 0.14 * wStreak);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.64, 0.46), wFoot * wVert * 0.42) * wAo;
-        float wMacro = 0.90 + 0.13 * sin(vWallWPos.x * 0.33 + vWallWPos.z * 0.37) * cos(vWallWPos.y * 0.48 + 0.7);
+        float wAo = 1.0 - wFoot * wVert * (0.22 + 0.08 * wStreak);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.92, 0.76, 0.60), wFoot * wVert * 0.34) * wAo;
+        float wMacro = 0.95 + 0.08 * sin(vWallWPos.x * 0.33 + vWallWPos.z * 0.37) * cos(vWallWPos.y * 0.48 + 0.7);
         diffuseColor.rgb *= wMacro;`,
       );
   };
@@ -1615,12 +1615,24 @@ function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instanc
     else if (isWall) injectDesertWallWeathering(o.material);
   });
 
+  const desertAmbient = new THREE.AmbientLight(0xffe7c8, 0.85);
+  group.add(desertAmbient);
   const hemiCfg = meta.lights?.hemi || {};
-  const hemi = new THREE.HemisphereLight(hemiCfg.sky ?? 0x88b6e2, hemiCfg.ground ?? 0xb06a34, hemiCfg.intensity ?? 0.66);
+  const hemi = new THREE.HemisphereLight(
+    hemiCfg.sky ?? 0x9bc8f0,
+    hemiCfg.ground ?? 0xc98852,
+    (hemiCfg.intensity ?? 0.78) * 2.15,
+  );
   group.add(hemi);
   const dirCfg = meta.lights?.dir || {};
   const sunOffset = dirCfg.pos || [sunCfg.x, sunCfg.y, sunCfg.z];
-  const sunLight = createDirectionalSun(THREE, dirCfg, 0xffe8be, 3.15, sunOffset);
+  const sunLight = createDirectionalSun(
+    THREE,
+    { ...dirCfg, intensity: (dirCfg.intensity ?? 1.05) * 3.1 },
+    0xffe8be,
+    3.25,
+    sunOffset,
+  );
   group.add(sunLight, sunLight.target);
 
   // Airborne pit dust motes & puffs from fpsMapMeta.pitDust
@@ -1670,7 +1682,7 @@ function hydrateDesertHooks({ THREE, renderer, group, meta, texturesMap, instanc
   group.add(puffPoints);
 
   const scrubInst = instancedMap.desert_scrub_tufts || null;
-  const fogByQ = meta.fogDensityByQuality || { low: 0.0088, medium: 0.0080, high: 0.0074 };
+  const fogByQ = meta.fogDensityByQuality || { low: 0.0064, medium: 0.0056, high: 0.0048 };
   let curFogDensity = fogByQ[initialPreset.id] ?? meta.fogDensity ?? 0.0080;
   let lastDustT = -1;
 

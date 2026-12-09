@@ -9,7 +9,8 @@
 
 import { MSG } from "/js/protocol.js";
 import { CHARACTER_META, normalizeCharacterId } from "./character_catalog.js";
-import { computeBotTeamSummary, filterRoomsByMode, normalizeLobbyView } from "./lobby_utils.js";
+import { computeBotTeamSummary, filterRoomsByMode, getBotMapBriefingMeta, normalizeLobbyView } from "./lobby_utils.js";
+import { playUiDeployLock, playUiMapWhoosh, playUiTick } from "./ui_sfx.js";
 import { isPrivateOrLocalHost, resolveOnlineShareUrl } from "./net_utils.js";
 import { parseRoomInviteInput, pickShareableOrigin } from "./room_utils.js";
 
@@ -84,6 +85,49 @@ export function createLobbyController({
   const botCountEl = document.getElementById("botCountSelect");
   const botKillsEl = document.getElementById("botKillsSelect");
   const botTeamSummaryEl = document.getElementById("botTeamSummary");
+  const botHeaderSummaryPill = document.getElementById("botHeaderSummaryPill");
+  const botHeroWeatherEl = document.getElementById("botHeroWeatherTag");
+  const botHeroTitleEl = document.getElementById("botHeroTitle");
+  const botHeroDescEl = document.getElementById("botHeroDesc");
+  const botHeroRangeEl = document.getElementById("botHeroRangeTag");
+  const botHeroSightEl = document.getElementById("botHeroSightTag");
+  const botCtaMainEl = document.getElementById("botCtaMain");
+  const botCtaSubEl = document.getElementById("botCtaSub");
+  const backdropImgA = document.getElementById("lobbyBackdropImgA");
+  const backdropImgB = document.getElementById("lobbyBackdropImgB");
+  const weatherLayerEl = document.getElementById("lobbyWeatherLayer");
+  let activeBackdropSlot = "A";
+  let currentBackdropMap = "military";
+
+  function setLobbyBackdrop(mapId) {
+    const meta = getBotMapBriefingMeta(mapId);
+    if (weatherLayerEl) weatherLayerEl.dataset.fx = meta.weatherFx;
+    if (!backdropImgA || !backdropImgB) return;
+    if (currentBackdropMap === meta.id && (backdropImgA.classList.contains("active") || backdropImgB.classList.contains("active"))) {
+      return;
+    }
+    currentBackdropMap = meta.id;
+    const incoming = activeBackdropSlot === "A" ? backdropImgB : backdropImgA;
+    const outgoing = activeBackdropSlot === "A" ? backdropImgA : backdropImgB;
+    activeBackdropSlot = activeBackdropSlot === "A" ? "B" : "A";
+    incoming.src = meta.backdropUrl;
+    incoming.classList.add("active");
+    outgoing.classList.remove("active");
+  }
+
+  function syncBotHeroPreview(mapId) {
+    const meta = getBotMapBriefingMeta(mapId);
+    if (botHeroWeatherEl) botHeroWeatherEl.textContent = meta.weatherTag;
+    if (botHeroTitleEl) botHeroTitleEl.textContent = meta.title;
+    if (botHeroDescEl) botHeroDescEl.textContent = meta.desc;
+    if (botHeroRangeEl) botHeroRangeEl.textContent = meta.rangeTag;
+    if (botHeroSightEl) botHeroSightEl.textContent = meta.sightTag;
+    setLobbyBackdrop(meta.id);
+    if (botCtaSubEl) {
+      const sum = computeBotTeamSummary({ mode: botConfig.mode, botCount: botConfig.botCount });
+      botCtaSubEl.textContent = `${botConfig.mode} ${sum.teamLabel} • ${meta.title}`;
+    }
+  }
   const lobbyCharBtns = Array.from(document.querySelectorAll("#lobbyCharPicker [data-char-select]"));
   const lobbySelectedCharEl = document.getElementById("lobbySelectedCharTag");
 
@@ -174,6 +218,7 @@ export function createLobbyController({
     if (soloMapEl && soloMapEl.value !== selectedPracticeMap) {
       soloMapEl.value = selectedPracticeMap;
     }
+    setLobbyBackdrop(selectedPracticeMap);
   }
 
   function syncBotSetupUI() {
@@ -213,10 +258,14 @@ export function createLobbyController({
     syncSecondaryChip(botDesertReadyChip, botConfig.mapId === "desert", desertCached, hasMapReady("desert"));
     if (botCountEl) botCountEl.value = String(botConfig.botCount);
     if (botKillsEl) botKillsEl.value = String(botConfig.killLimit);
+    const sum = computeBotTeamSummary({ mode: botConfig.mode, botCount: botConfig.botCount });
     if (botTeamSummaryEl) {
-      const sum = computeBotTeamSummary({ mode: botConfig.mode, botCount: botConfig.botCount });
       botTeamSummaryEl.textContent = sum.summaryText;
     }
+    if (botHeaderSummaryPill) {
+      botHeaderSummaryPill.textContent = `${botConfig.mode} • ${sum.teamLabel} • ${botConfig.killLimit} MẠNG`;
+    }
+    syncBotHeroPreview(botConfig.mapId);
   }
 
   function syncCreateMapUI(mapId) {
@@ -479,53 +528,51 @@ export function createLobbyController({
   let botMapSwitchToken = 0;
   let isSwitchingBotMap = false;
 
-  function selectBotMap(targetMap, triggerLaunch = false) {
-    const safeMap = normalizeSelectableMap(targetMap);
-    const alreadySelected = botConfig.mapId === safeMap;
-    botConfig.mapId = safeMap;
-    syncBotSetupUI();
-
-    if (alreadySelected && hasMapReady(safeMap)) {
-      if (triggerLaunch && typeof onEnterBots === "function") onEnterBots({ ...botConfig });
+  function launchBotMatch() {
+    if (isSwitchingBotMap || typeof onEnterBots !== "function") return;
+    const safeMap = normalizeSelectableMap(botConfig.mapId);
+    playUiDeployLock();
+    if (hasMapReady(safeMap) || typeof onSelectSoloMap !== "function") {
+      onEnterBots({ ...botConfig });
       return Promise.resolve();
     }
-    if (typeof onSelectSoloMap !== "function") {
-      if (triggerLaunch && typeof onEnterBots === "function") onEnterBots({ ...botConfig });
-      return Promise.resolve();
-    }
-
     const token = ++botMapSwitchToken;
     isSwitchingBotMap = true;
-    if (btnBotStart) {
-      btnBotStart.disabled = true;
-      btnBotStart.textContent = "Đang tải bản đồ...";
-    }
+    if (btnBotStart) btnBotStart.disabled = true;
+    if (botCtaMainEl) botCtaMainEl.textContent = "ĐANG TRIỂN KHAI...";
     return Promise.resolve(onSelectSoloMap(safeMap))
       .then(() => {
         if (token === botMapSwitchToken) {
-          syncBotSetupUI();
-          if (triggerLaunch && typeof onEnterBots === "function") onEnterBots({ ...botConfig });
+          onEnterBots({ ...botConfig });
         }
       })
       .catch((err) => {
-        console.error("Bot map switch failed:", err);
-        if (typeof onError === "function") onError("Không thể chuyển bản đồ, vui lòng thử lại.");
+        console.error("Bot map deploy failed:", err);
+        if (typeof onError === "function") onError("Không thể tải bản đồ, vui lòng thử lại.");
       })
       .finally(() => {
         if (token !== botMapSwitchToken) return;
         isSwitchingBotMap = false;
-        if (btnBotStart) {
-          btnBotStart.disabled = false;
-          btnBotStart.textContent = defaultBotBtnText;
-        }
-        syncBotSetupUI();
+        if (btnBotStart) btnBotStart.disabled = false;
+        if (botCtaMainEl) botCtaMainEl.textContent = "VÀO TRẬN ĐẤU MÁY ▶";
       });
+  }
+
+  function selectBotMap(targetMap, triggerLaunch = false) {
+    const safeMap = normalizeSelectableMap(targetMap);
+    const changed = botConfig.mapId !== safeMap;
+    botConfig.mapId = safeMap;
+    syncBotSetupUI();
+    if (changed) playUiMapWhoosh();
+    if (triggerLaunch) return launchBotMatch();
+    return Promise.resolve();
   }
 
   for (const btn of botModeBtns) {
     btn.onclick = () => {
       botConfig.mode = btn.dataset.botMode === "FFA" ? "FFA" : "TDM";
       botConfig.killLimit = botConfig.mode === "FFA" ? 20 : 30;
+      playUiTick();
       syncBotSetupUI();
     };
   }
@@ -533,6 +580,7 @@ export function createLobbyController({
     btn.onclick = () => {
       const r = btn.dataset.botWeaponRule;
       botConfig.weaponRule = r === "SNIPER" || r === "KNIFE" ? r : "ALL";
+      playUiTick();
       syncBotSetupUI();
     };
   }
@@ -540,36 +588,46 @@ export function createLobbyController({
     btn.onclick = () => {
       const vr = btn.dataset.botViewRule;
       botConfig.viewModeRule = vr === "FPP" || vr === "TPP" ? vr : "BOTH";
+      playUiTick();
       syncBotSetupUI();
     };
   }
   for (const btn of botDiffBtns) {
     btn.onclick = () => {
       botConfig.difficulty = btn.dataset.botDiff || "medium";
+      playUiTick();
       syncBotSetupUI();
     };
   }
   if (botCountEl) {
     botCountEl.addEventListener("change", () => {
       botConfig.botCount = Number(botCountEl.value) || 15;
+      playUiTick();
       syncBotSetupUI();
     });
   }
   if (botKillsEl) {
     botKillsEl.addEventListener("change", () => {
       botConfig.killLimit = Number(botKillsEl.value) || 30;
+      playUiTick();
       syncBotSetupUI();
     });
   }
   for (const card of botMapCards) {
+    card.onmouseenter = () => {
+      const mId = normalizeSelectableMap(card.dataset.botMap);
+      if (mId !== currentBackdropMap) playUiMapWhoosh();
+      syncBotHeroPreview(mId);
+    };
     card.onclick = () => selectBotMap(card.dataset.botMap, false);
     card.ondblclick = () => selectBotMap(card.dataset.botMap, true);
   }
+  const botMapGridEl = document.getElementById("botMapGrid");
+  if (botMapGridEl) {
+    botMapGridEl.onmouseleave = () => syncBotHeroPreview(botConfig.mapId);
+  }
   if (btnBotStart) {
-    btnBotStart.onclick = () => {
-      if (isSwitchingBotMap || typeof onEnterBots !== "function") return;
-      onEnterBots({ ...botConfig });
-    };
+    btnBotStart.onclick = () => launchBotMatch();
   }
 
   // LAN Create Room Visual Map Picker & Handlers

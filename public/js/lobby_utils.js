@@ -61,3 +61,50 @@ export function computeBotTeamSummary({ mode = "TDM", botCount = 15 } = {}) {
     summaryText: `Tự do • Bạn vs ${count} Bot SWAT`,
   };
 }
+
+export const BOT_MAP_BRIEFING_META = Object.freeze({
+  military: Object.freeze({
+    id: "military",
+    title: "KHU QUÂN SỰ CŨ",
+    weatherTag: "BAN NGÀY • NÚI ALPINE",
+    desc: "Căn cứ đối xứng 5v5 • Tháp canh 4m, nhà kho, bãi container & góc bắn trung-xa.",
+    rangeTag: "Cự ly: Trung bình - Xa",
+    sightTag: "Tầm nhìn: Rộng",
+    weatherFx: "dust",
+    backdropUrl: "/assets/map_military_backdrop.webp",
+  }),
+  harbor: Object.freeze({
+    id: "harbor",
+    title: "BEFORE THE BREACH",
+    weatherTag: "ĐÊM MƯA • ĐÈN SODIUM",
+    desc: "Bến cảng container ẩm ướt giữa màn mưa • Góc khuất nhiều tầng & giao tranh cự ly gần.",
+    rangeTag: "Cự ly: Gần - Trung bình",
+    sightTag: "Tầm nhìn: Hạn chế (Mưa đêm)",
+    weatherFx: "rain",
+    backdropUrl: "/assets/map_harbor_backdrop.webp",
+  }),
+  biolab: Object.freeze({
+    id: "biolab",
+    title: "PHÒNG THÍ NGHIỆM",
+    weatherTag: "HẦM NGẦM • ĐA NGUỒN",
+    desc: "Bio Lab 01 đối xứng Bắc-Nam • Lò phản ứng trung tâm, cầu thang thép, Catwalk & Server Room.",
+    rangeTag: "Cự ly: Gần - Cận chiến",
+    sightTag: "Tầm nhìn: Hành lang chia tầng",
+    weatherFx: "scanline",
+    backdropUrl: "/assets/map_biolab_backdrop.webp",
+  }),
+  desert: Object.freeze({
+    id: "desert",
+    title: "KHU SA MẠC",
+    weatherTag: "CANYON • 3 TẦNG",
+    desc: "Hẻm đá đỏ rực nắng • Hố trũng trung tâm, cầu treo, làng Adobe, Boong-ke & hầm đá.",
+    rangeTag: "Cự ly: Trung bình - Bắn tỉa",
+    sightTag: "Tầm nhìn: Cao độ 3 tầng",
+    weatherFx: "sand",
+    backdropUrl: "/assets/map_desert_backdrop.webp",
+  }),
+});
+
+export function getBotMapBriefingMeta(mapId) {
+  return BOT_MAP_BRIEFING_META[mapId] || BOT_MAP_BRIEFING_META.military;
+}

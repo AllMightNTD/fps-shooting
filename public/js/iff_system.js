@@ -204,18 +204,18 @@ export function computeIffUniformValues({
   const heroFillLift = isShowcase ? 0.06 : isHarbor ? 0.145 : isBiolab ? 0.132 : isDesert ? 0.095 : 0.105;
   const fogAtten = isShowcase ? 0.10 : isHarbor ? 0.46 : isBiolab ? 0.40 : isDesert ? 0.36 : 0.42;
   const coolRimStrength = isShowcase
-    ? 0.34
+    ? 0.14
     : isAlly
       ? isDarkMap
-        ? 0.22
-        : 0.18
+        ? 0.09
+        : 0.06
       : intensity > 0
         ? isDarkMap
-          ? 0.14
-          : 0.12
+          ? 0.06
+          : 0.04
         : isDarkMap
-          ? 0.20
-          : 0.18;
+          ? 0.08
+          : 0.06;
   const clothLumaGain = clothPreset.lumaGain * (isDarkMap ? 1.12 : 1.0);
 
   return {
