@@ -96,11 +96,8 @@ export class Match {
       return "warn";
     }
     if (res.action === "kick") {
-      console.warn(`[AntiCheat] Kick room=${this.room.id} player=${player.id} code=${res.code} score=${res.score}`);
-      if (typeof this.room.kickForCheat === "function") {
-        this.room.kickForCheat(player.id);
-      }
-      return "kick";
+      console.warn(`[AntiCheat] Clamped room=${this.room.id} player=${player.id} code=${res.code} score=${res.score}`);
+      return "warn";
     }
     return "none";
   }
@@ -510,9 +507,7 @@ export class Match {
     const originCheck = validateShotOrigin(authEye, msg.origin, arena, extraEyeY);
     if (originCheck.tampered) {
       const ac = this.antiCheat.recordViolation(player.id, "ORIGIN_TAMPER", now);
-      if (this._applyAntiCheatAction(player, ac) === "kick") {
-        return { ok: false, code: ERR.CHEAT_DETECTED, message: "Phát hiện gian lận" };
-      }
+      this._applyAntiCheatAction(player, ac);
     }
 
     const dirCheck = validateShotDirection(
@@ -524,9 +519,7 @@ export class Match {
     );
     if (dirCheck.tampered) {
       const ac = this.antiCheat.recordViolation(player.id, "AIM_DIR_TAMPER", now);
-      if (this._applyAntiCheatAction(player, ac) === "kick") {
-        return { ok: false, code: ERR.CHEAT_DETECTED, message: "Phát hiện gian lận" };
-      }
+      this._applyAntiCheatAction(player, ac);
     }
 
     const seed = Number.isInteger(msg.seed)

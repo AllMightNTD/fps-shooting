@@ -457,15 +457,14 @@ test("Anti-cheat blocks legacy MSG.HIT, silent aim, wall-peek, rapid fire, speed
   room.match.handleState(pC, { pos: { x: 8, y: 0, z: 0 }, flags: 0 }, now + 50);
   assert.ok(pC.x < 2.0, `Speedhack must be clamped, got x=${pC.x}`);
 
-  // 5. Repeat wall-peek / silent aim to cross 100 -> auto-kick & room cleanup
+  // 5. Repeat violations clamp server-side without kicking or banning the player
   now += 150;
   room.match.handleFire(pC, { origin: { x: 5, y: 1.7, z: 0 }, dir: { x: 1, y: 0, z: 0 }, yaw: 0, pitch: 0 }, now);
   now += 150;
   room.match.handleFire(pC, { origin: { x: 5, y: 1.7, z: 0 }, dir: { x: 1, y: 0, z: 0 }, yaw: 0, pitch: 0 }, now);
 
-  assert.equal(room.players.has(sC.id), false);
-  assert.equal(sC.roomId, null);
-  assert.equal(sentCheater.some((m) => m.type === MSG.ROOM_KICKED && m.code === ERR.CHEAT_DETECTED), true);
+  assert.equal(room.players.has(sC.id), true);
+  assert.equal(sentCheater.some((m) => m.type === MSG.ROOM_KICKED), false);
 });
 
 import fs from "node:fs";
@@ -580,13 +579,8 @@ test("Important fixes: AWM quickscope cone, AWM segment-boundary zone priority, 
   assert.equal(malformedFire.hit, false);
   assert.ok(Number.isFinite(pB.hp));
 
-  // kickForCheat blocks immediate rejoin, then auto-expires after 60s cooldown; leave clears poseHistory
-  room.kickForCheat(sA.id, "Anti-cheat test", now);
-  const rejoinBlocked = mgr.joinRoom(sA, room.id);
-  assert.equal(rejoinBlocked.ok, false);
-  assert.equal(rejoinBlocked.code, ERR.CHEAT_DETECTED);
-
-  now += 61_000;
+  // No ban mechanism: player can leave & rejoin cleanly at any time; leave clears poseHistory
+  room.leave(sA.id, now);
   const rejoinAllowed = mgr.joinRoom(sA, room.id);
   assert.equal(rejoinAllowed.ok, true);
   room.leave(sB.id, now);
@@ -669,12 +663,13 @@ test("Anti-cheat tolerates realistic network jitter bursts & reconciles clamped 
   room.match.handleState(pA, { pos: { x: corr.x + 0.25, y: corr.y, z: corr.z }, flags: 0 }, now);
   assert.equal(room.match.antiCheat.getScore(pA.id, now), 10);
 
-  // Persistent cheater ignoring POS_CORRECT keeps getting flagged and gets auto-kicked at >=100
-  for (let k = 0; k < 12 && room.players.has(sA.id); k++) {
+  // Persistent speedhack attempts are continuously clamped server-side without kicking/banning
+  for (let k = 0; k < 12; k++) {
     now += 50;
     room.match.handleState(pA, { pos: { x: 25, y: 0, z: 25 }, flags: 0 }, now);
   }
-  assert.equal(room.players.has(sA.id), false, "Persistent speedhacker ignoring POS_CORRECT must still be auto-kicked");
+  assert.equal(room.players.has(sA.id), true, "Player must not be kicked/banned");
+  assert.ok(pA.x < 10.0, `Speedhack position must remain clamped, got x=${pA.x}`);
 });
 
 test("Anti-cheat tolerates stance-transition eyeHeight lerp & 35ms M416 fire jitter while still blocking wall-peeks & rapid-fire macros", () => {
