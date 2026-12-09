@@ -252,11 +252,21 @@ export function parseRoomInviteInput(rawInput) {
 
 export function resolveClientInviteExpiresAt(room, clientNowMs = Date.now()) {
   if (!room || typeof room !== "object") return 0;
-  const remMs = Number(room.inviteRemainingMs);
-  if (Number.isFinite(remMs)) {
-    return clientNowMs + Math.max(0, remMs);
+  if (room.inviteRemainingMs !== undefined && room.inviteRemainingMs !== null) {
+    const remMs = Number(room.inviteRemainingMs);
+    if (Number.isFinite(remMs)) {
+      return clientNowMs + Math.max(0, remMs);
+    }
   }
-  return room.inviteExpiresAt;
+  if (room.inviteExpiresAt !== undefined && room.inviteExpiresAt !== null) {
+    const exp = Number(room.inviteExpiresAt);
+    if (Number.isFinite(exp)) return exp;
+  }
+  if (room.code || room.id) {
+    const ttlMs = Number(room.inviteTtlMs) > 0 ? Number(room.inviteTtlMs) : 30 * 60 * 1000;
+    return clientNowMs + ttlMs;
+  }
+  return 0;
 }
 
 export function formatInviteRemaining(expiresAtMs, nowMs = Date.now()) {

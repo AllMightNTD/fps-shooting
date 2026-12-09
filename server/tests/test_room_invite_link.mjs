@@ -53,6 +53,12 @@ test("Room creates 6-char code, inviteToken, and 30-min default expiry without l
   const rem = formatInviteRemaining(clientExp, skewedClientNow);
   assert.equal(rem.expired, false);
   assert.equal(rem.label, "30:00");
+
+  // Guard against null/missing inviteRemainingMs & inviteExpiresAt from older servers
+  const legacyExp = resolveClientInviteExpiresAt({ code: "ABC234", inviteRemainingMs: null }, skewedClientNow);
+  const legacyRem = formatInviteRemaining(legacyExp, skewedClientNow);
+  assert.equal(legacyRem.expired, false);
+  assert.equal(legacyRem.label, "30:00");
 });
 
 test("Invite link joins Private room by code+token without password, rejects expired/invalid, and refreshes cleanly", () => {
