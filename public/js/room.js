@@ -13,6 +13,7 @@ import {
   formatCharacterTag,
   formatInviteRemaining,
   getRoomSizeOptions,
+  resolveClientInviteExpiresAt,
 } from "/js/room_utils.js";
 
 function makeEl(tag, cls, text) {
@@ -89,6 +90,7 @@ export function createRoomController({
   const btnEndReturnLobby = document.getElementById("btnEndReturnLobby");
 
   let currentRoom = null;
+  let clientInviteExpiresAt = null;
   let endTimerInterval = null;
   let inviteTimerInterval = null;
   let customReplayHandler = null;
@@ -96,7 +98,8 @@ export function createRoomController({
 
   function syncInviteCountdownUI() {
     if (!inviteTimerEl || !currentRoom) return;
-    const st = formatInviteRemaining(currentRoom.inviteExpiresAt, Date.now());
+    const targetExp = clientInviteExpiresAt ?? currentRoom.inviteExpiresAt;
+    const st = formatInviteRemaining(targetExp, Date.now());
     inviteTimerEl.textContent = st.expired ? "Hạn: Hết hạn" : `Hạn: ${st.label}`;
     inviteTimerEl.classList.toggle("urgent", st.urgent);
     if (btnCopyInvite) btnCopyInvite.disabled = st.expired;
@@ -303,6 +306,7 @@ export function createRoomController({
   function renderRoom(room) {
     if (!room) return;
     currentRoom = room;
+    clientInviteExpiresAt = resolveClientInviteExpiresAt(room, Date.now());
     const isHost = room.hostId === net.playerId;
     const isTdm = room.mode === "TDM";
     const inWaiting = room.state === ROOM_STATE.WAITING;
@@ -569,6 +573,7 @@ export function createRoomController({
     setSelectedCharacter: syncCharacterPanel,
     clearRoom() {
       currentRoom = null;
+      clientInviteExpiresAt = null;
       countdownEl.style.display = "none";
       if (settingsPopover) {
         settingsPopover.classList.remove("open");

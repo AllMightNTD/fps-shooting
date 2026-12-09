@@ -155,6 +155,7 @@ export class Room {
       hostId: this.hostId,
       inviteToken: this.inviteToken,
       inviteExpiresAt: this.inviteExpiresAt,
+      inviteRemainingMs: Math.max(0, this.inviteExpiresAt - this.now()),
       inviteTtlMs: this.inviteTtlMs,
       countdownSec: this.countdownSec,
       teamScores: { ...this.teamScores },
@@ -382,6 +383,7 @@ export class Room {
       code: this.code,
       inviteToken: this.inviteToken,
       inviteExpiresAt: this.inviteExpiresAt,
+      inviteRemainingMs: Math.max(0, this.inviteExpiresAt - this.now()),
       inviteTtlMs: this.inviteTtlMs,
     };
   }

@@ -250,6 +250,15 @@ export function parseRoomInviteInput(rawInput) {
   return null;
 }
 
+export function resolveClientInviteExpiresAt(room, clientNowMs = Date.now()) {
+  if (!room || typeof room !== "object") return 0;
+  const remMs = Number(room.inviteRemainingMs);
+  if (Number.isFinite(remMs)) {
+    return clientNowMs + Math.max(0, remMs);
+  }
+  return room.inviteExpiresAt;
+}
+
 export function formatInviteRemaining(expiresAtMs, nowMs = Date.now()) {
   const exp = Number(expiresAtMs);
   if (!Number.isFinite(exp)) {

@@ -7,6 +7,7 @@ import {
   parseRoomInviteInput,
   formatInviteRemaining,
   pickShareableOrigin,
+  resolveClientInviteExpiresAt,
 } from "../../public/js/room_utils.js";
 
 function makeFakeWs() {
@@ -44,6 +45,14 @@ test("Room creates 6-char code, inviteToken, and 30-min default expiry without l
   assert.equal(serialized.code, room.code);
   assert.equal(serialized.inviteToken, room.inviteToken);
   assert.equal(serialized.inviteExpiresAt, room.inviteExpiresAt);
+  assert.equal(serialized.inviteRemainingMs, 30 * 60 * 1000);
+
+  // Even if client clock is +8 hours ahead of server clock, resolveClientInviteExpiresAt anchors to clientNow + inviteRemainingMs
+  const skewedClientNow = now + 8 * 3600 * 1000;
+  const clientExp = resolveClientInviteExpiresAt(serialized, skewedClientNow);
+  const rem = formatInviteRemaining(clientExp, skewedClientNow);
+  assert.equal(rem.expired, false);
+  assert.equal(rem.label, "30:00");
 });
 
 test("Invite link joins Private room by code+token without password, rejects expired/invalid, and refreshes cleanly", () => {
