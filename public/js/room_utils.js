@@ -21,6 +21,11 @@ export const ROOM_MAP_ASSETS = Object.freeze({
     name: "KHU SA MẠC",
     thumb: "/assets/map_desert_thumb.webp",
   },
+  subway: {
+    id: "subway",
+    name: "GA TÀU ĐIỆN BỎ HOANG",
+    thumb: "/assets/map_subway_thumb.webp",
+  },
 });
 
 const ROOM_SIZE_PRESETS = Object.freeze({

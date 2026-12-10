@@ -3024,7 +3024,7 @@
       .botHeroTags { display: flex; flex-wrap: wrap; gap: 8px; }
       .botHeroSpec { font-size: 11.5px; font-weight: 700; color: #f8fafc; background: rgba(11,17,26,0.72); border: 1px solid rgba(255,255,255,0.14); padding: 4px 10px; }
       .botBriefBottom { display: flex; flex-direction: column; gap: 14px; }
-      .botBriefMapGrid { width: 100% !important; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px !important; }
+      .botBriefMapGrid { width: 100% !important; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px !important; }
       @media (max-width: 780px) { .botBriefMapGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
       #lobbyBotView .mapThumbCard { aspect-ratio: 16 / 9; min-height: 0 !important; width: 100% !important; }
       #lobbyBotView .mapThumbFace { clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); }
@@ -3687,6 +3687,20 @@
                       </div>
                     </span>
                   </button>
+
+                  <button type="button" class="mapThumbCard" data-bot-map="subway" aria-pressed="false">
+                    <span class="mapThumbFace">
+                      <span class="tacCorner tl"></span><span class="tacCorner tr"></span>
+                      <span class="tacCorner bl"></span><span class="tacCorner br"></span>
+                      <img src="/assets/map_subway_thumb.webp" alt="Ga Tàu Điện Bỏ Hoang" />
+                      <div class="mapThumbScrim"></div>
+                      <span class="mapActiveDot" aria-hidden="true"></span>
+                      <div class="mapThumbBody">
+                        <span class="mapTag">HẦM GA • 3 LÀN</span>
+                        <h3 class="mapThumbTitle">GA TÀU ĐIỆN</h3>
+                      </div>
+                    </span>
+                  </button>
                 </div>
 
                 <div class="botCtaRow">
@@ -3847,6 +3861,38 @@
                 </div>
               </span>
             </button>
+
+            <button
+              type="button"
+              class="mapThumbCard"
+              data-map="subway"
+              aria-pressed="false"
+            >
+              <span class="mapThumbFace">
+                <span class="tacCorner tl"></span
+                ><span class="tacCorner tr"></span>
+                <span class="tacCorner bl"></span
+                ><span class="tacCorner br"></span>
+                <img
+                  src="/assets/map_subway_thumb.webp"
+                  alt="Ga Tàu Điện Bỏ Hoang"
+                />
+                <div class="mapThumbScrim"></div>
+                <div class="mapThumbBody">
+                  <div class="mapThumbBadges">
+                    <span class="mapTag">HẦM GA • 3 LÀN</span>
+                    <span id="subwayReadyChip" class="mapStatusPill"
+                      >CHỌN ĐỂ NẠP</span
+                    >
+                  </div>
+                  <h3 class="mapThumbTitle">GA TÀU ĐIỆN BỎ HOANG</h3>
+                  <p class="mapThumbDesc">
+                    Nhà ga ngầm 2 tầng • Đi xuyên toa &amp; leo nóc tàu, quầy vé
+                    vỡ kính, cầu sắt &amp; cửa cuốn chui.
+                  </p>
+                </div>
+              </span>
+            </button>
           </div>
 
           <select
@@ -3859,6 +3905,7 @@
             <option value="harbor">Bến Cảng Mưa</option>
             <option value="biolab">Phòng Thí Nghiệm</option>
             <option value="desert">Khu Sa Mạc</option>
+            <option value="subway">Ga Tàu Điện Bỏ Hoang</option>
           </select>
 
           <div class="practiceActionBar">
@@ -3996,6 +4043,17 @@
                   />
                   <span>Khu Sa Mạc</span>
                 </button>
+                <button
+                  type="button"
+                  class="createMapThumb"
+                  data-create-map="subway"
+                >
+                  <img
+                    src="/assets/map_subway_thumb.webp"
+                    alt="Ga Tàu Điện Bỏ Hoang"
+                  />
+                  <span>Ga Tàu Điện</span>
+                </button>
               </div>
               <select
                 id="createMap"
@@ -4007,6 +4065,7 @@
                 <option value="harbor">Bến Cảng Mưa</option>
                 <option value="biolab">Phòng Thí Nghiệm</option>
                 <option value="desert">Khu Sa Mạc</option>
+                <option value="subway">Ga Tàu Điện Bỏ Hoang</option>
               </select>
               <div class="row" style="margin-bottom: 8px">
                 <input
@@ -4244,6 +4303,7 @@
               <option value="harbor">Bến Cảng Mưa</option>
               <option value="biolab">Phòng Thí Nghiệm</option>
               <option value="desert">Khu Sa Mạc</option>
+              <option value="subway">Ga Tàu Điện Bỏ Hoang</option>
             </select>
             <select id="roomSetMode" aria-label="Chế độ">
               <option value="TDM">Đấu Đội (TDM)</option>
@@ -4714,6 +4774,6 @@
         }, 12000);
       })();
     </script>
-    <script type="module" src="/dist/app.DJZEINMU.js"></script>
+    <script type="module" src="/dist/app.MBGBJP7Q.js"></script>
   </body>
 </html>

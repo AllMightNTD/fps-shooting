@@ -17,7 +17,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const REPO_ROOT = path.resolve(__dirname, "..");
 
-const MAP_IDS = ["military", "biolab", "desert", "harbor"];
+const MAP_IDS = ["military", "biolab", "desert", "harbor", "subway"];
 const MODEL_KEYS = ["m416", "pistol", "awm", "fps_arms", "soldier", "soldier_female"];
 
 function createClientBundlePlugin(rootDir, mapsManifestObj, assetsManifestObj) {

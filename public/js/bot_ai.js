@@ -245,7 +245,9 @@ export function normalizeBotConfig(raw = {}) {
         ? "biolab"
         : raw.mapId === "desert"
           ? "desert"
-          : "military";
+          : raw.mapId === "subway"
+            ? "subway"
+            : "military";
   const difficulty = BOT_DIFFICULTY_PRESETS[raw.difficulty] ? raw.difficulty : "medium";
   const rawCount = Number(raw.botCount);
   let botCount = Number.isFinite(rawCount) ? Math.round(rawCount) : 15;
@@ -283,12 +285,23 @@ export function buildArenaWaypoints(arena) {
       if (p && Number.isFinite(p.x) && Number.isFinite(p.z)) tryAdd(p.x, p.z, p.y);
     }
   }
+  const SUBWAY_WAYPOINT_SEEDS = [
+    [-4, -24, 1.1], [4, -24, 1.1], [21, -24, 1.1],
+    [-4, -12, 1.1], [6, -12, 1.1], [21, -12, 1.1],
+    [-4, 12, 1.1], [6, 12, 1.1], [21, 12, 1.1],
+    [-4, 24, 1.1], [4, 24, 1.1], [21, 24, 1.1],
+    [-20, -10, 0.0], [-20, 0, 0.0], [-20, 10, 0.0],
+    [-24, -6, 1.05], [-24, 6, 1.05],
+    [-4, 0, 5.1], [4, 0, 5.1],
+  ];
   const seedList =
     arena && arena.mapId === "biolab"
       ? BIOLAB_WAYPOINT_SEEDS
       : arena && arena.mapId === "desert"
         ? DESERT_WAYPOINT_SEEDS
-        : DEFAULT_WAYPOINT_SEEDS;
+        : arena && arena.mapId === "subway"
+          ? SUBWAY_WAYPOINT_SEEDS
+          : DEFAULT_WAYPOINT_SEEDS;
   for (const row of seedList) tryAdd(row[0], row[1], row[2]);
   if (pts.length === 0) pts.push({ x: 0, y: 0, z: 0 });
   return pts;

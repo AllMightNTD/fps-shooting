@@ -216,7 +216,7 @@ def write_maps_manifest(
     dist_dir: Path,
     shared_maps_dir: Path,
     js_out_path: Path,
-    map_ids: Sequence[str] = ("military", "biolab", "desert", "harbor"),
+    map_ids: Sequence[str] = ("military", "biolab", "desert", "harbor", "subway"),
 ) -> dict[str, Any]:
     """Compute SHA-256 content hashes for map_<id>.glb files and write JSON + ES module manifests."""
     if not map_ids:

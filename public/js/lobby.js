@@ -174,7 +174,15 @@ export function createLobbyController({
   let cachedLanUrls = [];
 
   const normalizeSelectableMap = (m) =>
-    m === "harbor" ? "harbor" : m === "biolab" ? "biolab" : m === "desert" ? "desert" : "military";
+    m === "harbor"
+      ? "harbor"
+      : m === "biolab"
+        ? "biolab"
+        : m === "desert"
+          ? "desert"
+          : m === "subway"
+            ? "subway"
+            : "military";
   const hasMapReady = (mapId) =>
     typeof isMapReadyFn === "function"
       ? isMapReadyFn(mapId)

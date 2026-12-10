@@ -13,6 +13,7 @@ import {
   loadBiolabArena,
   loadDesertArena,
   loadMilitaryArena,
+  loadSubwayArena,
 } from "./spawn.js";
 
 export const PING_INTERVAL_MS = 5000;
@@ -36,6 +37,7 @@ export class RoomManager {
       military: loadMilitaryArena(),
       biolab: loadBiolabArena(),
       desert: loadDesertArena(),
+      subway: loadSubwayArena(),
     };
     this.sharedArena = this.arenas.military;
     this.rooms = new Map();

@@ -2310,6 +2310,9 @@ export function createGameEngine({
     } else if (targetMap === "desert") {
       P.set(-18.5, 4.2, 16.5);
       yaw = -0.68;
+    } else if (targetMap === "subway") {
+      P.set(-2.0, 1.1, 15.0);
+      yaw = 0;
     } else {
       P.set(0, 0, 0);
       yaw = 0;

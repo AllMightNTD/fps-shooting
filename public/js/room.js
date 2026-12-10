@@ -356,7 +356,9 @@ export function createRoomController({
           ? "biolab"
           : room.map === "desert"
             ? "desert"
-            : "military";
+            : room.map === "subway"
+              ? "subway"
+              : "military";
     const mapAsset = ROOM_MAP_ASSETS[safeMap] || ROOM_MAP_ASSETS.military;
     const mapLabel =
       safeMap === "harbor"
@@ -365,7 +367,9 @@ export function createRoomController({
           ? "Phòng Thí Nghiệm"
           : safeMap === "desert"
             ? "Khu Sa Mạc"
-            : "Khu Quân Sự Cũ";
+            : safeMap === "subway"
+              ? "Ga Tàu Điện Bỏ Hoang"
+              : "Khu Quân Sự Cũ";
     const ruleLabel = room.weaponRule === "SNIPER" ? " • Súng ngắm" : room.weaponRule === "KNIFE" ? " • Đấu dao" : "";
     titleEl.textContent = (room.hasPassword ? "🔐 " : "") + room.name;
     metaEl.textContent =

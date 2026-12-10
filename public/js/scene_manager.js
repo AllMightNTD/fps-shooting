@@ -5,7 +5,7 @@
 import { buildColliderDebugGroup } from "./map_collision.js";
 import { computeRoomPreviewPlacement } from "./room_preview_math.js";
 
-const ALL_MAP_IDS = ["military", "biolab", "desert", "harbor"];
+const ALL_MAP_IDS = ["military", "biolab", "desert", "harbor", "subway"];
 
 export function createSceneManager({
   THREE,
@@ -111,12 +111,24 @@ export function createSceneManager({
       vfxSign: -1,
       loadedFlag: "__harborMapLoaded",
     },
+    subway: {
+      label: "Ga Tàu Điện Bỏ Hoang",
+      exposure: 1.18,
+      envIntensity: 1.25,
+      srgb: true,
+      vignette: false,
+      minFar: 220,
+      warmupCamPos: [-2.0, 1.1 + EYE_STAND, 14.0],
+      warmupCamRotY: 0,
+      vfxSign: -1,
+      loadedFlag: "__subwayMapLoaded",
+    },
   };
 
   let initialDefaultMap = "military";
   try {
     const reqMap = new URLSearchParams(location.search).get("map");
-    if (reqMap === "harbor" || reqMap === "biolab" || reqMap === "desert") initialDefaultMap = reqMap;
+    if (reqMap === "harbor" || reqMap === "biolab" || reqMap === "desert" || reqMap === "subway") initialDefaultMap = reqMap;
   } catch {}
 
   let activeMapId = initialDefaultMap;
@@ -1399,6 +1411,7 @@ export function createSceneManager({
     getMilitaryData: () => mapDataCache.military || null,
     getBiolabData: () => mapDataCache.biolab || null,
     getDesertData: () => mapDataCache.desert || null,
+    getSubwayData: () => mapDataCache.subway || null,
     getActiveQuality: () => activeQuality,
     getGt: () => gt,
     isSuspended: () => suspendRenderLoop,

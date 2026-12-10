@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { BOT_MAP_BRIEFING_META, getBotMapBriefingMeta } from "../../public/js/lobby_utils.js";
 
 test("getBotMapBriefingMeta returns complete Tactical Briefing metadata for all 4 maps", () => {
-  for (const id of ["military", "harbor", "biolab", "desert"]) {
+  for (const id of ["military", "harbor", "biolab", "desert", "subway"]) {
     const meta = getBotMapBriefingMeta(id);
     assert.equal(meta.id, id);
     assert.ok(meta.title.length > 0);
@@ -15,6 +15,6 @@ test("getBotMapBriefingMeta returns complete Tactical Briefing metadata for all 
     assert.ok(["dust", "rain", "scanline", "sand"].includes(meta.weatherFx));
   }
   assert.equal(getBotMapBriefingMeta("unknown").id, "military");
-  assert.equal(Object.keys(BOT_MAP_BRIEFING_META).length, 4);
+  assert.equal(Object.keys(BOT_MAP_BRIEFING_META).length, 5);
 });
 

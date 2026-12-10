@@ -106,6 +106,11 @@ export function sampleBiolabPuddle(x, z) {
   return smoothstep(0.58, 0.74, f);
 }
 
+export function sampleSubwayPuddle(x, z) {
+  const f = fbm2(x * 0.16 + 2.3, z * 0.16 + 4.9, 2, 0.54, 7.1, -5.2);
+  return smoothstep(0.58, 0.76, f);
+}
+
 export function sampleDesertSurface(x, y, z) {
   if (y >= 7.85) return "metal";
   if (y >= 3.6 && y <= 4.5) {
@@ -2030,6 +2035,107 @@ function hydrateHarborHooks({ THREE, renderer, group, meta, texturesMap, staticM
   };
 }
 
+function hydrateSubwayHooks({ THREE, renderer, group, meta, managedTextures, initialPreset, deferEnvMap = false }) {
+  const fogHex = meta.fogColor ?? 0x161e24;
+  const fogDensity = meta.fogDensity ?? 0.0085;
+
+  const envHandle = createEnvMapHandle({
+    group,
+    managedTextures,
+    deferEnvMap,
+    buildFn: () =>
+      safeBuildPMREMFromScene(
+        THREE,
+        renderer,
+        (envScene, disposables) => {
+          const roomGeo = new THREE.BoxGeometry(40, 20, 40);
+          const roomMat = new THREE.MeshBasicMaterial({ color: 0x3b4d5a, side: THREE.BackSide });
+          const skyGeo = new THREE.PlaneGeometry(14, 14);
+          const skyMat = new THREE.MeshBasicMaterial({ color: 0xfff0d4 });
+          const skyPatch = new THREE.Mesh(skyGeo, skyMat);
+          skyPatch.position.set(0, 9.8, 0);
+          skyPatch.rotation.x = Math.PI * 0.5;
+          const warmGeo = new THREE.PlaneGeometry(10, 6);
+          const warmMat = new THREE.MeshBasicMaterial({ color: 0xff8838 });
+          const warmPatch = new THREE.Mesh(warmGeo, warmMat);
+          warmPatch.position.set(14, 2, 0);
+          warmPatch.rotation.y = -Math.PI * 0.5;
+          envScene.add(new THREE.Mesh(roomGeo, roomMat), skyPatch, warmPatch);
+          disposables.push(roomGeo, roomMat, skyGeo, skyMat, warmGeo, warmMat);
+        },
+        0.04,
+      ),
+  });
+
+  const ambient = new THREE.AmbientLight(0xcde2ec, 0.96);
+  group.add(ambient);
+  const hemiCfg = meta.lights?.hemi || {};
+  const hemi = new THREE.HemisphereLight(
+    hemiCfg.sky ?? 0x9ec5dc,
+    hemiCfg.ground ?? 0x4a3c32,
+    (hemiCfg.intensity ?? 0.95) * 2.35,
+  );
+  group.add(hemi);
+  const dirCfg = meta.lights?.dir || {};
+  const dirPos = dirCfg.pos || [12.0, 28.0, -8.0];
+  const dirLight = createDirectionalSun(
+    THREE,
+    { ...dirCfg, intensity: (dirCfg.intensity ?? 1.15) * 2.8 },
+    0xfff0d4,
+    3.2,
+    dirPos,
+  );
+  group.add(dirLight, dirLight.target);
+
+  for (const pt of meta.lights?.points || []) {
+    const pLight = new THREE.PointLight(
+      pt.color,
+      (pt.intensity ?? 2.2) * 7.8,
+      (pt.distance ?? 22) * 1.4,
+      Math.max(1.0, (pt.decay ?? 1.45) * 0.85),
+    );
+    pLight.position.set(pt.pos[0], pt.pos[1], pt.pos[2]);
+    group.add(pLight);
+  }
+
+  const shadowCtrl = createShadowPresetController(dirLight, {
+    basePos: dirPos,
+    targetY: 1.1,
+    parkY: 500,
+    near: dirCfg.near ?? 4,
+    far: dirCfg.far ?? 64,
+    defaultExtent: dirCfg.ext ?? 30,
+    getShadowMapSize: (p, active) => (active ? (p.id === "high" ? 1024 : 512) : 16),
+    getExtent: (_p, active) => (active ? (dirCfg.ext ?? 30) : 0.05),
+  });
+
+  function applyQualityPreset(preset) {
+    const p = resolveQualityPreset(preset, QUALITY_PRESETS.high);
+    shadowCtrl.applyPreset(p);
+  }
+  applyQualityPreset(initialPreset);
+
+  return {
+    get envMap() {
+      return envHandle.envMap;
+    },
+    ensureEnvMap: envHandle.ensureEnvMap,
+    dirLight,
+    sunLight: dirLight,
+    hemi,
+    fogColor: fogHex,
+    fogDensity,
+    skyColor: fogHex,
+    updateAtmosphere: () => {},
+    updateShadowTarget: shadowCtrl.centerOn,
+    applyQualityPreset,
+    samplePuddle: sampleSubwayPuddle,
+    sampleDirt: () => 0,
+    shadowLightCount: 1,
+    isRainy: false,
+  };
+}
+
 export async function hydrateMapRuntimeHooks(opts) {
   const resolvedOpts = {
     ...opts,
@@ -2041,6 +2147,7 @@ export async function hydrateMapRuntimeHooks(opts) {
   else if (mapId === "biolab") hooks = hydrateBiolabHooks(resolvedOpts);
   else if (mapId === "desert") hooks = hydrateDesertHooks(resolvedOpts);
   else if (mapId === "harbor") hooks = hydrateHarborHooks(resolvedOpts);
+  else if (mapId === "subway") hooks = hydrateSubwayHooks(resolvedOpts);
   else throw new Error(`Unsupported mapId in hydrateMapRuntimeHooks: ${mapId}`);
 
   // Expose all map lights to VIEW_LAYER so first-person arms/weapons share map ambient & point lighting

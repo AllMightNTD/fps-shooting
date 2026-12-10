@@ -24,6 +24,12 @@
       "colliders": "/shared/maps/harbor_colliders.json",
       "hash": "bab2fc0bcb97",
       "bytes": 695292
+    },
+    "subway": {
+      "glb": "/model/dist/map_subway.glb",
+      "colliders": "/shared/maps/subway_colliders.json",
+      "hash": "58bacf05f861",
+      "bytes": 2192132
     }
   }
 }

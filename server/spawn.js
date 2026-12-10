@@ -79,6 +79,30 @@ export function loadBiolabArena(collidersPath = null) {
   return arena;
 }
 
+let cachedSubwayArena = null;
+
+/**
+ * Load shared arena colliders and N-S symmetrical spawns for Map 5 ("subway").
+ * @param {string|null} [collidersPath]
+ */
+export function loadSubwayArena(collidersPath = null) {
+  if (!collidersPath && cachedSubwayArena) return cachedSubwayArena;
+  const resolved =
+    collidersPath || path.resolve(__dirname, "..", "shared", "maps", "subway_colliders.json");
+  const raw = JSON.parse(fs.readFileSync(resolved, "utf8"));
+  const arena = {
+    mapId: "subway",
+    bounds: raw.bounds || { minX: -31, maxX: 31, minZ: -40, maxZ: 40, wallHeight: 9.5 },
+    boxes: Array.isArray(raw.boxes) ? raw.boxes : [],
+    obbs: Array.isArray(raw.obbs) ? raw.obbs : [],
+    walkableSlabs: Array.isArray(raw.walkableSlabs) ? raw.walkableSlabs : [],
+    ladders: Array.isArray(raw.ladders) ? raw.ladders : [],
+    spawns: raw.spawns || { A: [], B: [], FFA: [] },
+  };
+  if (!collidersPath) cachedSubwayArena = arena;
+  return arena;
+}
+
 let cachedDesertArena = null;
 
 /**

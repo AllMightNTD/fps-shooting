@@ -103,6 +103,16 @@ export const BOT_MAP_BRIEFING_META = Object.freeze({
     weatherFx: "sand",
     backdropUrl: "/assets/map_desert_backdrop.webp",
   }),
+  subway: Object.freeze({
+    id: "subway",
+    title: "GA TÀU ĐIỆN BỎ HOANG",
+    weatherTag: "HẦM GA • 3 LÀN",
+    desc: "Nhà ga ngầm 2 tầng • Đi xuyên toa & leo nóc tàu, quầy vé vỡ kính, cầu sắt & cửa cuốn chui.",
+    rangeTag: "Cự ly: Cận chiến - Trung bình",
+    sightTag: "Tầm nhìn: 3 làn & Cầu sắt tầng 2",
+    weatherFx: "dust",
+    backdropUrl: "/assets/map_subway_backdrop.webp",
+  }),
 });
 
 export function getBotMapBriefingMeta(mapId) {

@@ -54,6 +54,7 @@ export class Room {
         military: sharedArenaOrArenas,
         biolab: sharedArenaOrArenas,
         desert: sharedArenaOrArenas,
+        subway: sharedArenaOrArenas,
       };
       this.defaultArena = sharedArenaOrArenas;
     } else {

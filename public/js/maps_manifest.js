@@ -25,6 +25,12 @@ export const MAPS_MANIFEST = {
       "colliders": "/shared/maps/harbor_colliders.json",
       "hash": "7c43e3626631",
       "bytes": 2589880
+    },
+    "subway": {
+      "glb": "/model/dist/map_subway.glb",
+      "colliders": "/shared/maps/subway_colliders.json",
+      "hash": "ca6a48f9a8fa",
+      "bytes": 4211724
     }
   }
 };

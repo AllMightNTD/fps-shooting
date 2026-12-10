@@ -33,6 +33,7 @@ export function normalizeMapId(mapId) {
   if (mapId === "harbor") return "harbor";
   if (mapId === "biolab") return "biolab";
   if (mapId === "desert") return "desert";
+  if (mapId === "subway") return "subway";
   return "military";
 }
 
